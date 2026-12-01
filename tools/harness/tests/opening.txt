@@ -1,4 +1,4 @@
-# args: --frames 5000 --ai 1 --dir ../map/ --map Antpocalypse
+# args: --frames 5000 --ai 1 @real
 10 wave 1
 4900 expect_yard 0 1
 4900 expect_level 1
