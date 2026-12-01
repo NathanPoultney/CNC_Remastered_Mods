@@ -2,7 +2,7 @@
 
 **EA has not endorsed and does not support this product.**
 
-A mod for Red Alert in the Command & Conquer Remastered Collection. Hold a base against endless waves of giant ants, level up, and draft upgrades that change how you fight.
+A wave survival roguelike inspired by Vampire Survivors, for Red Alert in the Command & Conquer Remastered Collection. Hold a base against endless waves of giant ants, level up, and draft upgrades that change how you fight.
 
 In development. An unofficial, free fan-made mod.
 

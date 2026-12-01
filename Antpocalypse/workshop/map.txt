@@ -1,6 +1,8 @@
 EA has not endorsed and does not support this product.
 
-The map for Antpocalypse: Endless Survival. It needs the Antpocalypse mod: without it, this is an ordinary two-player map.
+The map for Antpocalypse: Endless Survival, a wave survival roguelike inspired by Vampire Survivors, built on Red Alert. It needs the Antpocalypse mod: without it, this is an ordinary two-player map.
+
+[b]Get the mod: https://steamcommunity.com/sharedfiles/filedetails/?id=3848962834[/b]
 
 126x126, temperate, with two home bases, a ruined base in the middle, outposts, rivers and bridges.
 

@@ -52,7 +52,8 @@ def check_file(r, data, ini):
     dup = [n for n, items in ini.sections if len({k.lower() for k, _ in items}) != len(items)]
     r.check(not dup, f"no duplicate keys {dup or ''}")
     r.check(ini.text().encode("latin1") == data, "file is exactly what the engine would re-serialise")
-    r.check(ini.value("Digest", "1") == ini.digest_b64(), "[Digest] matches SHA-1 of the database")
+    r.check("digest" not in names, "no [Digest]: the stock editor would save a stale one, which the engine rejects")
+    r.check(ini.value("Basic", "SoloMission") is None, "no SoloMission=0, which the stock editor cannot read")
 
 
 def check_sections(r, ini):

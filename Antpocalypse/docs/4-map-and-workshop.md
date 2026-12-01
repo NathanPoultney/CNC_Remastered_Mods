@@ -5,7 +5,7 @@
 - `[Antpocalypse]` `Version=1` (turns the mod on)
 - Waypoints 0-1 player starts (nothing else in 0-25), 26-41 ant spawns, 42-57 objectives, 58-65 breach sites
 - Ore mines (`MINE`), ore, terrain, bridges
-- A valid `[Digest]`, or none: the DLL rejects a wrong one
+- No `[Digest]`: the stock editor keeps a stale one when it saves, and the DLL rejects that. No `SoloMission=0`: the editor cannot read it
 - Optional overrides: any rules section, e.g. `[ANT1]`
 
 ## In C++
@@ -24,7 +24,7 @@ The overlay needs the game in windowed or borderless mode: exclusive fullscreen 
     scripts/deploy.ps1         copy to the local mod and map folders
 
 ## Workshop
-1. Two items: the mod and the map. Each links to the other.
+1. Two items, each linking to the other: the mod (3848962834) and the map (3848960047).
 2. Online play refuses mods; LAN works and both players need the same mods enabled.
 3. The RA source is GPLv3 with extra EA terms: publish this source with the DLL.
 4. `RABUILDABLES.XML` and the HUD pictures come from EA files. Check you are happy to ship it, or drop it and use the hotkeys.
