@@ -24,7 +24,7 @@ enum {
 	WP_BREACH = 58, WP_BREACH_COUNT = 8,
 	SPAWN_CLEARANCE = 15,			// cells between a spawn point and any player building
 	DROPOFF_RANGE = 8,				// cells from a Construction Yard that counts as home
-	LULL_SECONDS = 45,
+	LULL_SECONDS = 20,
 	FIRST_LULL_SECONDS = 90,
 	FIGHT_SECONDS = 150,
 	CURSE_WAVES = 5,
@@ -1050,7 +1050,7 @@ static void Tick_Waves(void)
 		case WAVE_FIGHTING:
 			if (Frame >= Run.PhaseEnd || (Pending_Total() == 0 && Live_Ants() <= Run.Wave / 4)) {
 				Run.Phase = WAVE_LULL;
-				Run.PhaseEnd = Frame + max((long)(20 * Second), (long)(LULL_SECONDS * Second - Run.Wave * Second * 2 / 3));
+				Run.PhaseEnd = Frame + LULL_SECONDS * Second;
 			}
 			break;
 	}
