@@ -25,7 +25,7 @@ enum {
 	SPAWN_CLEARANCE = 15,			// cells between a spawn point and any player building
 	DROPOFF_RANGE = 8,				// cells from a Construction Yard that counts as home
 	LULL_SECONDS = 20,
-	FIRST_LULL_SECONDS = 90,
+	FIRST_LULL_SECONDS = 30,
 	FIGHT_SECONDS = 150,
 	CURSE_WAVES = 5,
 	STATE_VERSION = 2
