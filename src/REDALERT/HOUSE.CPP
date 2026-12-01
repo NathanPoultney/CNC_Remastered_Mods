@@ -8093,6 +8093,9 @@ void HouseClass::Check_Pertinent_Structures(void)
 		BuildingClass *b = Buildings.Ptr(index);
 
 		if (b && b->IsActive && b->House == this) {
+			// ANTPOC: only production counts, so a pillbox the ants cannot reach does not keep a lost game going.
+			if (Antpoc::Active() && b->Class->ToBuild == RTTI_NONE) continue;
+
 			if (!b->Class->IsWall && *b != STRUCT_APMINE && *b != STRUCT_AVMINE) {
 				if (!Special.ModernBalance || (*b != STRUCT_SHIP_YARD && *b != STRUCT_FAKE_YARD && *b != STRUCT_SUB_PEN && *b != STRUCT_FAKE_PEN)) {
 					if (!b->IsInLimbo && b->Strength > 0) {

@@ -1,0 +1,8 @@
+# args: --frames 1500 --humans 2 --house 0 --house2 2
+1 god 1
+300 base 0
+300 base 1
+300 expect_base 0 17
+300 expect_base 1 17
+310 list 0
+310 list 1

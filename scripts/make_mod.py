@@ -1,9 +1,10 @@
 """Assemble build/mod/Antpocalypse from mod/, the release DLL and a patched copy of the game's RABUILDABLES.XML.
 
-The card entries reuse stock cameo names, so no art is shipped. The stock XML is read from the installed game at build
-time and is never committed to the project.
+The sidebar card entries reuse stock cameo names. The HUD needs the pictures themselves, so small copies are cut from the
+installed game. Both the XML and the pictures are read at build time and never committed to the project.
 """
-import pathlib, re, shutil, sys
+import pathlib, re, shutil, struct, sys
+from PIL import Image
 from xml.sax.saxutils import escape
 import xml.dom.minidom
 
@@ -27,12 +28,37 @@ def cards():
     src = (root / 'src/REDALERT/ANTPOC/antpoc.cpp').read_text()
     return re.findall(r'\{"(AP_\w+)",\s*"([^"]+)",\s*"([^"]+)"', src)
 
+def extract_icons(out):
+    """Cut the cameos the HUD shows out of the game's texture atlas (341x256 each, stored at half size)."""
+    tga = mtd = None
+    for n, b in entries(GAME / 'Data/TEXTURES_SRGB.MEG'):
+        u = n.upper()
+        if u.endswith('MT_COMMANDBAR_COMMON.TGA'): tga = b
+        elif u.endswith('MT_COMMANDBAR_COMMON.MTD'): mtd = b
+    w, h = struct.unpack_from('<HH', tga, 12)
+    if tga[2] != 2 or tga[16] != 32: raise SystemExit('unexpected atlas format')
+    top_down = bool(tga[17] & 0x20)
+    line = lambda y: y if top_down else h - 1 - y          # the stock atlas is stored bottom-up
+    up = mtd.upper()
+    out.mkdir(parents=True)
+    for asset, icon in ICONS.items():
+        name = ('BuildIcon_RA_%s.TGA' % icon).upper().encode() + bytes(1)
+        i = up.index(name)
+        i += struct.unpack_from('<I', mtd, i - 4)[0]            # length of the padded name, stored just before it
+        x, y, iw, ih = struct.unpack_from('<IIII', mtd, i)
+        if not (0 < iw <= 512 and 0 < ih <= 512 and x + iw <= w and y + ih <= h): raise SystemExit('bad icon rect for ' + icon)
+        rows = b''.join(tga[18 + 4 * (line(y + r) * w + x):18 + 4 * (line(y + r) * w + x + iw)] for r in range(ih))
+        Image.frombytes('RGBA', (iw, ih), rows, 'raw', 'BGRA').convert('RGB').resize((iw // 2, ih // 2), Image.LANCZOS).save(out / (asset + '.BMP'))
+
 def main():
     out = root / 'build/mod/Antpocalypse'
     if out.exists(): shutil.rmtree(out)
     shutil.copytree(root / 'mod/Antpocalypse', out)
     (out / 'Data/XML/OBJECTS/UNITS').mkdir(parents=True, exist_ok=True)
     shutil.copy2(root / 'build/Release/RedAlert.dll', out / 'Data/RedAlert.dll')
+
+    shutil.copy2(root / 'build/Release/AntpocHud.dll', out / 'Data/AntpocHud.dll')
+    extract_icons(out / 'Data/HUD')
 
     stock = next(b for n, b in entries(GAME / 'Data/CONFIG.MEG') if n.upper().endswith('RABUILDABLES.XML')).decode('utf-8-sig')
     found = cards()

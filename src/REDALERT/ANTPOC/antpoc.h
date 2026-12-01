@@ -24,6 +24,7 @@ bool Active(void);							// is this match on a survival map?
 void Read_Scenario(CCINIClass & ini);		// before the map's own rules, so the map can override ours
 void Reapply_Rules(void);					// after a saved game re-reads the stock rules
 void Start_Match(void);
+bool Pause_Tick(void);						// once per frame, before AI: true = hold the simulation still
 void AI(void);								// once per game frame
 void Save_State(unsigned char * buffer, int size);
 void Load_State(unsigned char const * buffer, int size);
@@ -37,6 +38,7 @@ int Scale_Sight(HouseClass const * house, int range);
 void On_Kill(TechnoClass * victim, TechnoClass * source);
 void On_Fire(TechnoClass * shooter, unsigned long target_coord);
 void Hunt_Fallback(FootClass * unit);
+int XP_Pips(TechnoClass const * object);		// filled segments of a ten-segment bar, or -1 for no bar
 void Ant_Look(UnitClass const * unit, int & scale, int & color);
 
 // Cards

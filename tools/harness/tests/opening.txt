@@ -1,0 +1,5 @@
+# args: --frames 5000
+10 wave 1
+4900 expect_yard 0 1
+4900 expect_level 1
+4900 state

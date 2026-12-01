@@ -1,0 +1,18 @@
+# args: --frames 600
+1 god 1
+5 fakehud 1
+50 xp 75
+60 expect_offer 0 3
+60 expect_cards 0 0
+60 mark
+200 expect_frozen
+210 hudpick 1
+230 expect_offer 0 0
+230 expect_moving
+300 mark
+320 expect_moving
+330 fakehud 0
+340 xp 105
+350 expect_cards 0 3
+350 mark
+360 expect_moving

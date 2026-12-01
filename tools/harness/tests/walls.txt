@@ -1,6 +1,5 @@
-# args: --frames 2000
+# args: --frames 4000
 1 god 1
-5 walls 5
-6 expect_walls_below 99
+5 walls 14
 10 wave 8
-1900 expect_walls_below 98
+3900 expect_walls_broken

@@ -12,10 +12,13 @@
 Ant, hero and weapon stats; Construction Yards and Commanders; alliances; hostility of `HOUSE_BAD`; win/loss; waves; cards.
 
 ## In the mod folder
-`ccmod.json`, `Data/RedAlert.dll`, `Data/XML/OBJECTS/UNITS/RABUILDABLES.XML` (generated from your install by `make_mod.py`).
+`ccmod.json`, `Data/RedAlert.dll`, `Data/AntpocHud.dll`, `Data/HUD/*.BMP` and `Data/XML/OBJECTS/UNITS/RABUILDABLES.XML` (the last two are generated from your install by `make_mod.py`).
+
+The overlay needs the game in windowed or borderless mode: exclusive fullscreen can hide it.
 
 ## Build and test
     scripts/build.ps1          release DLL
+    scripts/build_hud.ps1      overlay DLL and preview tool
     scripts/harness.ps1        test driver
     scripts/test.ps1           every scenario
     scripts/deploy.ps1         copy to the local mod and map folders
@@ -24,7 +27,7 @@ Ant, hero and weapon stats; Construction Yards and Commanders; alliances; hostil
 1. Two items: the mod and the map. Each links to the other.
 2. Online play refuses mods; LAN works and both players need the same mods enabled.
 3. The RA source is GPLv3 with extra EA terms: publish this source with the DLL.
-4. `RABUILDABLES.XML` is a patched EA file. Check you are happy to ship it, or drop it and use the hotkeys.
+4. `RABUILDABLES.XML` and the HUD pictures come from EA files. Check you are happy to ship it, or drop it and use the hotkeys.
 5. Set `version_low` higher on each update.
 
 ## Check in the game (cannot be tested headless)

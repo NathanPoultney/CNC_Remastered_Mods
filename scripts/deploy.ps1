@@ -1,6 +1,7 @@
 # Copies the built mod (and map, if built) to the game's local folders. Never touches the Steam install or Workshop.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
+if (Get-Process ClientG, InstanceServerG -EA 0) { throw 'Close the game first: it keeps the mod DLLs open.' }
 $docs = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'CnCRemastered'
 $dest = Join-Path $docs 'Mods\Red_Alert\Antpocalypse'
 & python (Join-Path $PSScriptRoot 'make_mod.py'); if ($LASTEXITCODE) { throw 'make_mod failed' }

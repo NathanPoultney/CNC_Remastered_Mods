@@ -6,7 +6,8 @@ State is one plain struct, `RunState` in `antpoc.cpp`: no pointers, saved as a b
 - **Solo:** both tech trees, +25% starting credits, 30% lower XP thresholds, solo cards replace co-op cards.
 - **XP:** shared. Next level costs `100 + 40*L + 8*L^2`. Every living player gets a draft per level; extra levels queue.
 - **Draft:** three distinct cards, weighted by rarity, rolled with `Random_Pick`. An offer stays until picked.
-- **Cards in the sidebar:** synthetic entries with `BuildableID = 200 + card`. They are not real unit types, so they use no factory or type slot. The server checks the click against that player's open offer; stale clicks do nothing.
+- **Overlay (solo):** `AntpocHud.dll` draws the cards in the middle of the screen, the XP bar, wave info and owned upgrades. The simulation stands still until a card is picked (`Pause_Tick`). `[Antpocalypse] Overlay=no` turns it off.
+- **Cards in the sidebar (co-op, or no overlay):** synthetic entries with `BuildableID = 200 + card`. They are not real unit types, so they use no factory or type slot. The server checks the click against that player's open offer; stale clicks do nothing.
 - **Cost:** $1, waived at $0.
 
 ## No lockstep

@@ -1,0 +1,7 @@
+# args: --frames 300
+1 god 1
+20 expect_pips 0 0
+30 xp 35
+40 expect_pips 0 5
+50 xp 34
+60 expect_pips 0 9

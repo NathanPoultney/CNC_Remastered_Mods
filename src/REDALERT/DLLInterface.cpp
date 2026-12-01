@@ -1771,7 +1771,8 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Advance_Instance(uint64 player
 	*/
 	//Skip this block of code on first update of single-player games. This helps prevents trigger generated messages on the first update from being lost during loading screen or movie. - LLL
 	static bool FirstUpdate = GAME_TO_PLAY != GAME_GLYPHX_MULTIPLAYER;;
-	if (!FirstUpdate) {
+	bool antpoc_paused = !FirstUpdate && Antpoc::Pause_Tick();		// ANTPOC: upgrade choice on screen
+	if (!FirstUpdate && !antpoc_paused) {
 		HouseClass *old_player_ptr = PlayerPtr;
 		Logic.Clear_Recently_Created_Bits();
 		Logic.AI();
@@ -1871,7 +1872,7 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Advance_Instance(uint64 player
 	**	The frame logic has been completed. Increment the frame
 	**	counter.
 	*/
-	Frame++;
+	if (!antpoc_paused) Frame++;
 
 	/*
 	** Very rarely, the human players will get a message from the computer.
@@ -3801,6 +3802,18 @@ bool DLLExportClass::Get_Layer_State(uint64 player_id, unsigned char *buffer_in,
 					*/
 					CurrentDrawCount = 0;
 					object->Draw_It(x, y, WINDOW_VIRTUAL);
+
+					// ANTPOC: the XP bar, drawn as pips on the Construction Yard and Commander
+					if (CurrentDrawCount > 0 && Antpoc::Active() && object->Is_Techno()) {
+						int xp_pips = Antpoc::XP_Pips((TechnoClass const *)object);
+						if (xp_pips >= 0) {
+							CNCObjectStruct& xp_object = ObjectList->Objects[TotalObjectCount];
+							xp_object.NumPips = xp_object.MaxPips = 10;
+							for (int pip = 0; pip < 10; pip++) {
+								xp_object.Pips[pip] = pip < xp_pips ? PIP_FULL : PIP_EMPTY;
+							}
+						}
+					}
 
 					/*
 					** If the root object is a factory, then the last base object is the object in production (rendered after infiltrated buildings when selected).
