@@ -2,10 +2,33 @@
 
 **EA has not endorsed and does not support this product.**
 
-Unofficial mods for the Command & Conquer Remastered Collection. Not affiliated with or endorsed by Electronic Arts.
+Unofficial, free fan-made mods for the Command & Conquer Remastered Collection by [5 Years Now](https://5yearsnow.com/mods/). Not affiliated with or endorsed by Electronic Arts.
 
-| Mod | Game | Status |
-|---|---|---|
-| [Antpocalypse](Antpocalypse/README.md) | Red Alert | In development |
+## Mods
 
-Each mod has its own folder, with its own license file.
+| Mod | Game | Status | Get it |
+|---|---|---|---|
+| [Antpocalypse: Endless Survival](Antpocalypse/README.md) | Red Alert | Available now | [Download](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases), or Steam Workshop: [mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3848962834) and [map](https://steamcommunity.com/sharedfiles/filedetails/?id=3848960047) |
+
+### Antpocalypse: Endless Survival
+
+A wave survival roguelike inspired by Vampire Survivors. Hold your base against endless waves of giant ants, draft upgrade cards that shape your run, lead a Commander, and see how many waves you last. Solo, or experimental two-player LAN co-op.
+
+It is finished apart from fixes for reported bugs. More on the [mod page](https://5yearsnow.com/mods/command-and-conquer-remastered/antpocalypse/).
+
+## Install
+
+1. Close the game and download the zip from the [releases page](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases).
+2. Copy its `Mods` and `Local_Custom_Maps` folders into `Documents\CnCRemastered`.
+3. In Red Alert, open **Options > Mods**, press Refresh, turn the mod on and restart the game.
+4. Use windowed or borderless mode, then start a Skirmish on the mod's map.
+
+Use either the zip or the Workshop copy of a mod, not both. New maps can take a while to appear in the game's User Maps list, so the zip is the surest way to get the map.
+
+## Bugs and feedback
+
+Report them on the [5 Years Now Discord server](https://discord.gg/URsQvAdYRN) or as a [GitHub issue](https://github.com/NathanPoultney/CNC_Remastered_Mods/issues).
+
+## Source and license
+
+Each mod has its own folder with its source, build steps and license file. Antpocalypse is a modified version of EA's Red Alert source, under GPL version 3 with EA's additional terms: see [LICENSE.md](Antpocalypse/LICENSE.md). Command & Conquer and Red Alert are trademarks of Electronic Arts Inc.
