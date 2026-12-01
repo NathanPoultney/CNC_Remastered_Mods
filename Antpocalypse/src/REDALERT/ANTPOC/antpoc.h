@@ -38,6 +38,7 @@ int Scale_Damage(TechnoClass * victim, int damage, int warhead);
 int Scale_Sight(HouseClass const * house, int range);
 void On_Kill(TechnoClass * victim, TechnoClass * source);
 void On_Fire(TechnoClass * shooter, unsigned long target_coord, int warhead);
+bool Ant_Can_Hunt_Air(TechnoClass const * ant, TechnoClass const * aircraft);	// true for anything that is not an ant
 void Hunt_Fallback(FootClass * unit);
 bool Engineer_Entered(TechnoClass * engineer, TechnoClass * building);		// true = this was a capture, not a repair
 bool Drop_Banked(HouseClass const * house);					// the sonar slot is holding a reinforcement drop

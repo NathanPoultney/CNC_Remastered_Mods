@@ -32,6 +32,7 @@ enum {
 	CURSE_WAVES = 5,
 	ARRIVAL_RANGE = 8,				// cells: player units this close bring an objective to life
 	REACH_SECONDS = 300,			// how long an objective waits to be reached
+	ANT_AIR_RANGE = 6,				// cells at which fire ants notice aircraft
 	MAX_NESTS = 4, NEST_LEVELS = 4,
 	NEST_FIRST_WAVE = 4, NEST_EVERY = 3,
 	MAX_OUTPOSTS = 3,
@@ -378,6 +379,7 @@ static CCINIClass * DefaultRules;
 #ifdef ANTPOC_TEST
 static bool TestGod;
 static int TestWalls;
+static TARGET TestAir;
 static long TestMark;
 #endif
 
@@ -388,10 +390,12 @@ static long TestMark;
 static char const DefaultRulesText[] =
 	"[AntBite]\nSpread=1\nWall=yes\nWood=yes\nVerses=100%,100%,90%,75%,60%\nInfDeath=2\n"
 	"[Mandible]\nDamage=40\nROF=20\nRange=1.5\nProjectile=Invisible\nSpeed=100\nWarhead=AntBite\nReport=ANTBITE\n"
+	"[AntFlame]\nAA=yes\nAG=no\nHigh=yes\nShadow=no\nROT=30\nRotates=no\nAnimates=yes\nTranslucent=yes\nImage=FB1\n"
+	"[AntFlak]\nDamage=25\nROF=45\nRange=5\nProjectile=AntFlame\nSpeed=40\nWarhead=AP\nReport=FIREBL3\n"
 	"[AntSpit]\nDamage=45\nROF=50\nRange=3.5\nProjectile=Fireball\nSpeed=12\nWarhead=Fire\nReport=FIREBL3\n"
 	"[AntZap]\nDamage=35\nROF=25\nRange=1.75\nProjectile=Invisible\nSpeed=100\nWarhead=AntBite\nReport=ANTBITE\n"
 	"[ANT1]\nName=Warrior Ant\nPrimary=Mandible\nStrength=125\nArmor=light\nTechLevel=-1\nSight=3\nSpeed=7\nOwner=ussr\nCost=700\nPoints=10\nROT=8\nTracked=yes\nCrewed=no\nNoMovingFire=yes\nGuardRange=5\n"
-	"[ANT2]\nName=Fire Ant\nPrimary=AntSpit\nStrength=75\nArmor=light\nTechLevel=-1\nSight=3\nSpeed=7\nOwner=ussr\nCost=700\nPoints=14\nROT=6\nTracked=yes\nCrewed=no\nNoMovingFire=yes\nGuardRange=5\n"
+	"[ANT2]\nName=Fire Ant\nPrimary=AntSpit\nSecondary=AntFlak\nStrength=75\nArmor=light\nTechLevel=-1\nSight=3\nSpeed=7\nOwner=ussr\nCost=700\nPoints=14\nROT=6\nTracked=yes\nCrewed=no\nNoMovingFire=yes\nGuardRange=5\n"
 	"[ANT3]\nName=Scout Ant\nPrimary=AntZap\nStrength=85\nArmor=light\nTechLevel=-1\nSight=3\nSpeed=9\nOwner=ussr\nCost=700\nPoints=8\nROT=9\nTracked=yes\nCrewed=no\nNoMovingFire=yes\nGuardRange=5\n"
 	"[QUEE]\nName=Ant Hive\nStrength=800\nArmor=wood\nTechLevel=-1\nSight=3\nPoints=60\nCapturable=no\nCrewed=no\nBib=no\n"
 	"[LAR1]\nName=Ant Nest\nStrength=350\nArmor=wood\nTechLevel=-1\nPoints=30\nCapturable=no\nCrewed=no\n"
@@ -644,6 +648,8 @@ static void Apply_Rules(void)
 		DefaultRules->Load(straw, false);
 	}
 	Rule.Objects(*DefaultRules);
+	// The shapes were loaded before these rules named one.
+	((void const *&)BulletTypeClass::As_Reference(BULLET_ANT_FLAME).ImageData) = BulletTypeClass::As_Reference(BULLET_FIREBALL).ImageData;
 }
 
 void Read_Scenario(CCINIClass & ini)
@@ -1210,6 +1216,47 @@ static CELL Nearest_Wall(CELL from, int radius)
 		}
 	}
 	return best;
+}
+
+// Aircraft a fire ant may shoot: built ones in flight. Support planes come and go and are left alone.
+static bool Air_Prey(AircraftClass const * a)
+{
+	return a->IsActive && !a->IsInLimbo && a->House->IsHuman && a->Height > 0 && *a != AIRCRAFT_BADGER && *a != AIRCRAFT_U2;
+}
+
+bool Ant_Can_Hunt_Air(TechnoClass const * ant, TechnoClass const * aircraft)
+{
+	if (!Active() || !Is_Ant(ant)) return true;
+	if (aircraft->Height == 0) return true;			// parked: as good as a vehicle
+	return ((UnitClass const *)ant)->AntRole == ROLE_FIRE && Air_Prey((AircraftClass const *)aircraft) && ant->Distance(aircraft) <= ANT_AIR_RANGE * CELL_LEPTON_W;
+}
+
+// Fire ants turn on aircraft in reach, whatever they were doing, and let go of those that leave.
+static void Order_Anti_Air(void)
+{
+	for (int i = 0; i < Units.Count(); i++) {
+		UnitClass * u = Units.Ptr(i);
+		if (!Is_Ant(u) || u->IsInLimbo || u->AntRole != ROLE_FIRE || (Frame + i) % 10 != 0) continue;
+		AircraftClass * held = As_Aircraft(u->TarCom);
+		if (held != NULL && held->Height > 0) {
+			if (Air_Prey(held) && u->Distance(held) <= (ANT_AIR_RANGE + 2) * CELL_LEPTON_W) continue;
+			u->Assign_Target(TARGET_NONE);
+			u->Assign_Destination(TARGET_NONE);
+			u->Assign_Mission(u->AntNest >= 1 && u->AntNest <= MAX_NESTS ? MISSION_GUARD_AREA : MISSION_HUNT);
+		}
+		AircraftClass * best = NULL;
+		int bestdist = ANT_AIR_RANGE * CELL_LEPTON_W + 1;
+		for (int k = 0; k < Aircraft.Count(); k++) {
+			AircraftClass * a = Aircraft.Ptr(k);
+			if (!Air_Prey(a) || u->Distance(a) >= bestdist) continue;
+			best = a;
+			bestdist = u->Distance(a);
+		}
+		if (best == NULL) continue;
+		u->Assign_Destination(TARGET_NONE);
+		u->Assign_Target(best->As_Target());
+		u->Assign_Mission(MISSION_ATTACK);
+	}
 }
 
 // Called by Mission_Hunt when nothing reachable was found: a sealed base must not stall the swarm.
@@ -3135,6 +3182,7 @@ void AI(void)
 	Tick_Heroes();
 	Tick_Waves();
 	Order_Ants();
+	Order_Anti_Air();
 	Tick_Breach();
 	Tick_Queens();
 	Tick_Nests();
@@ -3396,6 +3444,34 @@ extern "C" __declspec(dllexport) int __cdecl ANTPOC_Test_Command(const char * cm
 	}
 	if (!strcmp(cmd, "nestflood")) { int n = 0; for (int i = 0; i < 200; i++) n += Nest_Ant(Run.Nests[a], ROLE_WARRIOR, NEST_RAIDER) != NULL; _snprintf(out, size, "%d", n); return n; }
 	if (!strcmp(cmd, "expect_nest_ants_max")) { _snprintf(out, size, "%d", Live_Ants() - Wave_Ants()); return Live_Ants() - Wave_Ants() <= a; }
+	if (!strcmp(cmd, "heli")) {			// type a, hovering b cells east of nest 0
+		AircraftClass * h = new AircraftClass((AircraftType)a, Run.Players[0].House);
+		h->Height = AircraftClass::FLIGHT_LEVEL;
+		ScenarioInit++;
+		bool ok = h->Unlimbo(Cell_Coord(XY_Cell(Cell_X(Run.Nests[0].Cell) + b, Cell_Y(Run.Nests[0].Cell))), DIR_N);
+		ScenarioInit--;
+		h->Height = AircraftClass::FLIGHT_LEVEL;
+		h->Assign_Target(Run.Nests[0].Target);
+		h->Assign_Mission(MISSION_ATTACK);
+		TestAir = h->As_Target();
+		return ok;
+	}
+	if (!strcmp(cmd, "antsatnest")) { int n = 0; for (int i = 0; i < b; i++) n += Spawn_Ant(a, Run.Nests[0].Cell) != NULL; return n; }
+	if (!strcmp(cmd, "expect_air_hurt")) {		// a = 1 hurt or dead, 0 untouched
+		AircraftClass * h = As_Aircraft(TestAir);
+		bool hurt = h == NULL || h->Strength < h->Class->MaxStrength;
+		int n = 0, held = 0, fire = -1, near_by = 9999;
+		for (int i = 0; i < Units.Count(); i++) {
+			UnitClass * u = Units.Ptr(i);
+			if (!Is_Ant(u) || u->AntRole != ROLE_FIRE) continue;
+			n++;
+			if (h == NULL) continue;
+			held += u->TarCom == TestAir;
+			if (u->Distance(h) < near_by) { near_by = u->Distance(h); fire = u->Can_Fire(TestAir, 1); }
+		}
+		_snprintf(out, size, "hp=%d height=%d ants=%d held=%d nearest=%d fire=%d bullets=%d", h == NULL ? -1 : h->Strength, h == NULL ? -1 : h->Height, n, held, near_by, fire, Bullets.Count());
+		return hurt == (a != 0);
+	}
 	if (!strcmp(cmd, "nestlevel")) { Build_Nest(Run.Nests[a], Run.Nests[a].Level, Run.Nests[a].Cell); Run.Nests[a].Level = b; Run.Nests[a].RaidFrame = Frame + 15 * Second; return 1; }
 	if (!strcmp(cmd, "hurtnest")) { TechnoClass * n = As_Techno(Run.Nests[a].Target); int d = b; if (n != NULL) n->Take_Damage(d, 0, WARHEAD_HE, NULL, true); return n != NULL; }
 	if (!strcmp(cmd, "jeepatnest")) return Spawn_Unit(UNIT_JEEP, Run.Players[0].House, Run.Nests[a].Cell) != NULL;

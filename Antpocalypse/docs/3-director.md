@@ -10,6 +10,7 @@
 - **Themed waves** (wave 3+, 60%): Scout Rush, Fire Swarm, Sapper Siege, All Sides, Thick Shells. Chosen during the break and shown in advance.
 - **Queens** (every 5th wave): Brood summons scouts, Burrowing resurfaces near a base, Acid hits buildings at range. From wave 20 each has two powers.
 - **Sappers** (wave 6+) hunt walls and defenses and take half damage from Tesla.
+- **Fire Ants and aircraft:** they turn on built helicopters and planes in flight within 6 cells (weapon `AntFlak`, range 5) and give up past 8. Other ants cannot. Support planes (Badger, spy plane) are ignored, so airstrikes and paradrops still get through.
 - **Nests** (wave 4, then every 3 waves, 4 at most): grow every two waves to level 4. Each releases an ant every 28 to 16 s (two at a time from level 3) plus a burst as each wave starts, keeps 1 + level guards near it, and calls nearby ants to its defense when hit. Level 4 raids the nearest held outpost or building every 60 s, with 10 s of warning. Reward: XP, $300 per level, and a rare draft from level 3.
 - **Nest ants are not part of a wave:** they are tagged (`AntNest`), never counted toward the wave, and have their own cap of 24 so they cannot hold up its spawns or its end.
 - **Outposts:** Supply Depot (+4 credits/s), Lookout (reveals, shows wave direction), Ore Works (ore field). Held by standing within 5 cells for 10 s with no ants near; lost the same way. They cannot be hurt.

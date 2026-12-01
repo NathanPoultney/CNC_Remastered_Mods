@@ -1627,6 +1627,14 @@ bool TechnoClass::Evaluate_Object(ThreatType method, int mask, int range, Techno
 	}
 
 	/*
+	**	ANTPOC: ants only go for flying aircraft that come close, or they would chase them across the map.
+	*/
+	if (otype == RTTI_AIRCRAFT && !Antpoc::Ant_Can_Hunt_Air(this, object)) {
+		BEnd(BENCH_EVAL_OBJECT);
+		return(false);
+	}
+
+	/*
 	**	Special case so that SAM site doesn't fire on aircraft that are landed.
 	*/
 	if (otype == RTTI_AIRCRAFT && What_Am_I() == RTTI_BUILDING && *((BuildingClass *)this) == STRUCT_SAM) {

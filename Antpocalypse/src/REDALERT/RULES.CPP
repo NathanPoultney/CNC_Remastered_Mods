@@ -705,6 +705,7 @@ bool RulesClass::Heap_Maximums(CCINIClass & ini)
 #endif
 	new WeaponTypeClass("AntSpit");
 	new WeaponTypeClass("AntZap");
+	new WeaponTypeClass("AntFlak");
 
 	return(true);
 }
