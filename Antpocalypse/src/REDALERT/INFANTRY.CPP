@@ -82,6 +82,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include	"ANTPOC/antpoc.h"
 
 /*
 ** New sidebar for GlyphX multiplayer. ST - 8/7/2019 10:10AM
@@ -647,7 +648,7 @@ void InfantryClass::Per_Cell_Process(PCPType why)
 						if (tech->Trigger.Is_Valid()) {
 							tech->Trigger->Spring(TEVENT_PLAYER_ENTERED, this);
 						}
-						tech->Renovate();
+						if (!Antpoc::Engineer_Entered(this, tech)) tech->Renovate();
 					} else {
 						bool iscapturable = false;
 						if (tech->What_Am_I() == RTTI_BUILDING) {

@@ -1,0 +1,16 @@
+# args: --frames 900
+1 god 1
+5 fakehud 1
+20 xp 75
+30 expect_offer 0 3
+31 money 0 5000
+32 expect_reroll 1
+33 expect_offer 0 3
+34 expect_banish 1
+36 hudpick 100
+40 expect_offer 0 3
+42 hudpick 200
+46 expect_offer 0 3
+48 hudpick 0
+55 expect_offer 0 0
+60 expect_reroll 0

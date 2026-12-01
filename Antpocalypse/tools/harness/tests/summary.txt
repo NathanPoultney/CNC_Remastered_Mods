@@ -1,0 +1,7 @@
+# args: --frames 900 --end 1
+5 fakehud 1
+10 wave 6
+60 wipe 0
+120 expect_over 1
+200 expect_over 1
+201 hudpick 900

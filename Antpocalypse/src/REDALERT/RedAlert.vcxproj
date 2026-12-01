@@ -165,6 +165,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="ANTPOC\antpoc.cpp" />
+    <ClCompile Include="ANTPOC\antpoc_profile.cpp" />
     <ClCompile Include="2KEYFRAM.CPP" />
     <ClCompile Include="AADATA.CPP" />
     <ClCompile Include="ABSTRACT.CPP" />

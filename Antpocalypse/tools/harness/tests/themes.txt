@@ -1,0 +1,15 @@
+# args: --frames 1500
+1 god 1
+10 wave 7
+12 killants
+19 clearpending
+20 killants
+30 theme 1
+31 wave 7
+33 expect_pending_only 3
+40 killants
+50 clearpending
+51 killants
+60 theme 5
+61 wave 8
+63 expect_pending_only 1

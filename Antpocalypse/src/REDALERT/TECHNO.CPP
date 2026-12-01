@@ -3258,7 +3258,7 @@ BulletClass * TechnoClass::Fire_At(TARGET target, int which)
 		}
 
 		if (bullet->Unlimbo(fire_coord, dir)) {
-			Antpoc::On_Fire(this, target_coord);
+			Antpoc::On_Fire(this, target_coord, weapon->WarheadPtr->ID);
 		} else {
 			delete bullet;
 		}
@@ -4017,7 +4017,7 @@ ResultType TechnoClass::Take_Damage(int & damage, int distance, WarheadType warh
 	*/
 	if (!forced && damage > 0) {
 		if (Antpoc::Active()) {
-			damage = Antpoc::Scale_Damage(this, damage);
+			damage = Antpoc::Scale_Damage(this, damage, warhead);
 		} else {
 			damage = damage * ArmorBias * House->ArmorBias;
 		}

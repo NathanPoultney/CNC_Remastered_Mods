@@ -11,7 +11,7 @@ struct HudCard {
 	char Name[32];
 	char Effect[48];
 	char Desc[200];
-	int Rarity;				// 0 common, 1 rare, 2 legendary, 3 curse
+	int Rarity;				// 0 common, 1 rare, 2 legendary, 3 curse, 4 combo, 5 start choice, 6 locked
 };
 
 struct HudBuff {
@@ -35,7 +35,23 @@ struct HudView {
 	HudCard Cards[4];
 	int BuffCount;
 	HudBuff Buffs[40];
+	char WaveNote[64];		// what the coming or current wave is
+	char Field[48];			// outposts and nests
+	char Banked[96];		// special weapons in reserve
+	char PowerName[32];
+	int PowerSeconds;		// until the Commander's power is ready, 0 = ready, -1 = no Commander
+	char Alert[64];
+	int AlertDir;			// 0-7 clockwise from north, -1 = no alert
+	int Credits, RerollCost, BanishCost;		// a cost of 0 hides the button
+	int SummaryActive;
+	int LineCount;
+	char Lines[8][56];
+	int BestCount, BestRank;
+	char Best[5][48];
 };
+
+// What Hud_Poll returns besides a card index.
+enum { HUD_REROLL = 100, HUD_BANISH = 200, HUD_CLOSE = 900, HUD_POWER = 901, HUD_POWER_SERIAL = -2 };
 #pragma pack(pop)
 
 typedef int (__cdecl * Hud_Start_Proc)(const char * art_dir);

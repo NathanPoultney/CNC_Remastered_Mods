@@ -1,15 +1,41 @@
 # Antpocalypse: Endless Survival
 
-A mod for Red Alert in the Command & Conquer Remastered Collection. Hold a base against endless waves of giant ants, level up, and draft upgrades. Solo skirmish or two-player LAN co-op.
+A mod for Red Alert in the Command & Conquer Remastered Collection. Hold a base against endless waves of giant ants, level up, and draft upgrades that change how you fight.
 
 In development. Unofficial, and not affiliated with or endorsed by Electronic Arts.
+
+> **Two-player LAN co-op is experimental.** It has only been tested without the game client and needs more testing. Solo is the main way to play for now.
+
+## Features
+
+- **Solo skirmish**, with both tech trees, or two-player LAN co-op
+- **Three difficulties** and a **daily run** with the same cards and waves for everyone
+- **Three Commanders**, each with a power: Tanya, Volkov and the Combat Mechanic
+- **42 upgrade cards**, six of them combos that need two other cards, with reroll and banish
+- **Banked powers**: air strikes, paratroopers, A-bombs and reinforcements you save for later in the Superweapons tab
+- **Themed waves** shown in advance, and a Queen with her own power every fifth wave
+- **Nests** that grow until you destroy them, **outposts** to hold, and a **ruined base** to retake with Engineers
+- **Side objectives**, tunnel breaches and optional curses
+- **Run summary, best scores and unlocks** that carry over between runs
+
+## Controls
+
+| Input | Action |
+|---|---|
+| 1-4 or click | Choose a card |
+| R | Reroll the cards on offer |
+| ` (left of 1) | Use your Commander's power |
+| Hover an upgrade icon | Name and description |
+| Enter | Close the run summary |
+
+The overlay is solo only and needs windowed or borderless mode. In co-op, cards and powers are on the infantry tab.
 
 ## What is here
 
 | Folder | Contents |
 |---|---|
 | `src/REDALERT` | EA's released Red Alert source with small hooks; the mod is in `src/REDALERT/ANTPOC` |
-| `src/hud` | Overlay DLL: upgrade cards, XP bar, status panel |
+| `src/hud` | Overlay DLL: cards, status panel, alerts, run summary |
 | `tools/mapgen` | Map generator and validator |
 | `tools/harness` | Headless test driver and scenarios |
 | `scripts` | Build, test, package and deploy |
@@ -28,6 +54,8 @@ Needs Windows, Visual Studio 2022 with the v142 x86 toolset and Windows SDK 10.0
     scripts/deploy.ps1       copy to the game's local mod and map folders
 
 The map is built by `tools/mapgen` (see its README). The test scenarios also need a stand-in map: extract an installed Workshop map with `tools/meg_extract.py` into `build/testmaps`, then run `tools/harness/make_testmap.py`.
+
+Scores and unlocks are kept in `%APPDATA%\Antpocalypse`.
 
 ## License
 

@@ -1,0 +1,24 @@
+# args: --frames 1500
+1 god 1
+5 expect_weight 36 0
+6 stack 14 1
+7 stack 15 1
+8 expect_weight 36 1
+9 expect_weight 31 0
+10 wave 5
+20 expect_weight 31 1
+30 stack 37 1
+31 stack 39 1
+40 antsathero 1 6
+60 killants
+100 expect_kills 6
+110 stack 41 1
+111 hurtyard 0 400
+400 expect_yard_strength 450
+410 god 0
+411 stack 40 1
+412 hurthero 0 5000
+415 expect_hero 0 1
+416 hurthero 0 5000
+420 expect_hero 0 0
+430 expect_sapper_tesla

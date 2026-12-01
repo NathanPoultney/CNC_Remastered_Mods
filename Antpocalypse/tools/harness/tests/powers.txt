@@ -1,0 +1,10 @@
+# args: --frames 3000
+1 god 1
+10 expect_power 0 1
+12 antsathero 1 8
+20 usepower 0
+22 expect_kills 4
+23 expect_power 0 0
+1200 expect_power 0 1
+1210 usepower 0
+1300 expect_power 0 0

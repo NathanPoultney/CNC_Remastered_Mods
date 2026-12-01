@@ -31,19 +31,25 @@ void Load_State(unsigned char const * buffer, int size);
 
 // Engine rules
 int Humans_Alive(void);
+bool Run_Over(void);						// the last human is out: true = the end is held back for the summary screen
 bool Both_Tech(HouseClass const * house);
 void Adjust_Power(HouseClass const * house, int & power, int & drain);
-int Scale_Damage(TechnoClass * victim, int damage);
+int Scale_Damage(TechnoClass * victim, int damage, int warhead);
 int Scale_Sight(HouseClass const * house, int range);
 void On_Kill(TechnoClass * victim, TechnoClass * source);
-void On_Fire(TechnoClass * shooter, unsigned long target_coord);
+void On_Fire(TechnoClass * shooter, unsigned long target_coord, int warhead);
 void Hunt_Fallback(FootClass * unit);
+bool Engineer_Entered(TechnoClass * engineer, TechnoClass * building);		// true = this was a capture, not a repair
+bool Drop_Banked(HouseClass const * house);					// the sonar slot is holding a reinforcement drop
+bool Use_Drop(HouseClass * house, int cell);
 int XP_Pips(TechnoClass const * object);		// filled segments of a ten-segment bar, or -1 for no bar
 char const * Commander_Name(TechnoClass const * object);	// hover name with the current level, or NULL
 void Ant_Look(UnitClass const * unit, int & scale, int & color);
 
 // Cards
-int Offered_Cards(HouseClass const * house, int ids[4]);
+enum { MAX_SIDEBAR_CARDS = 6 };
+int Offered_Cards(HouseClass const * house, int ids[MAX_SIDEBAR_CARDS]);
+int Card_Cost(HouseClass const * house, int buildable_id);
 char const * Card_Asset(int buildable_id);
 bool Pick_Card(HouseClass * house, int buildable_id);
 void Hotkey(HouseClass * house, int index);

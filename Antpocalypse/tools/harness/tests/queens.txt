@@ -1,0 +1,13 @@
+# args: --frames 4500
+1 god 1
+10 wave 5
+12 queenkind 0
+900 state
+910 killants
+1000 wave 5
+1002 queenkind 1
+1900 state
+1910 killants
+2000 wave 5
+2002 queenkind 2
+2900 state

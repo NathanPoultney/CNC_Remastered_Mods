@@ -2716,6 +2716,11 @@ bool HouseClass::Place_Special_Blast(SpecialWeaponType id, CELL cell)
 
 	BuildingClass * launchsite = 0;
 	AnimClass * anim = 0;
+
+	if (id == SPC_SONAR_PULSE && Antpoc::Drop_Banked(this)) {
+		return Antpoc::Use_Drop(this, cell);
+	}
+
 	switch (id) {
 		case SPC_SONAR_PULSE:
 			// Automatically discharge the sonar pulse and uncloak all subs.
@@ -3886,9 +3891,10 @@ void HouseClass::MPlayer_Defeated(void)
 	if (Antpoc::Active()) {
 		num_alive = Antpoc::Humans_Alive();		// endless: only ends with the last human
 		if (num_alive > 0) return;
+		Tally_Score();
+		if (Antpoc::Run_Over()) return;
 		PlayerLoses = true;
 		PlayerWins = false;
-		Tally_Score();
 		return;
 	}
 

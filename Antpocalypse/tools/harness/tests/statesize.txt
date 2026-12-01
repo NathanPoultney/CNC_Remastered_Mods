@@ -1,0 +1,2 @@
+# args: --frames 20
+5 expect_state_fits

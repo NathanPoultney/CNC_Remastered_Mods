@@ -1,0 +1,19 @@
+# args: --frames 3000 @real
+1 god 1
+5 expect_ruins 10
+5 expect_neutral_peace
+10 bombruins
+20 expect_ruins 10
+30 expect_owned_near 14 0
+40 engineer 0 0
+42 engineer 4 0
+400 expect_ruins 8
+400 expect_owned_near 14 2
+420 spawn 1 12
+780 expect_owned_near 14 2
+790 killants
+810 wave 3
+900 objective 2
+905 arrive 0
+930 engineer 0 2
+1300 expect_objective 0

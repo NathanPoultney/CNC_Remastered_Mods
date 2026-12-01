@@ -1,0 +1,19 @@
+# args: --frames 900
+1 god 1
+5 fakehud 1
+10 setup
+15 expect_offer 0 4
+16 mark
+30 expect_frozen
+31 hudpick 2
+40 expect_difficulty 2
+40 expect_offer 0 3
+41 hudpick 2
+50 expect_offer 0 3
+51 hudpick 1
+60 expect_offer 0 0
+60 expect_commander 0 1
+62 expect_moving
+70 fakehud 0
+80 killhero 0
+890 expect_hero 0 0

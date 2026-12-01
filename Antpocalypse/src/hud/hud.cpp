@@ -21,8 +21,9 @@ static CRITICAL_SECTION Lock;
 static HudView View;				// guarded by Lock
 static DWORD LastUpdate;
 static int PickSerial, PickIndex = -1;
+static bool PowerPressed;
 static volatile LONG Running;
-static HWND Strip, Panel, Tip, Game;
+static HWND Strip, Panel, Tip, Banner, Game;
 static std::string ArtDir;
 static std::map<std::string, HBITMAP> Art;		// overlay thread only
 static int Hover = -1, TipBuff = -1, ShownSerial;
@@ -34,8 +35,27 @@ static const COLORREF KEY = RGB(1, 0, 1);
 
 static const COLORREF STEEL = RGB(22, 20, 22), STEEL2 = RGB(38, 33, 34), RED = RGB(150, 22, 18), REDHOT = RGB(224, 48, 32);
 static const COLORREF GOLD = RGB(240, 200, 96), TEXT = RGB(226, 222, 214), DIM = RGB(160, 154, 146), GREEN = RGB(70, 190, 60);
-static const COLORREF RarityColor[4] = {RGB(150, 150, 150), RGB(70, 140, 230), RGB(236, 160, 30), RGB(180, 60, 200)};
-static const char * const RarityName[4] = {"COMMON", "RARE", "LEGENDARY", "CURSE"};
+static const COLORREF RarityColor[7] = {RGB(150, 150, 150), RGB(70, 140, 230), RGB(236, 160, 30), RGB(180, 60, 200), RGB(40, 200, 190), RGB(170, 60, 45), RGB(80, 76, 74)};
+static const char * const RarityName[7] = {"COMMON", "RARE", "LEGENDARY", "CURSE", "COMBO", "", "LOCKED"};
+static int Rank(int rarity) { return rarity >= 0 && rarity < 7 ? rarity : 0; }
+
+// Short trace of why the overlay showed or hid, in %APPDATA%/Antpocalypse/hud.log. Starts fresh with each game session.
+static void Log(const char * text)
+{
+	static int lines = 0;
+	char path[MAX_PATH];
+	const char * base = getenv("APPDATA");
+	if (base == NULL || strlen(base) + 40 > sizeof(path) || lines > 500) return;
+	sprintf(path, "%s/Antpocalypse", base);
+	CreateDirectoryA(path, NULL);
+	strcat(path, "/hud.log");
+	FILE * f = fopen(path, lines++ == 0 ? "w" : "a");
+	if (f == NULL) return;
+	SYSTEMTIME t;
+	GetLocalTime(&t);
+	fprintf(f, "%02d:%02d:%02d.%03d %s%c", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, text, 10);
+	fclose(f);
+}
 
 /* ---------------------------------------------------------------- drawing helpers */
 static void Fill(HDC dc, int x, int y, int w, int h, COLORREF c)
@@ -92,7 +112,9 @@ static void Icon(HDC dc, const char * asset, int x, int y, int w, int h)
 }
 
 /* ---------------------------------------------------------------- layout, from the game window's height */
-struct Layout { int W, H, Unit; RECT StripRect, PanelRect, Cards[4], Buffs[40]; };		// Cards and Buffs are relative to their window
+struct Layout { int W, H, Unit; RECT StripRect, PanelRect, BannerRect, Cards[4], Banish[4], Reroll, Close, Buffs[40]; };	// all but the first three are relative to their window
+
+static int Strip_Rows(const HudView & v) { return (v.WaveNote[0] != 0) + (v.Objective[0] != 0) + (v.Curse[0] != 0) + (v.Field[0] != 0) + (v.Banked[0] != 0) + 1; }	// 1 = the power line
 
 static Layout Make_Layout(int w, int h, const HudView & v)
 {
@@ -105,13 +127,13 @@ static Layout Make_Layout(int w, int h, const HudView & v)
 	int sidebar = h * 402 / 1000;
 	int sw = 34 * u;
 	int rows = (v.BuffCount + 5) / 6;
-	int sh = 12 * u + (v.Objective[0] ? 3 * u : 0) + (v.Curse[0] ? 3 * u : 0) + rows * 5 * u;
+	int sh = 9 * u + 3 * u * Strip_Rows(v) + (rows ? u + rows * 5 * u : 0);
 	int sx = w - sidebar - sw - u;
 	if (sx < 0) sx = 0;
 	SetRect(&l.StripRect, sx, u, sx + sw, u + sh);
 
 	int cell = (sw - 3 * u) / 6, iw = cell - u / 2, ih = iw * 3 / 4;
-	int by = 8 * u + u / 2 + (v.Objective[0] ? 3 * u : 0) + (v.Curse[0] ? 3 * u : 0);
+	int by = 8 * u + u / 2 + 3 * u * Strip_Rows(v);
 	for (int i = 0; i < v.BuffCount && i < 40; i++) {
 		int x = u + u / 2 + (i % 6) * cell, y = by + (i / 6) * 5 * u;
 		SetRect(&l.Buffs[i], x, y, x + iw, y + ih);
@@ -119,17 +141,30 @@ static Layout Make_Layout(int w, int h, const HudView & v)
 
 	int n = v.CardCount > 0 ? v.CardCount : 3;
 	int cw = 28 * u, gap = 2 * u, ch = 44 * u;
-	int pw = n * cw + (n + 1) * gap, ph = ch + 13 * u;
+	bool buttons = v.RerollCost > 0 || v.BanishCost > 0;
+	int pw = n * cw + (n + 1) * gap, ph = ch + 13 * u + (buttons ? 8 * u : 0);
+	if (v.SummaryActive) { pw = 92 * u; ph = 72 * u; }
 	int area = w - sidebar;
-	if (pw > area) { cw = (area - (n + 1) * gap) / n; pw = n * cw + (n + 1) * gap; }
+	if (pw > area && !v.SummaryActive) { cw = (area - (n + 1) * gap) / n; pw = n * cw + (n + 1) * gap; }
+	if (pw > area) pw = area;
 	int px = (area - pw) / 2, py = (h - ph) / 2;
-	if (py < l.StripRect.bottom + u && px + pw > l.StripRect.left) py = l.StripRect.bottom + u;	// never cover the strip
+	// Never cover the strip: move aside if there is room, otherwise below it.
+	if (py < l.StripRect.bottom + u && px + pw > l.StripRect.left) {
+		if (l.StripRect.left - u - pw >= 0) px = l.StripRect.left - u - pw;
+		else py = l.StripRect.bottom + u;
+	}
 	if (py + ph > h - u) py = h - ph - u > 0 ? h - ph - u : 0;
 	SetRect(&l.PanelRect, px, py, px + pw, py + ph);
 	for (int i = 0; i < n && i < 4; i++) {
 		int x = gap + i * (cw + gap);
 		SetRect(&l.Cards[i], x, 8 * u, x + cw, 8 * u + ch);
+		if (v.BanishCost > 0) SetRect(&l.Banish[i], x, 8 * u + ch + u, x + cw, 8 * u + ch + 4 * u);
 	}
+	if (v.RerollCost > 0) SetRect(&l.Reroll, pw / 2 - 16 * u, 8 * u + ch + 5 * u, pw / 2 + 16 * u, 8 * u + ch + 8 * u + u / 2);
+	if (v.SummaryActive) SetRect(&l.Close, pw / 2 - 12 * u, ph - 7 * u, pw / 2 + 12 * u, ph - 3 * u);
+	int bw = 60 * u < area ? 60 * u : area;
+	SetRect(&l.BannerRect, (area - bw) / 2, u, (area + bw) / 2, u + 7 * u);
+	if (l.BannerRect.right > l.StripRect.left - u) OffsetRect(&l.BannerRect, l.StripRect.left - u - l.BannerRect.right, 0);
 	return l;
 }
 
@@ -158,6 +193,14 @@ static void Draw_Strip(HDC dc, const Layout & l, const HudView & v)
 	Text(dc, s, x, y, inner - u, 5 * u / 2, u * 17 / 10, TEXT, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 	y += 7 * u / 2;
 
+	if (v.WaveNote[0]) { Text(dc, v.WaveNote, x, y, inner, 3 * u, u * 2, GOLD, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS); y += 3 * u; }
+	if (v.PowerSeconds == 0) sprintf(s, "%s ready: press `", v.PowerName);
+	else if (v.PowerSeconds > 0) sprintf(s, "%s in %ds", v.PowerName, v.PowerSeconds);
+	else sprintf(s, "Commander returning");
+	Text(dc, s, x, y, inner, 3 * u, u * 2, v.PowerSeconds == 0 ? RGB(90, 220, 210) : DIM, DT_LEFT | DT_SINGLELINE);
+	y += 3 * u;
+	if (v.Field[0]) { Text(dc, v.Field, x, y, inner, 3 * u, u * 2, TEXT, DT_LEFT | DT_SINGLELINE); y += 3 * u; }
+	if (v.Banked[0]) { Text(dc, v.Banked, x, y, inner, 3 * u, u * 9 / 5, TEXT, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS); y += 3 * u; }
 	if (v.Objective[0]) { Text(dc, v.Objective, x, y, inner, 3 * u, u * 2, REDHOT, DT_LEFT | DT_SINGLELINE); y += 3 * u; }
 	if (v.Curse[0]) { Text(dc, v.Curse, x, y, inner, 3 * u, u * 2, RarityColor[3], DT_LEFT | DT_SINGLELINE); y += 3 * u; }
 
@@ -179,7 +222,7 @@ static int Draw_Tip(HDC out, const Layout & l, const HudBuff & b, int w)
 {
 	int u = l.Unit, pad = u + u / 2, inner = w - 2 * pad;
 	HDC dc = out != NULL ? out : CreateCompatibleDC(NULL);
-	int rare = b.Rarity >= 0 && b.Rarity < 4 ? b.Rarity : 0;
+	int rare = Rank(b.Rarity);
 	char s[96];
 	int y = pad + 3 * u + u / 2;
 	int effect = Text(dc, b.Effect, 0, 0, inner, 100, u * 9 / 5, GREEN, DT_LEFT | DT_WORDBREAK | DT_CALCRECT);
@@ -212,21 +255,82 @@ static RECT Tip_Rect(const Layout & l, const HudView & v, int buff)
 	return r;
 }
 
+static void Button(HDC dc, const RECT & r, const char * label, int u, bool enabled, bool hot)
+{
+	int w = r.right - r.left, h = r.bottom - r.top;
+	Fill(dc, r.left, r.top, w, h, enabled && hot ? RGB(110, 24, 18) : RGB(52, 20, 18));
+	Frame_Box(dc, r.left, r.top, w, h, 1, enabled ? (hot ? REDHOT : RED) : RGB(70, 50, 48));
+	Text(dc, label, r.left, r.top, w, h, u * 17 / 10, enabled ? (hot ? GOLD : TEXT) : RGB(110, 100, 96), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+}
+
+static void Draw_Summary(HDC dc, const Layout & l, const HudView & v, int hover, bool ready)
+{
+	int w = l.PanelRect.right - l.PanelRect.left, u = l.Unit, half = w / 2;
+	int y = 9 * u;
+	for (int i = 0; i < v.LineCount && i < 8; i++, y += 3 * u) Text(dc, v.Lines[i], 3 * u, y, half - 4 * u, 3 * u, u * 2, TEXT, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+	y = 9 * u;
+	Text(dc, v.BestRank == 1 ? "NEW BEST RUN" : "BEST RUNS", half + u, y, half - 4 * u, 3 * u, u * 11 / 5, GOLD, DT_LEFT | DT_SINGLELINE, FW_BOLD);
+	y += 3 * u + u / 2;
+	if (v.BestCount == 0) Text(dc, "No scores saved yet", half + u, y, half - 4 * u, 3 * u, u * 2, DIM, DT_LEFT | DT_SINGLELINE);
+	for (int i = 0; i < v.BestCount && i < 5; i++, y += 3 * u) Text(dc, v.Best[i], half + u, y, half - 4 * u, 3 * u, u * 2, i + 1 == v.BestRank ? GREEN : TEXT, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+
+	y = 31 * u;
+	Text(dc, v.BuffCount > 0 ? "CARDS TAKEN" : "NO CARDS TAKEN", 3 * u, y, w - 6 * u, 3 * u, u * 11 / 5, GOLD, DT_LEFT | DT_SINGLELINE, FW_BOLD);
+	y += 4 * u;
+	int per = 10, cell = (w - 6 * u) / per, iw = cell - u, ih = iw * 3 / 4;
+	for (int i = 0; i < v.BuffCount && i < 40; i++) {
+		int x = 3 * u + (i % per) * cell, by = y + (i / per) * (ih + u);
+		Icon(dc, v.Buffs[i].Asset, x, by, iw, ih);
+		Frame_Box(dc, x, by, iw, ih, 1, RarityColor[Rank(v.Buffs[i].Rarity)]);
+		if (v.Buffs[i].Stacks > 1) {
+			char s[16];
+			sprintf(s, "x%d", v.Buffs[i].Stacks);
+			Fill(dc, x + iw - 5 * u / 2, by + ih - 7 * u / 4, 5 * u / 2, 7 * u / 4, STEEL);
+			Text(dc, s, x + iw - 5 * u / 2, by + ih - 7 * u / 4, 5 * u / 2, 7 * u / 4, u * 3 / 2, GOLD, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+		}
+	}
+	Button(dc, l.Close, "Close  [ Enter ]", u, ready, hover == HUD_CLOSE);
+}
+
+// A bar across the top with an arrow. Up is north: the camera never rotates.
+static void Draw_Banner(HDC dc, const Layout & l, const HudView & v)
+{
+	int w = l.BannerRect.right - l.BannerRect.left, h = l.BannerRect.bottom - l.BannerRect.top, u = l.Unit;
+	Fill(dc, 0, 0, w, h, RGB(70, 12, 10));
+	Frame_Box(dc, 0, 0, w, h, max(2, u / 4), REDHOT);
+	static const int dx[8] = {0, 7, 10, 7, 0, -7, -10, -7}, dy[8] = {-10, -7, 0, 7, 10, 7, 0, -7};
+	int d = v.AlertDir & 7, cx = 5 * u, cy = h / 2, a = dx[d] * u / 4, b = dy[d] * u / 4;
+	POINT arrow[4] = {{cx + a, cy + b}, {cx - a - b * 6 / 10, cy - b + a * 6 / 10}, {cx - a / 2, cy - b / 2}, {cx - a + b * 6 / 10, cy - b - a * 6 / 10}};
+	HBRUSH brush = CreateSolidBrush(GOLD);
+	HGDIOBJ old = SelectObject(dc, brush), pen = SelectObject(dc, GetStockObject(NULL_PEN));
+	Polygon(dc, arrow, 4);
+	SelectObject(dc, pen);
+	SelectObject(dc, old);
+	DeleteObject(brush);
+	Text(dc, v.Alert, 10 * u, 0, w - 12 * u, h, u * 5 / 2, GOLD, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, FW_BOLD);
+}
+
 static void Draw_Panel(HDC dc, const Layout & l, const HudView & v, int hover, bool ready)
 {
+	char label[48];
 	int w = l.PanelRect.right - l.PanelRect.left, h = l.PanelRect.bottom - l.PanelRect.top, u = l.Unit;
 	Fill(dc, 0, 0, w, h, STEEL);
 	Frame_Box(dc, 0, 0, w, h, max(3, u / 3), RED);
 	Frame_Box(dc, u / 2, u / 2, w - u, h - u, 1, RGB(90, 20, 18));
 	Fill(dc, u, u, w - 2 * u, 5 * u, RGB(70, 12, 10));
 	Text(dc, v.Title, 0, u, w, 5 * u, u * 3, GOLD, DT_CENTER | DT_VCENTER | DT_SINGLELINE, FW_BOLD);
+	if (v.SummaryActive) {
+		Draw_Summary(dc, l, v, hover, ready);
+		return;
+	}
 
 	for (int i = 0; i < v.CardCount && i < 4; i++) {
 		const HudCard & c = v.Cards[i];
 		const RECT & r = l.Cards[i];
 		int x = r.left, y = r.top, cw = r.right - r.left, ch = r.bottom - r.top;
-		int rare = c.Rarity >= 0 && c.Rarity < 4 ? c.Rarity : 0;
-		bool hot = ready && i == hover;
+		int rare = Rank(c.Rarity);
+		bool locked = rare == 6;
+		bool hot = ready && i == hover && !locked;
 		Fill(dc, x, y, cw, ch, hot ? RGB(62, 46, 44) : STEEL2);
 		Frame_Box(dc, x, y, cw, ch, hot ? max(3, u / 3) : 2, hot ? REDHOT : RarityColor[rare]);
 		Text(dc, RarityName[rare], x, y + u, cw, 2 * u, u * 3 / 2, RarityColor[rare], DT_CENTER | DT_SINGLELINE);
@@ -235,14 +339,22 @@ static void Draw_Panel(HDC dc, const Layout & l, const HudView & v, int hover, b
 		Icon(dc, c.Asset, x + (cw - iw) / 2, y + 4 * u, iw, ih);
 		Frame_Box(dc, x + (cw - iw) / 2, y + 4 * u, iw, ih, 1, DIM);
 		int ty = y + 4 * u + ih + u;
-		Text(dc, c.Name, x + u, ty, cw - 2 * u, 4 * u, u * 5 / 2, GOLD, DT_CENTER | DT_SINGLELINE, FW_BOLD);
+		Text(dc, c.Name, x + u, ty, cw - 2 * u, 4 * u, u * 5 / 2, locked ? DIM : GOLD, DT_CENTER | DT_SINGLELINE, FW_BOLD);
 		ty += 7 * u / 2;
-		Text(dc, c.Effect, x + u, ty, cw - 2 * u, 5 * u, u * 19 / 10, GREEN, DT_CENTER | DT_WORDBREAK);
+		Text(dc, c.Effect, x + u, ty, cw - 2 * u, 5 * u, u * 19 / 10, locked ? REDHOT : GREEN, DT_CENTER | DT_WORDBREAK);
 		ty += 5 * u;
 		Text(dc, c.Desc, x + 2 * u, ty, cw - 4 * u, y + ch - 4 * u - ty, u * 17 / 10, TEXT, DT_CENTER | DT_WORDBREAK, FW_NORMAL);
 		char key[8];
 		sprintf(key, "[ %d ]", i + 1);
 		Text(dc, key, x, y + ch - 7 * u / 2, cw, 3 * u, u * 2, hot ? GOLD : (ready ? DIM : RGB(80, 74, 72)), DT_CENTER | DT_SINGLELINE);
+		if (v.BanishCost > 0) {
+			sprintf(label, "Banish $%d", v.BanishCost);
+			Button(dc, l.Banish[i], label, u, ready && v.Credits >= v.BanishCost, hover == HUD_BANISH + i);
+		}
+	}
+	if (v.RerollCost > 0) {
+		sprintf(label, "Reroll all $%d  [ R ]", v.RerollCost);
+		Button(dc, l.Reroll, label, u, ready && v.Credits >= v.RerollCost, hover == HUD_REROLL);
 	}
 	Text(dc, ready ? "Game paused. Click a card or press its number." : "Game paused.", 0, h - 4 * u, w, 5 * u / 2, u * 17 / 10, DIM, DT_CENTER | DT_SINGLELINE);
 }
@@ -268,7 +380,7 @@ static bool Game_Rect(RECT & r)
 static void Pick(int index)
 {
 	EnterCriticalSection(&Lock);
-	if (View.OfferSerial != 0 && index >= 0 && index < View.CardCount) {
+	if (View.OfferSerial != 0 && index >= 0) {
 		PickSerial = View.OfferSerial;
 		PickIndex = index;
 	}
@@ -282,7 +394,12 @@ static int Card_At(int x, int y)
 	HudView v = Snapshot();
 	Layout l = Make_Layout(g.right - g.left, g.bottom - g.top, v);
 	POINT p = {x, y};
-	for (int i = 0; i < v.CardCount && i < 4; i++) if (PtInRect(&l.Cards[i], p)) return i;
+	if (v.SummaryActive) return PtInRect(&l.Close, p) ? HUD_CLOSE : -1;
+	for (int i = 0; i < v.CardCount && i < 4; i++) {
+		if (PtInRect(&l.Cards[i], p)) return i;
+		if (v.BanishCost > 0 && PtInRect(&l.Banish[i], p)) return HUD_BANISH + i;
+	}
+	if (v.RerollCost > 0 && PtInRect(&l.Reroll, p)) return HUD_REROLL;
 	return -1;
 }
 
@@ -301,6 +418,7 @@ static void Paint(HWND wnd)
 		Fill(mem, 0, 0, c.right, c.bottom, KEY);
 		if (wnd == Strip) Draw_Strip(mem, l, v);
 		else if (wnd == Panel) Draw_Panel(mem, l, v, Hover, Ready);
+		else if (wnd == Banner) Draw_Banner(mem, l, v);
 		else if (TipBuff >= 0 && TipBuff < v.BuffCount) Draw_Tip(mem, l, v.Buffs[TipBuff], c.right);
 		BitBlt(dc, 0, 0, c.right, c.bottom, mem, 0, 0, SRCCOPY);
 		SelectObject(mem, old);
@@ -387,7 +505,7 @@ static void Place_Window(HWND wnd, bool show, const RECT & r, bool focused, bool
 	if (Is_Topmost(wnd)) SetWindowPos(wnd, HWND_NOTOPMOST, 0, 0, 0, 0, keep);
 	// Directly above the game. Placing a window after a topmost one would make it topmost too.
 	HWND prev = GetWindow(Game, GW_HWNDPREV);
-	if (prev != Strip && prev != Panel && prev != Tip && prev != wnd) {
+	if (prev != Strip && prev != Panel && prev != Tip && prev != Banner && prev != wnd) {
 		SetWindowPos(wnd, prev != NULL && !Is_Topmost(prev) ? prev : HWND_NOTOPMOST, 0, 0, 0, 0, keep);
 	}
 }
@@ -408,15 +526,17 @@ static DWORD WINAPI Thread(LPVOID module)
 	Strip = CreateWindowExA(ex | WS_EX_TRANSPARENT, "AntpocHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, wc.hInstance, NULL);
 	Panel = CreateWindowExA(ex, "AntpocHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, wc.hInstance, NULL);
 	Tip = CreateWindowExA(ex | WS_EX_TRANSPARENT, "AntpocHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, wc.hInstance, NULL);
-	if (Strip == NULL || Panel == NULL || Tip == NULL) { InterlockedExchange(&Running, 0); return 0; }
+	Banner = CreateWindowExA(ex | WS_EX_TRANSPARENT, "AntpocHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, wc.hInstance, NULL);
+	if (Strip == NULL || Panel == NULL || Tip == NULL || Banner == NULL) { InterlockedExchange(&Running, 0); return 0; }
 	SetLayeredWindowAttributes(Strip, KEY, 225, LWA_COLORKEY | LWA_ALPHA);
 	SetLayeredWindowAttributes(Panel, KEY, 248, LWA_COLORKEY | LWA_ALPHA);
 	SetLayeredWindowAttributes(Tip, KEY, 248, LWA_COLORKEY | LWA_ALPHA);
+	SetLayeredWindowAttributes(Banner, KEY, 240, LWA_COLORKEY | LWA_ALPHA);
 
 	HudView drawn;
 	memset(&drawn, 0, sizeof(drawn));
 	DWORD looked = 0;
-	bool down[4] = {false, false, false, false};
+	bool down[7] = {false, false, false, false, false, false, false};
 	bool live = false, focused = false;
 	DWORD last_usable = 0, last_order = 0;
 	RECT last_rect = {0, 0, 0, 0};
@@ -435,6 +555,7 @@ static DWORD WINAPI Thread(LPVOID module)
 		HudView v = Snapshot();
 		EnterCriticalSection(&Lock);
 		bool talking = LastUpdate != 0 && now - LastUpdate < 1500;
+		bool silent = LastUpdate == 0 || now - LastUpdate > 6000;		// long enough that the match really is over
 		LeaveCriticalSection(&Lock);
 		// Compare processes, not windows: the game owns more than one. No foreground window at all is a passing state.
 		HWND front = GetForegroundWindow();
@@ -447,13 +568,26 @@ static DWORD WINAPI Thread(LPVOID module)
 		}
 		// The simulation stops both when the match is over and when the game loses focus. Only the first hides the overlay.
 		if (talking) live = true;
-		else if (focused) live = false;
+		else if (focused && silent) live = false;
 
 		RECT g;
 		bool usable = Game_Rect(g);
 		if (usable) { last_usable = now; last_rect = g; }
 		else if (Game != NULL && IsWindow(Game) && now - last_usable < 400) { g = last_rect; usable = true; }	// ride out a blip
+		else if (now - last_usable > 1000 && now - looked > 1000) Game = NULL;		// maybe the game made itself a new window
 		bool show = live && usable;
+		{
+			static int last = -1;
+			bool above = show && IsWindowVisible(Strip) && Above_Game(Strip);
+			int state = (int)show + live * 2 + usable * 4 + focused * 8 + talking * 16 + above * 32;
+			if (state != last) {
+				char text[160];
+				sprintf(text, "show=%d live=%d usable=%d focused=%d talking=%d above=%d game=%p iconic=%d topmost=%d/%d", show, live, usable, focused, talking, above,
+					(void *)Game, Game != NULL && IsIconic(Game), IsWindowVisible(Strip) && Is_Topmost(Strip), Game != NULL && Is_Topmost(Game));
+				Log(text);
+				last = state;
+			}
+		}
 		bool check_order = focused != was_focused || now - last_order > 250;
 		if (check_order) last_order = now;
 		Layout l;
@@ -475,8 +609,9 @@ static DWORD WINAPI Thread(LPVOID module)
 			}
 			OffsetRect(&l.StripRect, g.left, g.top);
 			OffsetRect(&l.PanelRect, g.left, g.top);
+			OffsetRect(&l.BannerRect, g.left, g.top);
 		}
-		bool cards = show && v.OfferSerial != 0 && v.CardCount > 0;
+		bool cards = show && v.OfferSerial != 0 && (v.CardCount > 0 || v.SummaryActive);
 		if (cards && v.OfferSerial != ShownSerial) { ShownSerial = v.OfferSerial; ShownAt = now; Hover = Pressed = -1; }
 		bool was_ready = Ready;
 		Ready = cards && now - ShownAt >= INPUT_DELAY;
@@ -485,18 +620,34 @@ static DWORD WINAPI Thread(LPVOID module)
 		drawn = v;
 		Place_Window(Strip, show, l.StripRect, focused, check_order);
 		Place_Window(Panel, cards, l.PanelRect, focused, check_order);
+		Place_Window(Banner, show && v.AlertDir >= 0, l.BannerRect, focused, check_order);
 		if (buff != TipBuff || changed) { TipBuff = buff; InvalidateRect(Tip, NULL, FALSE); }
 		Place_Window(Tip, buff >= 0, tip, focused, check_order);			// last, so it sits above the cards
 		if (changed) {
 			InvalidateRect(Strip, NULL, FALSE);
 			InvalidateRect(Panel, NULL, FALSE);
+			InvalidateRect(Banner, NULL, FALSE);
 		}
 		// Number keys, watched only while a choice is open and the game has focus.
 		for (int i = 0; i < 4; i++) {
 			bool pressed = cards && focused && ((GetAsyncKeyState('1' + i) | GetAsyncKeyState(VK_NUMPAD1 + i)) & 0x8000) != 0;
-			if (pressed && !down[i] && Ready) Pick(i);		// a key held since before the delay ended does not count
+			if (pressed && !down[i] && Ready && i < v.CardCount) Pick(i);		// a key held since before the delay ended does not count
 			down[i] = pressed;
 		}
+		bool reroll = cards && focused && (GetAsyncKeyState('R') & 0x8000) != 0;
+		if (reroll && !down[4] && Ready && v.RerollCost > 0) Pick(HUD_REROLL);
+		down[4] = reroll;
+		bool enter = cards && focused && (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
+		if (enter && !down[5] && Ready && v.SummaryActive) Pick(HUD_CLOSE);
+		down[5] = enter;
+		// The Commander's power key, the one left of 1 on most keyboards, works whenever the match is running.
+		bool power = show && !cards && focused && talking && (GetAsyncKeyState(VK_OEM_3) & 0x8000) != 0;
+		if (power && !down[6] && v.PowerSeconds == 0) {
+			EnterCriticalSection(&Lock);
+			PowerPressed = true;
+			LeaveCriticalSection(&Lock);
+		}
+		down[6] = power;
 		Sleep(15);
 	}
 }
@@ -529,6 +680,12 @@ extern "C" __declspec(dllexport) int __cdecl Hud_Poll(int serial)
 {
 	int pick = -1;
 	EnterCriticalSection(&Lock);
+	if (serial == HUD_POWER_SERIAL) {
+		if (PowerPressed) pick = HUD_POWER;
+		PowerPressed = false;
+		LeaveCriticalSection(&Lock);
+		return pick;
+	}
 	if (PickIndex >= 0 && PickSerial == serial) pick = PickIndex;
 	PickIndex = -1;
 	LeaveCriticalSection(&Lock);
@@ -560,7 +717,11 @@ extern "C" __declspec(dllexport) int __cdecl Hud_Render(const HudView * v, const
 	Fill(dc, w - h * 402 / 1000, 0, h * 402 / 1000, h, RGB(80, 84, 92));
 	SetViewportOrgEx(dc, l.StripRect.left, l.StripRect.top, NULL);
 	Draw_Strip(dc, l, *v);
-	if (v->CardCount > 0) {
+	if (v->AlertDir >= 0) {
+		SetViewportOrgEx(dc, l.BannerRect.left, l.BannerRect.top, NULL);
+		Draw_Banner(dc, l, *v);
+	}
+	if (v->CardCount > 0 || v->SummaryActive) {
 		SetViewportOrgEx(dc, l.PanelRect.left, l.PanelRect.top, NULL);
 		Draw_Panel(dc, l, *v, hover, hover >= 0);
 	}
