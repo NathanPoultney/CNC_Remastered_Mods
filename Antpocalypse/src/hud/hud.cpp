@@ -27,6 +27,9 @@ static std::string ArtDir;
 static std::map<std::string, HBITMAP> Art;		// overlay thread only
 static int Hover = -1, TipBuff = -1, ShownSerial;
 static DWORD ShownAt;
+static bool Ready;						// the offer has been up long enough to accept a choice
+static int Pressed = -1;				// card the mouse button went down on, once ready
+static const DWORD INPUT_DELAY = 1000;	// ms that a new offer ignores clicks and keys, so it is not picked by accident
 static const COLORREF KEY = RGB(1, 0, 1);
 
 static const COLORREF STEEL = RGB(22, 20, 22), STEEL2 = RGB(38, 33, 34), RED = RGB(150, 22, 18), REDHOT = RGB(224, 48, 32);
@@ -209,7 +212,7 @@ static RECT Tip_Rect(const Layout & l, const HudView & v, int buff)
 	return r;
 }
 
-static void Draw_Panel(HDC dc, const Layout & l, const HudView & v, int hover)
+static void Draw_Panel(HDC dc, const Layout & l, const HudView & v, int hover, bool ready)
 {
 	int w = l.PanelRect.right - l.PanelRect.left, h = l.PanelRect.bottom - l.PanelRect.top, u = l.Unit;
 	Fill(dc, 0, 0, w, h, STEEL);
@@ -223,7 +226,7 @@ static void Draw_Panel(HDC dc, const Layout & l, const HudView & v, int hover)
 		const RECT & r = l.Cards[i];
 		int x = r.left, y = r.top, cw = r.right - r.left, ch = r.bottom - r.top;
 		int rare = c.Rarity >= 0 && c.Rarity < 4 ? c.Rarity : 0;
-		bool hot = i == hover;
+		bool hot = ready && i == hover;
 		Fill(dc, x, y, cw, ch, hot ? RGB(62, 46, 44) : STEEL2);
 		Frame_Box(dc, x, y, cw, ch, hot ? max(3, u / 3) : 2, hot ? REDHOT : RarityColor[rare]);
 		Text(dc, RarityName[rare], x, y + u, cw, 2 * u, u * 3 / 2, RarityColor[rare], DT_CENTER | DT_SINGLELINE);
@@ -239,9 +242,9 @@ static void Draw_Panel(HDC dc, const Layout & l, const HudView & v, int hover)
 		Text(dc, c.Desc, x + 2 * u, ty, cw - 4 * u, y + ch - 4 * u - ty, u * 17 / 10, TEXT, DT_CENTER | DT_WORDBREAK, FW_NORMAL);
 		char key[8];
 		sprintf(key, "[ %d ]", i + 1);
-		Text(dc, key, x, y + ch - 7 * u / 2, cw, 3 * u, u * 2, hot ? GOLD : DIM, DT_CENTER | DT_SINGLELINE);
+		Text(dc, key, x, y + ch - 7 * u / 2, cw, 3 * u, u * 2, hot ? GOLD : (ready ? DIM : RGB(80, 74, 72)), DT_CENTER | DT_SINGLELINE);
 	}
-	Text(dc, "Game paused. Click a card or press its number.", 0, h - 4 * u, w, 5 * u / 2, u * 17 / 10, DIM, DT_CENTER | DT_SINGLELINE);
+	Text(dc, ready ? "Game paused. Click a card or press its number." : "Game paused.", 0, h - 4 * u, w, 5 * u / 2, u * 17 / 10, DIM, DT_CENTER | DT_SINGLELINE);
 }
 
 /* ---------------------------------------------------------------- windows */
@@ -297,7 +300,7 @@ static void Paint(HWND wnd)
 		HGDIOBJ old = SelectObject(mem, bmp);
 		Fill(mem, 0, 0, c.right, c.bottom, KEY);
 		if (wnd == Strip) Draw_Strip(mem, l, v);
-		else if (wnd == Panel) Draw_Panel(mem, l, v, Hover);
+		else if (wnd == Panel) Draw_Panel(mem, l, v, Hover, Ready);
 		else if (TipBuff >= 0 && TipBuff < v.BuffCount) Draw_Tip(mem, l, v.Buffs[TipBuff], c.right);
 		BitBlt(dc, 0, 0, c.right, c.bottom, mem, 0, 0, SRCCOPY);
 		SelectObject(mem, old);
@@ -319,9 +322,16 @@ static LRESULT CALLBACK Proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 			if (h != Hover) { Hover = h; InvalidateRect(wnd, NULL, FALSE); }
 			return 0;
 		}
-		case WM_LBUTTONUP:
-			if (GetTickCount() - ShownAt > 350) Pick(Card_At((short)LOWORD(lp), (short)HIWORD(lp)));	// ignore a click already in flight
+		case WM_LBUTTONDOWN:
+			Pressed = Ready ? Card_At((short)LOWORD(lp), (short)HIWORD(lp)) : -1;
 			return 0;
+		case WM_LBUTTONUP: {
+			// Both halves of the click have to land on the same card after the delay.
+			int card = Card_At((short)LOWORD(lp), (short)HIWORD(lp));
+			if (Ready && card >= 0 && card == Pressed) Pick(card);
+			Pressed = -1;
+			return 0;
+		}
 	}
 	return DefWindowProcA(wnd, msg, wp, lp);
 }
@@ -467,7 +477,10 @@ static DWORD WINAPI Thread(LPVOID module)
 			OffsetRect(&l.PanelRect, g.left, g.top);
 		}
 		bool cards = show && v.OfferSerial != 0 && v.CardCount > 0;
-		if (cards && v.OfferSerial != ShownSerial) { ShownSerial = v.OfferSerial; ShownAt = now; Hover = -1; }
+		if (cards && v.OfferSerial != ShownSerial) { ShownSerial = v.OfferSerial; ShownAt = now; Hover = Pressed = -1; }
+		bool was_ready = Ready;
+		Ready = cards && now - ShownAt >= INPUT_DELAY;
+		if (Ready != was_ready) InvalidateRect(Panel, NULL, FALSE);
 		bool changed = memcmp(&drawn, &v, sizeof(v)) != 0;
 		drawn = v;
 		Place_Window(Strip, show, l.StripRect, focused, check_order);
@@ -481,7 +494,7 @@ static DWORD WINAPI Thread(LPVOID module)
 		// Number keys, watched only while a choice is open and the game has focus.
 		for (int i = 0; i < 4; i++) {
 			bool pressed = cards && focused && ((GetAsyncKeyState('1' + i) | GetAsyncKeyState(VK_NUMPAD1 + i)) & 0x8000) != 0;
-			if (pressed && !down[i] && now - ShownAt > 350) Pick(i);
+			if (pressed && !down[i] && Ready) Pick(i);		// a key held since before the delay ended does not count
 			down[i] = pressed;
 		}
 		Sleep(15);
@@ -549,7 +562,7 @@ extern "C" __declspec(dllexport) int __cdecl Hud_Render(const HudView * v, const
 	Draw_Strip(dc, l, *v);
 	if (v->CardCount > 0) {
 		SetViewportOrgEx(dc, l.PanelRect.left, l.PanelRect.top, NULL);
-		Draw_Panel(dc, l, *v, hover);
+		Draw_Panel(dc, l, *v, hover, hover >= 0);
 	}
 	if (tip >= 0 && tip < v->BuffCount) {
 		RECT r = Tip_Rect(l, *v, tip);
