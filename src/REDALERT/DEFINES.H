@@ -2678,6 +2678,7 @@ typedef enum WarheadType : char {
 #ifdef FIXIT_CSII	//	checked - ajw 9/28/98
 	WARHEAD_MECHANICAL,		// repair weapon for vehicles
 #endif
+	WARHEAD_ANT,				// ANTPOC: ant bite, eats walls
 	WARHEAD_COUNT,
 	WARHEAD_FIRST=0
 } WarheadType;
@@ -2744,6 +2745,8 @@ typedef enum WeaponType : char {
 #endif
 
 
+	WEAPON_ANT_SPIT,			// ANTPOC
+	WEAPON_ANT_ZAP,
 	WEAPON_COUNT,
 	WEAPON_FIRST=0
 } WeaponType;

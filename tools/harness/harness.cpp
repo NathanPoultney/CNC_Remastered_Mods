@@ -57,13 +57,13 @@ static LONG WINAPI OnCrash(EXCEPTION_POINTERS* x)
 	ExitProcess(3);
 }
 
-struct Step { int frame; std::string cmd; int a, b; };
+struct Step { int frame; std::string cmd; int a, b; bool done; };
 
 int main(int argc, char** argv)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	std::string dll, data, dir, map, script;
-	int humans = 1, ais = 0, frames = 1000, house0 = 0, house1 = 2, credits = 10000, stateEvery = 15;
+	int humans = 1, ais = 0, frames = 1000, house0 = 0, house1 = 2, credits = 10000, stateEvery = 15, mustEnd = 0;
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i];
 		if (a == "-v") { Verbose = true; continue; }
@@ -80,6 +80,7 @@ int main(int argc, char** argv)
 		else if (a == "--house") house0 = atoi(v.c_str());
 		else if (a == "--house2") house1 = atoi(v.c_str());
 		else if (a == "--credits") credits = atoi(v.c_str());
+		else if (a == "--end") mustEnd = atoi(v.c_str());	// 1 = the match must reach game over
 		else if (a == "--state") stateEvery = atoi(v.c_str());
 		else { printf("unknown arg %s\n", a.c_str()); return 2; }
 	}
@@ -97,7 +98,18 @@ int main(int argc, char** argv)
 	auto SaveLoad = Sym<bool(__cdecl*)(bool, const char*, const char*)>("CNC_Save_Load");
 	auto Test = Sym<int(__cdecl*)(const char*, int, int, char*, int)>("ANTPOC_Test_Command", false);
 	printf("api %x\n", Version(CNC_DLL_API_VERSION));
+	auto Config = Sym<void(__cdecl*)(const CNCRulesDataStruct&)>("CNC_Config");
 	Init(("-CD" + data).c_str(), OnEvent);
+
+	// The server supplies difficulty multipliers; without this every house bias is zero and nothing can be hurt.
+	CNCRulesDataStruct rules;
+	memset(&rules, 0, sizeof rules);
+	for (int i = 0; i < 3; ++i) {
+		CNCDifficultyDataStruct& d = rules.Difficulties[i];
+		d.FirepowerBias = d.GroundspeedBias = d.AirspeedBias = d.ArmorBias = d.ROFBias = d.CostBias = d.BuildSpeedBias = 1.0f;
+		d.RepairDelay = 0.02f; d.BuildDelay = 0.03f; d.IsWallDestroyer = d.IsContentScan = true;
+	}
+	Config(rules);
 
 	CNCMultiplayerOptionsStruct o;
 	memset(&o, 0, sizeof o);
@@ -122,7 +134,7 @@ int main(int argc, char** argv)
 		while (fgets(line, sizeof line, f)) {
 			char cmd[64]; int fr, a = 0, b = 0;
 			if (line[0] != '#' && sscanf(line, "%d %63s %d %d", &fr, cmd, &a, &b) >= 2) {
-				Step s; s.frame = fr; s.cmd = cmd; s.a = a; s.b = b; steps.push_back(s);
+				Step s; s.frame = fr; s.cmd = cmd; s.a = a; s.b = b; s.done = false; steps.push_back(s);
 			}
 		}
 		fclose(f);
@@ -133,8 +145,9 @@ int main(int argc, char** argv)
 	int fails = 0, maxObj = 0;
 	for (CurFrame = 0; CurFrame < frames; ++CurFrame) {
 		for (size_t si = 0; si < steps.size(); ++si) {
-			const Step& s = steps[si];
+			Step& s = steps[si];
 			if (s.frame != CurFrame) continue;
+			s.done = true;
 			if (s.cmd == "card" || s.cmd == "list") {		// card P SLOT: click the SLOTth card on offer, through the real sidebar path
 				if (!GetState(GAME_STATE_SIDEBAR, 1000 + s.a, &buf[0], BUF)) { ++fails; continue; }
 				CNCSidebarStruct* sb = (CNCSidebarStruct*)&buf[0];
@@ -171,6 +184,9 @@ int main(int argc, char** argv)
 			}
 		}
 	}
+	for (size_t si = 0; si < steps.size(); ++si)
+		if (!steps[si].done) { printf("SKIPPED step failed: frame %d %s\n", steps[si].frame, steps[si].cmd.c_str()); ++fails; }
+	if ((mustEnd != 0) != (GameOvers > 0)) { printf("game over failed: expected %d\n", mustEnd); ++fails; }
 	printf("DONE frames=%d messages=%d gameovers=%d maxobjects=%d objbytes=%u fails=%d\n", CurFrame, Messages, GameOvers, maxObj, (unsigned)(maxObj * sizeof(CNCObjectStruct)), fails);
 	fflush(stdout);
 	TerminateProcess(GetCurrentProcess(), fails ? 1 : 0);	// skip DLL static teardown

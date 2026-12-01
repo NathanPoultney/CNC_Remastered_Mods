@@ -1,0 +1,6 @@
+# args: --frames 3000 --ai 1
+1 god 1
+5 expect_mode 1
+300 expect_yard 0 1
+2900 expect_humans 1
+2900 state

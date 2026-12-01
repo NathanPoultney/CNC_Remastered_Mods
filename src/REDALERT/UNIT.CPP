@@ -317,7 +317,8 @@ UnitClass::UnitClass(UnitType classid, HousesType house) :
 	ShroudCenter(0),
 	Reload(0),
 	SecondaryFacing(PrimaryFacing),
-	TiberiumUnloadRefinery(TARGET_NONE)
+	TiberiumUnloadRefinery(TARGET_NONE),
+	AntRole(0)
 {
 	Reload = 0;
 	House->Tracking_Add(this);

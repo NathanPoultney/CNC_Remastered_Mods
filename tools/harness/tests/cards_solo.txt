@@ -1,0 +1,35 @@
+# args: --frames 1500 --humans 1
+1 god 1
+100 spawn 1 20
+200 apply 0 0
+210 apply 0 1
+220 apply 0 2
+230 apply 0 3
+240 apply 0 4
+250 apply 0 5
+260 apply 0 6
+270 apply 0 7
+280 apply 0 8
+290 apply 0 9
+300 apply 0 10
+310 apply 0 11
+320 apply 0 12
+330 apply 0 13
+340 apply 0 14
+350 apply 0 15
+360 apply 0 16
+370 apply 0 17
+380 apply 0 18
+390 apply 0 19
+400 apply 0 20
+410 apply 0 21
+420 apply 0 22
+430 apply 0 23
+440 apply 0 24
+450 apply 0 25
+460 apply 0 26
+470 apply 0 27
+480 apply 0 28
+490 apply 0 29
+500 apply 0 30
+900 state

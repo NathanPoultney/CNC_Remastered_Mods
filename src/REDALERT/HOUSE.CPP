@@ -139,6 +139,7 @@
 ** New sidebar for GlyphX multiplayer. ST - 8/7/2019 10:10AM
 */
 #include "SidebarGlyphx.h"
+#include	"ANTPOC/antpoc.h"
 
 TFixedIHeapClass<HouseClass::BuildChoiceClass> HouseClass::BuildChoice;
 
@@ -805,6 +806,7 @@ bool HouseClass::Can_Build(ObjectTypeClass const * type, HousesType house) const
 	**	Special hack to get certain objects to exist for both sides in the game.
 	*/
 	int own = type->Get_Ownable();
+	if (Antpoc::Both_Tech(this) && own) own |= HOUSEF_SOVIET | HOUSEF_ALLIES;
 
 	/*
 	**	Check to see if this owner can build the object type specified.
@@ -3881,6 +3883,15 @@ void HouseClass::MPlayer_Defeated(void)
 	**	- Find all players' indices in the Session.Score array
 	**	- Tally up scores for this game
 	*/
+	if (Antpoc::Active()) {
+		num_alive = Antpoc::Humans_Alive();		// endless: only ends with the last human
+		if (num_alive > 0) return;
+		PlayerLoses = true;
+		PlayerWins = false;
+		Tally_Score();
+		return;
+	}
+
 	if (num_alive == 1 || num_humans == 0) {
 		if (PlayerPtr->IsDefeated) {
 			PlayerLoses = true;
@@ -4383,6 +4394,14 @@ fixed HouseClass::Power_Fraction(void) const
 
 	if (Power >= Drain || Drain == 0) return(1);
 
+	if (Antpoc::Active()) {
+		int power = Power, drain = Drain;
+		Antpoc::Adjust_Power(this, power, drain);
+		if (power >= drain || drain == 0) return(1);
+		if (power <= 0) return(0);
+		return(fixed(power, drain));
+	}
+
 	if (Power) {
 		return(fixed(Power, Drain));
 	}
@@ -4538,7 +4557,7 @@ BuildingClass * HouseClass::Find_Building(StructType type, ZoneType zone) const
 	**	Only scan if we KNOW there is at least one building of the type
 	**	requested.
 	*/
-	if (BQuantity[type] > 0) {
+	if (type >= (int)ARRAY_SIZE(BQuantity) || BQuantity[type] > 0) {
 
 		/*
 		**	Search for a suitable launch site for this missile.
@@ -6595,7 +6614,8 @@ void HouseClass::Tracking_Remove(TechnoClass const * techno)
 	switch (techno->What_Am_I()) {
 		case RTTI_BUILDING:
 			CurBuildings--;
-			BQuantity[((BuildingTypeClass const &)techno->Class_Of()).Type]--;
+			type = ((BuildingTypeClass const &)techno->Class_Of()).Type;
+			if (type < (int)ARRAY_SIZE(BQuantity)) BQuantity[type]--;	// ANTPOC: queen & larvae have no slot
 			break;
 
 		case RTTI_AIRCRAFT:
@@ -6620,7 +6640,7 @@ void HouseClass::Tracking_Remove(TechnoClass const * techno)
 #ifdef FIXIT_CSII	//	checked - ajw 9/28/98
 			if (type >= UNIT_RA_COUNT) type -= UNIT_RA_COUNT;
 #endif
-			UQuantity[type]--;
+			if (type < (int)ARRAY_SIZE(UQuantity)) UQuantity[type]--;	// ANTPOC: ants have no slot
 			break;
 
 		case RTTI_VESSEL:
@@ -6669,8 +6689,8 @@ void HouseClass::Tracking_Add(TechnoClass const * techno)
 		case RTTI_BUILDING:
 			CurBuildings++;
 			building = ((BuildingTypeClass const &)techno->Class_Of()).Type;
-			BQuantity[building]++;
-			BScan |= (1L << building);
+			if (building < (int)ARRAY_SIZE(BQuantity)) BQuantity[building]++;
+			if (building < 32) BScan |= (1L << building);
 			if (Session.Type == GAME_INTERNET) {
 				BuildingTotals->Increment_Unit_Total(techno->Class_Of().ID);
 			}
@@ -6710,7 +6730,7 @@ void HouseClass::Tracking_Add(TechnoClass const * techno)
 #ifdef FIXIT_CSII	//	checked - ajw 9/28/98
 			quant = unit;
 			if (quant >= UNIT_RA_COUNT) quant -= UNIT_RA_COUNT;
-			UQuantity[quant]++;
+			if (quant < (int)ARRAY_SIZE(UQuantity)) UQuantity[quant]++;
 #else
 			UQuantity[unit]++;
 #endif
@@ -7342,7 +7362,7 @@ int HouseClass::Factory_Count(RTTIType rtti) const
  *=============================================================================================*/
 int  HouseClass::Get_Quantity(StructType building)
 {
-	return(BQuantity[building]);
+	return(building < (int)ARRAY_SIZE(BQuantity) ? BQuantity[building] : 0);
 }
 
 
@@ -8052,7 +8072,7 @@ void HouseClass::Check_Pertinent_Structures(void)
 	** Game is over when no pertinent structures remain
 	*/
 
-	if (!Special.IsEarlyWin) {
+	if (!Special.IsEarlyWin && !Antpoc::Active()) {
 		return;
 	}
 		  

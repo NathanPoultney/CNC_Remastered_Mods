@@ -60,6 +60,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "function.h"
+#include	"ANTPOC/antpoc.h"
 
 #define	MCW	MAP_CELL_W
 int const MapClass::RadiusOffset[] = {
@@ -291,6 +292,7 @@ void MapClass::Sight_From(CELL cell, int sightrange, HouseClass * house, bool in
 	*/
 	if (!In_Radar(cell)) return;
 	if (!sightrange || sightrange > 10) return;
+	sightrange = Antpoc::Scale_Sight(house, sightrange);	// ANTPOC
 
 	/*
 	**	Determine logical cell coordinate for center scan point.

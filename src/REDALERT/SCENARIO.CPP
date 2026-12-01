@@ -60,6 +60,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include	"ANTPOC/antpoc.h"
 #ifdef WIN32
 #include "tcpip.h"
 #include "ccdde.h"
@@ -2275,6 +2276,7 @@ bool Read_Scenario_INI(char * fname, bool )
 	Rule.Objects(AftermathINI);
 	Rule.Difficulty(AftermathINI);
 #endif
+	Antpoc::Read_Scenario(ini);
 
 	/*
 	**	For civilians, remove the graphics name override from the base rules (can still be overridden in scenario-specific INI).

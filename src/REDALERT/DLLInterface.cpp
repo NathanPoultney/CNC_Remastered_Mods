@@ -38,6 +38,7 @@
 #include "Gadget.h"
 #include "defines.h" // VOC_COUNT, VOX_COUNT
 #include "SidebarGlyphx.h"
+#include	"ANTPOC/antpoc.h"
 
 #include <chrono>
 
@@ -398,6 +399,9 @@ int GetRandSeed()
 	time_point<system_clock> time_since_epoch = system_clock::now();
 	auto microseconds_since_epoch = floor<std::chrono::microseconds>(time_since_epoch);
 
+#ifdef ANTPOC_TEST
+	if (const char *fixed_seed = getenv("ANTPOC_SEED")) return atoi(fixed_seed);
+#endif
 	return abs( static_cast<int>(microseconds_since_epoch.time_since_epoch().count()) );
 }
 
@@ -1313,6 +1317,8 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Start_Instance_Variation(int s
 		return(false);
 	}
 
+	Antpoc::Start_Match();
+
 	DLLExportClass::Reset_Sidebars();
 	DLLExportClass::Reset_Player_Context();
 	DLLExportClass::Calculate_Start_Positions();
@@ -1544,6 +1550,8 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Start_Custom_Instance(const ch
 		return(false);
 	}
 
+	Antpoc::Start_Match();
+
 	DLLExportClass::Reset_Sidebars();
 	DLLExportClass::Reset_Player_Context();
 	DLLExportClass::Calculate_Start_Positions();
@@ -1767,6 +1775,7 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Advance_Instance(uint64 player
 		HouseClass *old_player_ptr = PlayerPtr;
 		Logic.Clear_Recently_Created_Bits();
 		Logic.AI();
+		Antpoc::AI();
 		DLLExportClass::Logic_Switch_Player_Context(old_player_ptr);
 	}
 	FirstUpdate = false;
@@ -3412,6 +3421,12 @@ void DLLExportClass::DLL_Draw_Intercept(int shape_number, int x, int y, int widt
 		new_object.IsTheaterSpecific = IsTheaterShape;
 		new_object.Rotation = (unsigned char)rotation;
 		new_object.Scale = scale;
+		if (Antpoc::Active() && object->What_Am_I() == RTTI_UNIT) {
+			int antscale = scale, antcolor = new_object.RemapColor;
+			Antpoc::Ant_Look((UnitClass const *)object, antscale, antcolor);
+			new_object.Scale = antscale;
+			new_object.RemapColor = (char)antcolor;
+		}
 		new_object.FlashingFlags = 0;
 		new_object.Cloak = (CurrentDrawCount > 0) ? root_object.Cloak : UNCLOAKED;
 		new_object.VisibleFlags = CNCObjectStruct::VISIBLE_FLAGS_ALL;
@@ -3632,6 +3647,12 @@ void DLLExportClass::DLL_Draw_Intercept(int shape_number, int x, int y, int widt
 		new_object.IsTheaterSpecific = IsTheaterShape;
 		new_object.Rotation = (unsigned char)rotation;
 		new_object.Scale = scale;
+		if (Antpoc::Active() && object->What_Am_I() == RTTI_UNIT) {
+			int antscale = scale, antcolor = new_object.RemapColor;
+			Antpoc::Ant_Look((UnitClass const *)object, antscale, antcolor);
+			new_object.Scale = antscale;
+			new_object.RemapColor = (char)antcolor;
+		}
 		new_object.SubObject = sub_object;
 		new_object.BaseObjectID = base_object->ID;
 		new_object.BaseObjectType = base_object->Type;
@@ -4146,7 +4167,7 @@ extern "C" __declspec(dllexport) void __cdecl CNC_Handle_Input(InputRequestEnum 
 			{
 				// TBD: For our ever-awesome Community Modders!
 				//
-				// PlayerPtr->Handle_Mod_Game_Command(cell, input_event - INPUT_REQUEST_MOD_GAME_COMMAND_1_AT_POSITION);
+				Antpoc::Hotkey(PlayerPtr, input_event - INPUT_REQUEST_MOD_GAME_COMMAND_1_AT_POSITION);
 			}
 
 			break;
@@ -4273,6 +4294,13 @@ extern "C" __declspec(dllexport) void __cdecl CNC_Handle_Sidebar_Request(Sidebar
 	if (!DLLExportClass::Set_Player_Context(player_id)) {
 		return;
 	}
+
+	if (Antpoc::Active() && buildable_id >= Antpoc::CARD_ID_BASE) {
+		if (request_type == SIDEBAR_REQUEST_START_CONSTRUCTION || request_type == SIDEBAR_REQUEST_START_CONSTRUCTION_MULTI) {
+			Antpoc::Pick_Card(PlayerPtr, buildable_id);
+		}
+		return;
+	}
 	
 	switch (request_type) {
 		
@@ -4383,6 +4411,41 @@ extern "C" __declspec(dllexport) void __cdecl CNC_Handle_ControlGroup_Request(Co
 *
 * History: 1/29/2019 11:37AM - ST
 **************************************************************************************************/
+/*
+** ANTPOC bridges: things the survival director needs from the export layer.
+*/
+void Antpoc_Message(HouseClass *house, const char *text, float seconds)
+{
+	DLLExportClass::On_Message(house, text, seconds, MESSAGE_TYPE_DIRECT, -1);
+}
+
+void Antpoc_Ping(HouseClass *house, COORDINATE coord)
+{
+	DLLExportClass::On_Ping(house, coord);
+}
+
+static bool Antpoc_Export_Cards(CNCSidebarStruct *sidebar, int &entry_index, int memory_needed, unsigned int buffer_size)
+{
+	int ids[4];
+	int count = Antpoc::Offered_Cards(PlayerPtr, ids);
+	for (int i = 0; i < count; i++) {
+		if ((entry_index + 2) * sizeof(CNCSidebarEntryStruct) + memory_needed > buffer_size) {
+			return false;
+		}
+		CNCSidebarEntryStruct &entry = sidebar->Entries[entry_index++];
+		memset(&entry, 0, sizeof(entry));
+		strncpy(entry.AssetName, Antpoc::Card_Asset(ids[i]), CNC_OBJECT_ASSET_NAME_LENGTH - 1);
+		entry.BuildableType = RTTI_INFANTRYTYPE;
+		entry.BuildableID = ids[i];
+		entry.Type = INFANTRY_TYPE;
+		entry.SuperWeaponType = SW_NONE;
+		entry.Cost = 1;
+		entry.BuildTime = 1;
+		sidebar->EntryCount[1]++;
+	}
+	return true;
+}
+
 bool DLLExportClass::Get_Sidebar_State(uint64 player_id, unsigned char *buffer_in, unsigned int buffer_size)
 {
 	/*
@@ -4649,6 +4712,8 @@ bool DLLExportClass::Get_Sidebar_State(uint64 player_id, unsigned char *buffer_i
 			for (int c = 0 ; c < 2 ; c++) {
 		
 				sidebar->EntryCount[c] = context_sidebar->Column[c].BuildableCount;
+
+				if (c == 1 && !Antpoc_Export_Cards(sidebar, entry_index, memory_needed, buffer_size)) return false;
 				
 				/*
 				** Each production slot in the column
@@ -8667,6 +8732,7 @@ bool DLLExportClass::Save(Pipe & pipe)
 	*/
 	unsigned char padding[4095];
 	memset(padding, 0, sizeof(padding));
+	Antpoc::Save_State(padding, sizeof(padding));
 	
 	pipe.Put(padding, sizeof(padding));
 
@@ -8769,6 +8835,7 @@ bool DLLExportClass::Load(Straw & file)
 	if (file.Get(padding, sizeof(padding)) != sizeof(padding)) {
 		return false;
 	}
+	Antpoc::Load_State(padding, sizeof(padding));
 
 
 	return true;

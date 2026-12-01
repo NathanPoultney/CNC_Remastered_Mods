@@ -131,6 +131,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include	"ANTPOC/antpoc.h"
 
 
 /***************************************************************************
@@ -3257,6 +3258,7 @@ BulletClass * TechnoClass::Fire_At(TARGET target, int which)
 		}
 
 		if (bullet->Unlimbo(fire_coord, dir)) {
+			Antpoc::On_Fire(this, target_coord);
 		} else {
 			delete bullet;
 		}
@@ -4014,7 +4016,11 @@ ResultType TechnoClass::Take_Damage(int & damage, int distance, WarheadType warh
 	**	value.
 	*/
 	if (!forced && damage > 0) {
-		damage = damage * ArmorBias * House->ArmorBias;
+		if (Antpoc::Active()) {
+			damage = Antpoc::Scale_Damage(this, damage);
+		} else {
+			damage = damage * ArmorBias * House->ArmorBias;
+		}
 	}
 
 	if (IronCurtainCountDown == 0) {
@@ -4115,6 +4121,8 @@ void TechnoClass::Record_The_Kill(TechnoClass * source)
 	assert(IsActive);
 
 	int total_recorded = 0;
+
+	Antpoc::On_Kill(this, source);
 
 	int points = Techno_Type_Class()->Points;
 

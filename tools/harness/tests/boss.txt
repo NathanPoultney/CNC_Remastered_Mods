@@ -1,0 +1,11 @@
+# args: --frames 6000
+1 god 1
+200 money 0 5000
+250 wave 5
+900 killants
+1000 killants
+1200 expect_level 1
+1300 wave 10
+2000 killants
+2100 killants
+2200 state

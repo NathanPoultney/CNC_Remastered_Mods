@@ -1,0 +1,8 @@
+# args: --frames 40000 --humans 2 --state 45
+1 god 1
+10 wave 40
+100 expect_ants_max 55
+2000 expect_ants_max 55
+5000 expect_ants_max 55
+20000 expect_ants_max 55
+39000 state

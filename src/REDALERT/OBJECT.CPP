@@ -98,6 +98,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include "function.h"
+#include	"ANTPOC/antpoc.h"
 
 /*
 **	Selected objects have a special marking box around them. This is the shapes that are
@@ -2434,7 +2435,7 @@ BuildingClass * ObjectTypeClass::Who_Can_Build_Me(bool intheory, bool legal, Hou
 					building->House->Class->House == house &&
 					building->Class->ToBuild == RTTI &&
 					building->Mission != MISSION_DECONSTRUCTION && building->MissionQueue != MISSION_DECONSTRUCTION &&
-					((1L << building->ActLike) & Get_Ownable()) &&
+					(((1L << building->ActLike) & Get_Ownable()) || (Antpoc::Both_Tech(building->House) && Get_Ownable() != 0)) &&
 					(!legal || building->House->Can_Build(this, building->ActLike))) {
 				num_builders++;
 			}
@@ -2462,7 +2463,7 @@ BuildingClass * ObjectTypeClass::Who_Can_Build_Me(bool intheory, bool legal, Hou
 				building->House->Class->House == house &&
 				building->Class->ToBuild == RTTI &&
 				building->Mission != MISSION_DECONSTRUCTION && building->MissionQueue != MISSION_DECONSTRUCTION &&
-				((1L << building->ActLike) & Get_Ownable()) &&
+				(((1L << building->ActLike) & Get_Ownable()) || (Antpoc::Both_Tech(building->House) && Get_Ownable() != 0)) &&
 				(!legal || building->House->Can_Build(this, building->ActLike)) &&
 				(intheory || !building->In_Radio_Contact())) {
 

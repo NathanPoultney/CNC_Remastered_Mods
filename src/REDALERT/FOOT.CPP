@@ -79,6 +79,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include	"ANTPOC/antpoc.h"
 
 
 /***********************************************************************************************
@@ -694,6 +695,7 @@ int FootClass::Mission_Hunt(void)
 	}
 #endif
 #endif
+		Antpoc::Hunt_Fallback(this);
 		Random_Animate();
 	} else {
 		if (What_Am_I() == RTTI_INFANTRY && ( ((InfantryTypeClass const &)Class_Of()).Type == INFANTRY_RENOVATOR || ((InfantryTypeClass const &)Class_Of()).Type == INFANTRY_THIEF) ) {

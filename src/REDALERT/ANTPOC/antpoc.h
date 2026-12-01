@@ -1,0 +1,50 @@
+/*
+** Antpocalypse: Endless Survival -- hooks called from the stock engine.
+**
+** The Remastered DLL runs ONE simulation on the host, so nothing here needs lockstep handling. All
+** gameplay randomness still goes through Scen.RandomNumber so a run is reproducible from its seed.
+*/
+#ifndef ANTPOC_H
+#define ANTPOC_H
+
+class CCINIClass;
+class HouseClass;
+class TechnoClass;
+class FootClass;
+class UnitClass;
+
+namespace Antpoc {
+
+enum { CARD_ID_BASE = 200 };		// sidebar BuildableIDs at or above this are upgrade cards
+
+enum AntRoleType { ROLE_NONE, ROLE_WARRIOR, ROLE_FIRE, ROLE_SCOUT, ROLE_SAPPER, ROLE_QUEEN, ROLE_COUNT };
+
+// Lifecycle
+bool Active(void);							// is this match on a survival map?
+void Read_Scenario(CCINIClass & ini);		// before the map's own rules, so the map can override ours
+void Reapply_Rules(void);					// after a saved game re-reads the stock rules
+void Start_Match(void);
+void AI(void);								// once per game frame
+void Save_State(unsigned char * buffer, int size);
+void Load_State(unsigned char const * buffer, int size);
+
+// Engine rules
+int Humans_Alive(void);
+bool Both_Tech(HouseClass const * house);
+void Adjust_Power(HouseClass const * house, int & power, int & drain);
+int Scale_Damage(TechnoClass * victim, int damage);
+int Scale_Sight(HouseClass const * house, int range);
+void On_Kill(TechnoClass * victim, TechnoClass * source);
+void On_Fire(TechnoClass * shooter, unsigned long target_coord);
+void Hunt_Fallback(FootClass * unit);
+void Ant_Look(UnitClass const * unit, int & scale, int & color);
+
+// Cards
+int Offered_Cards(HouseClass const * house, int ids[4]);
+char const * Card_Asset(int buildable_id);
+bool Pick_Card(HouseClass * house, int buildable_id);
+void Hotkey(HouseClass * house, int index);
+
+}
+
+#endif

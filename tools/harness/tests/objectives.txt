@@ -1,0 +1,37 @@
+# args: --frames 9000
+1 god 1
+200 wave 2
+300 objective 1
+301 expect_objective 1
+310 objhome 0
+340 expect_objective 0
+400 objective 1
+401 killants
+410 objend
+440 expect_objective 0
+500 objective 2
+501 expect_objective 2
+510 objend
+540 expect_objective 0
+600 objective 3
+601 expect_objective 3
+605 objhome 0
+640 objhome 1
+680 objhome 2
+720 objhome 3
+760 expect_objective 0
+800 objective 4
+801 expect_objective 4
+810 hive 0
+840 expect_objective 0
+900 objective 4
+910 objend
+940 expect_objective 0
+945 expect_ants_min 5
+1000 state
+1100 curse 0
+1105 spawn 1 30
+1110 killants
+1150 state
+1200 curse 1
+1300 state

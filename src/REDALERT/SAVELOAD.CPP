@@ -45,6 +45,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include	"ANTPOC/antpoc.h"
 #include	"vortex.h"
 #ifdef WIN32
 #include "tcpip.h"
@@ -963,6 +964,7 @@ bool Load_Game(const char *file_name)
 	Rule.Objects(AftermathINI);
 	Rule.Difficulty(AftermathINI);
 #endif
+	Antpoc::Reapply_Rules();
 
 	/*
 	**	Override any rules values specified in this

@@ -1,0 +1,31 @@
+# args: --frames 3000
+1 god 1
+5 expect_mode 1
+5 expect_hero 0 1
+5 dualtech 0
+300 state
+300 expect_yard 0 1
+310 list 0
+400 xp 80
+402 expect_offer 0 3
+402 list 0
+403 card 0 1
+405 expect_offer 0 0
+405 list 0
+500 wave 1
+520 expect_wave 1
+900 state
+900 expect_ants_min 1
+1000 killhero 0
+1002 expect_hero 0 0
+1990 expect_hero 0 1
+2000 curse 2
+2002 expect_curse 4
+2010 killants
+2020 state
+2100 breach
+2400 state
+2500 wave 5
+2700 state
+2710 killants
+2720 state

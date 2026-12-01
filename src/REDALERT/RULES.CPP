@@ -637,7 +637,7 @@ bool RulesClass::Heap_Maximums(CCINIClass & ini)
 	**	Any heaps that use the maximums that were just loaded, must
 	**	be initialized as necessary.
 	*/
-	Warheads.Set_Heap(WarheadMax);
+	Warheads.Set_Heap(max(WarheadMax, (int)WARHEAD_COUNT));	// ANTPOC
 	new WarheadTypeClass("SA");
 	new WarheadTypeClass("HE");
 	new WarheadTypeClass("AP");
@@ -649,8 +649,9 @@ bool RulesClass::Heap_Maximums(CCINIClass & ini)
 #ifdef FIXIT_CSII	//	checked - ajw 9/28/98
 	new WarheadTypeClass("Mechanical");
 #endif
+	new WarheadTypeClass("AntBite");
 
-	Weapons.Set_Heap(WeaponMax);
+	Weapons.Set_Heap(max(WeaponMax, (int)WEAPON_COUNT));
 	new WeaponTypeClass("Colt45");
 	new WeaponTypeClass("ZSU-23");
 	new WeaponTypeClass("Vulcan");
@@ -702,6 +703,8 @@ bool RulesClass::Heap_Maximums(CCINIClass & ini)
 #ifdef FIXIT_CARRIER	//	checked - ajw 9/28/98
 	new WeaponTypeClass("AirAssault");
 #endif
+	new WeaponTypeClass("AntSpit");
+	new WeaponTypeClass("AntZap");
 
 	return(true);
 }

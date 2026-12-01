@@ -49,6 +49,7 @@
 
 
 #include "function.h"
+#include	"ANTPOC/antpoc.h"
 
 
 // Submarine
@@ -389,7 +390,7 @@ BuildingClass * VesselTypeClass::Who_Can_Build_Me(bool intheory, bool legal, Hou
 				building->House->Class->House == house &&
 				building->Class->ToBuild == RTTI_VESSELTYPE &&
 				building->Mission != MISSION_DECONSTRUCTION &&
-				((1L << building->ActLike) & Ownable) &&
+				(((1L << building->ActLike) & Ownable) || (Antpoc::Both_Tech(building->House) && Ownable != 0)) &&
 				(!legal || building->House->Can_Build(Type, building->ActLike)) &&
 				(intheory || !building->In_Radio_Contact())) {
 
