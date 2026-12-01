@@ -1,0 +1,26 @@
+ANTPOCALYPSE: ENDLESS SURVIVAL
+
+EA has not endorsed and does not support this product.
+
+A wave survival roguelike inspired by Vampire Survivors, for Red Alert in the Command & Conquer Remastered Collection.
+
+INSTALL
+1. Close the game.
+2. Open your Documents folder, then CnCRemastered. If you use OneDrive, it may be OneDrive\Documents\CnCRemastered.
+   If the folder is not there, start the game once.
+3. Copy the Mods and Local_Custom_Maps folders from this zip into CnCRemastered. Say yes to merging folders.
+4. Start the game, choose Red Alert, and open Options, then Mods. Press Refresh, turn Antpocalypse on, and restart the game.
+   Turn off other Red Alert code mods: only one can run at a time.
+5. Use windowed or borderless mode, so the upgrade cards can show.
+6. Start a Skirmish and pick Antpocalypse from your custom maps.
+   If the lobby asks for an opponent, add one AI. It is removed at the start.
+
+Subscribed on the Steam Workshop too? Use one copy of the mod, not both.
+Co-op over LAN is experimental. Both players need this mod and map.
+
+UNINSTALL
+Delete CnCRemastered\Mods\Red_Alert\Antpocalypse and the Antpocalypse files in CnCRemastered\Local_Custom_Maps\Red_Alert.
+
+FEEDBACK   https://discord.gg/URsQvAdYRN
+SOURCE     https://github.com/NathanPoultney/CNC_Remastered_Mods
+LICENSE    GPL version 3 with EA's additional terms: see LICENSE.md
