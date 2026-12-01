@@ -33,4 +33,4 @@ The map is built by `tools/mapgen` (see its README). The test scenarios also nee
 
 This is a modified version of EA's Red Alert source, changed from December 2026 by the authors of this mod. It is not the original program. The git history and `docs/1-source-map.md` show what changed.
 
-GPL version 3 (see `LICENSE`). `src/REDALERT` is copyright 2020 Electronic Arts Inc. and is also covered by EA's additional terms under GPL section 7: see the [CnC_Remastered_Collection repository](https://github.com/electronicarts/CnC_Remastered_Collection). Command & Conquer and Red Alert are trademarks of Electronic Arts Inc.
+GPL version 3 with EA's additional terms: see [LICENSE.md](LICENSE.md), taken from EA's [CnC_Remastered_Collection](https://github.com/electronicarts/CnC_Remastered_Collection). `src/REDALERT` is copyright 2020 Electronic Arts Inc. Command & Conquer and Red Alert are trademarks of Electronic Arts Inc.
