@@ -28,7 +28,9 @@ enum {
 	FIRST_LULL_SECONDS = 30,
 	FIGHT_SECONDS = 150,
 	CURSE_WAVES = 5,
-	STATE_VERSION = 2
+	ARRIVAL_RANGE = 8,				// cells: player units this close bring an objective to life
+	REACH_SECONDS = 300,			// how long an objective waits to be reached
+	STATE_VERSION = 3
 };
 static unsigned long const STATE_MAGIC = 0x50544E41UL;	// "ANTP"
 
@@ -210,6 +212,7 @@ struct RunState {
 	long ObjectiveEnd, NextObjective;
 	TARGET ObjectiveTargets[4];
 	int ObjectivePlayer, ObjectiveHold, ObjectiveDone;
+	bool ObjectiveWaiting;			// nobody has reached it yet: its units are neutral and cannot be hurt
 	// breach
 	long BreachFrame, NextBreach;
 	CELL BreachCell;
@@ -697,6 +700,10 @@ int Scale_Damage(TechnoClass * victim, int damage)
 #ifdef ANTPOC_TEST
 	if (TestGod && victim->House->IsHuman) return 0;
 #endif
+	if (Run.ObjectiveWaiting) {
+		TARGET target = victim->As_Target();
+		for (int i = 0; i < ARRAY_SIZE(Run.ObjectiveTargets); i++) if (Run.ObjectiveTargets[i] == target) return 0;
+	}
 	if (BlastFromAcid && victim->House->Class->House == ANT_HOUSE) return 0;
 	if (!Is_Ant(victim) || damage > 1000) {
 		int d = damage * victim->ArmorBias * victim->House->ArmorBias;
@@ -802,6 +809,16 @@ int XP_Pips(TechnoClass const * object)
 	bool yard = object->What_Am_I() == RTTI_BUILDING && *(BuildingClass const *)object == STRUCT_CONST;
 	if (!yard && (p->Hero == TARGET_NONE || object->As_Target() != p->Hero)) return -1;
 	return min(Run.XP * 10 / XP_Needed(), 10);
+}
+
+char const * Commander_Name(TechnoClass const * object)
+{
+	static char names[MAX_HUMANS][40];		// the client is handed the pointer, so it has to outlive the call
+	PlayerState * p = Player_For(object->House);
+	if (p == NULL || p->Hero == TARGET_NONE || object->As_Target() != p->Hero) return NULL;
+	char * name = names[p - Run.Players];
+	sprintf(name, "%s - Level %d", Is_Soviet(object->House) ? "Volkov" : "Tanya", Run.Level + 1);
+	return name;
 }
 
 void Ant_Look(UnitClass const * unit, int & scale, int & color)
@@ -1525,15 +1542,81 @@ static void End_Objective(bool won, char const * text)
 		TARGET t = Run.ObjectiveTargets[i];
 		Run.ObjectiveTargets[i] = TARGET_NONE;
 		if (t == TARGET_NONE) continue;
-		BuildingClass * b = As_Building(t);
-		if (b != NULL && (Run.Objective == OBJ_HIVE || (Run.Objective == OBJ_RELAY && !b->House->IsHuman))) {
-			b->Limbo();
-			delete b;
+		TechnoClass * o = As_Techno(t);
+		if (o == NULL) continue;
+		bool building = o->What_Am_I() == RTTI_BUILDING;
+		if (Run.Objective == OBJ_HIVE || !(building ? o->House->IsHuman : !Run.ObjectiveWaiting)) {
+			o->Limbo();
+			delete o;
 		}
 	}
 	Run.Objective = OBJ_NONE;
+	Run.ObjectiveWaiting = false;
 	Run.NextObjective = Frame + Random_Pick(240, 360) * Second;
 	Tell_All(text, 8, won ? VOX_OBJECTIVE_MET : VOX_OBJECTIVE_NOT);
+}
+
+// A few ants a short way off, so they close in on the site rather than appear on top of it.
+static void Spawn_Objective_Guards(void)
+{
+	int guards = min(1 + Run.Wave / 2, 5);
+	for (int i = 0; i < guards; i++) {
+		int x = Bound((int)Cell_X(Run.ObjectiveCell) + (Random_Pick(0, 1) ? 10 : -10), 2, MAP_CELL_W - 3);
+		int y = Bound((int)Cell_Y(Run.ObjectiveCell) + Random_Pick(-10, 10), 2, MAP_CELL_H - 3);
+		Spawn_Ant(ROLE_WARRIOR, XY_Cell(x, y));
+	}
+}
+
+// Index of a player with a unit at the site, or -1.
+static int Player_At_Site(void)
+{
+	for (int i = 0; i < Logic.Count(); i++) {
+		ObjectClass * o = Logic[i];
+		if (o == NULL || !o->IsActive || o->IsInLimbo || !o->Is_Foot() || o->Height > 0) continue;
+		if (Cells_Apart(Coord_Cell(o->Coord), Run.ObjectiveCell) > ARRIVAL_RANGE) continue;
+		for (int k = 0; k < Run.PlayerCount; k++) {
+			if (Alive(Run.Players[k]) && o->Owner() == Run.Players[k].House) return k;
+		}
+	}
+	return -1;
+}
+
+// The first units have arrived: hand the survivors to that player, start the real clock and let the ants in.
+static void Activate_Objective(int player)
+{
+	HousesType house = Run.Players[player].House;
+	Run.ObjectiveWaiting = false;
+	Run.ObjectivePlayer = player;
+	for (int i = 0; i < ARRAY_SIZE(Run.ObjectiveTargets) && Run.Objective != OBJ_RELAY; i++) {
+		TechnoClass * old = Run.ObjectiveTargets[i] != TARGET_NONE ? As_Techno(Run.ObjectiveTargets[i]) : NULL;
+		Run.ObjectiveTargets[i] = TARGET_NONE;
+		if (old == NULL || !old->Is_Foot()) continue;
+		CELL at = Coord_Cell(old->Coord);
+		int strength = old->Strength;
+		TechnoClass * fresh = NULL;
+		if (old->What_Am_I() == RTTI_INFANTRY) {
+			InfantryType type = ((InfantryClass *)old)->Class->Type;
+			old->Limbo();
+			delete old;
+			fresh = Spawn_Infantry(type, house, at);
+		} else {
+			UnitType type = ((UnitClass *)old)->Class->Type;
+			old->Limbo();
+			delete old;
+			fresh = Spawn_Unit(type, house, at);
+		}
+		if (fresh == NULL) continue;
+		fresh->Strength = strength;
+		fresh->Assign_Mission(MISSION_GUARD);
+		Run.ObjectiveTargets[i] = fresh->As_Target();
+	}
+	char const * text = "Site reached. Capture the relay with an Engineer, or hold it for 60 seconds.";
+	int seconds = 240;
+	if (Run.Objective == OBJ_EVAC) { seconds = 90; text = "Scientists found! Bring them home, or keep one alive for 90 seconds."; }
+	if (Run.Objective == OBJ_CONVOY) { seconds = 180; text = "Convoy found! Get the trucks and MCV to a Construction Yard."; }
+	Run.ObjectiveEnd = Frame + seconds * Second;
+	Spawn_Objective_Guards();
+	Tell_All(text, 12);
 }
 
 static bool Start_Objective(int type)
@@ -1546,44 +1629,40 @@ static bool Start_Objective(int type)
 	}
 	int who = at != 0 ? Nearest_Player(at) : -1;
 	if (who < 0) return false;
-	HousesType house = Run.Players[who].House;
 
 	for (int i = 0; i < ARRAY_SIZE(Run.ObjectiveTargets); i++) Run.ObjectiveTargets[i] = TARGET_NONE;
 	Run.ObjectiveCell = at;
 	Run.ObjectivePlayer = who;
 	Run.ObjectiveHold = Run.ObjectiveDone = 0;
-	int placed = 0, guards = min(1 + Run.Wave / 2, 5);
+	int placed = 0;
 	char const * text = "";
 
 	switch (type) {
 		case OBJ_EVAC: {
 			static InfantryType const people[3] = {INFANTRY_EINSTEIN, INFANTRY_C1, INFANTRY_C2};
 			for (int i = 0; i < 3; i++) {
-				InfantryClass * n = Spawn_Infantry(people[i], house, at);
+				InfantryClass * n = Spawn_Infantry(people[i], HOUSE_NEUTRAL, at);
 				if (n != NULL) { Run.ObjectiveTargets[placed++] = n->As_Target(); n->Assign_Mission(MISSION_GUARD); }
 			}
-			Run.ObjectiveEnd = Frame + 90 * Second;
-			text = "Evacuation: bring the scientists home, or keep one alive for 90 seconds.";
+			text = "Evacuation: scientists are stranded. They are safe until your units reach them.";
 			break;
 		}
 		case OBJ_RELAY: {
 			BuildingClass * b = Spawn_Building(STRUCT_RADAR, HOUSE_NEUTRAL, at);
 			if (b != NULL) { Run.ObjectiveTargets[placed++] = b->As_Target(); Run.ObjectiveCell = Coord_Cell(b->Center_Coord()); }
-			Run.ObjectiveEnd = Frame + 240 * Second;
-			text = "Tech Relay: capture it with an Engineer, or hold it for 60 seconds.";
+			text = "Tech Relay found. It is safe until your units reach it.";
 			break;
 		}
 		case OBJ_CONVOY:
 			for (int i = 0; i < 4; i++) {
-				UnitClass * u = Spawn_Unit(i == 3 ? UNIT_MCV : UNIT_TRUCK, house, at);
+				UnitClass * u = Spawn_Unit(i == 3 ? UNIT_MCV : UNIT_TRUCK, HOUSE_NEUTRAL, at);
 				if (u != NULL) {
 					u->Strength = u->Class->MaxStrength / 2;
 					u->Assign_Mission(MISSION_GUARD);
 					Run.ObjectiveTargets[placed++] = u->As_Target();
 				}
 			}
-			Run.ObjectiveEnd = Frame + 180 * Second;
-			text = "Convoy: get the trucks and MCV to a Construction Yard.";
+			text = "A convoy is stranded. It is safe until your units reach it.";
 			break;
 		case OBJ_HIVE: {
 			BuildingClass * b = Spawn_Building(STRUCT_QUEEN, ANT_HOUSE, at);
@@ -1598,8 +1677,14 @@ static bool Start_Objective(int type)
 		}
 	}
 	if (placed == 0) return false;
-	for (int i = 0; i < guards; i++) Spawn_Ant(ROLE_WARRIOR, Run.ObjectiveCell);
 	Run.Objective = type;
+	Run.ObjectiveWaiting = type != OBJ_HIVE;
+	if (Run.ObjectiveWaiting) Run.ObjectiveEnd = Frame + REACH_SECONDS * Second;
+	else Spawn_Objective_Guards();
+	// Show everyone where it is: the site is usually under shroud.
+	for (int i = 0; i < Run.PlayerCount; i++) {
+		if (Alive(Run.Players[i])) Map.Sight_From(Run.ObjectiveCell, 5, House_Of(Run.Players[i]));
+	}
 	Tell_All(text, 12, VOX_SIGNAL_N);
 	Ping_All(Run.ObjectiveCell);
 	return true;
@@ -1616,6 +1701,12 @@ static void Tick_Objective(void)
 	if (Frame % Second != 0) return;
 
 	bool expired = Frame >= Run.ObjectiveEnd;
+	if (Run.ObjectiveWaiting) {
+		int player = Player_At_Site();
+		if (player >= 0) Activate_Objective(player);
+		else if (expired) End_Objective(false, "Nobody reached the site in time.");
+		return;
+	}
 	int bonus = 120 + 15 * Run.Wave;
 	int remaining = 0;
 	for (int i = 0; i < ARRAY_SIZE(Run.ObjectiveTargets); i++) if (Run.ObjectiveTargets[i] != TARGET_NONE) remaining++;
@@ -1776,7 +1867,7 @@ static void Hud_Send(void)
 	if (Run.Objective != OBJ_NONE) {
 		static char const * const names[OBJ_COUNT] = {"", "Evacuation", "Tech Relay", "Convoy", "Hive Mound"};
 		int left = max(0L, (Run.ObjectiveEnd - (long)Frame) / Second);
-		sprintf(v.Objective, "%s  %d:%02d", names[Run.Objective], left / 60, left % 60);
+		sprintf(v.Objective, Run.ObjectiveWaiting ? "%s: reach it  %d:%02d" : "%s  %d:%02d", names[Run.Objective], left / 60, left % 60);
 	}
 	if (Run.Curses != 0) {
 		sprintf(v.Curse, "Curse: %s", (Run.Curses & CURSE_ACID) ? "Acid Blood" : (Run.Curses & CURSE_NIGHT) ? "Nightfall" : "Frenzy");
@@ -1885,6 +1976,17 @@ extern "C" __declspec(dllexport) int __cdecl ANTPOC_Test_Command(const char * cm
 	if (!strcmp(cmd, "wave")) { Run.Wave = a - 1; Run.Phase = WAVE_LULL; Run.PhaseEnd = Frame; return 1; }
 	if (!strcmp(cmd, "spawn")) { CELL c = Pick_Spawn(); int n = 0; for (int i = 0; i < b; i++) n += Spawn_Ant(a, c) != NULL; return n; }
 	if (!strcmp(cmd, "objective")) { if (Run.Objective) End_Objective(false, "test"); return Start_Objective(a); }
+	if (!strcmp(cmd, "arrive")) {			// put a jeep at the site
+		return Spawn_Unit(UNIT_JEEP, Run.Players[a].House, Run.ObjectiveCell) != NULL;
+	}
+	if (!strcmp(cmd, "expect_waiting")) return Run.ObjectiveWaiting == (a != 0);
+	if (!strcmp(cmd, "antsatsite")) { int n = 0; for (int i = 0; i < b; i++) n += Spawn_Ant(a, Run.ObjectiveCell) != NULL; return n; }
+	if (!strcmp(cmd, "expect_targets")) {
+		int n = 0;
+		for (int i = 0; i < ARRAY_SIZE(Run.ObjectiveTargets); i++) if (Run.ObjectiveTargets[i] != TARGET_NONE && As_Techno(Run.ObjectiveTargets[i]) != NULL) n++;
+		_snprintf(out, size, "%d", n);
+		return n >= a;
+	}
 	if (!strcmp(cmd, "objend")) { Run.ObjectiveEnd = Frame; return 1; }
 	if (!strcmp(cmd, "breach")) { Run.Wave = max(Run.Wave, 6); Run.NextBreach = Frame; return 1; }
 	if (!strcmp(cmd, "curse")) { Start_Curse(CARD_CURSE_ACID + a); return Run.Curses; }
@@ -2024,6 +2126,14 @@ extern "C" __declspec(dllexport) int __cdecl ANTPOC_Test_Command(const char * cm
 		for (int i = 0; i < Buildings.Count(); i++) if (Buildings.Ptr(i)->House == h && !Buildings.Ptr(i)->IsInLimbo) n++;
 		for (int i = 0; i < Units.Count(); i++) if (Units.Ptr(i)->House == h && *Units.Ptr(i) == UNIT_HARVESTER && !Units.Ptr(i)->IsInLimbo) harvesters++;
 		return n >= b && h->Power >= h->Drain && h->Drain > 0 && harvesters > 0;
+	}
+	if (!strcmp(cmd, "expect_name")) {
+		TechnoClass * hero = As_Techno(Run.Players[a].Hero);
+		char const * name = hero != NULL ? Commander_Name(hero) : NULL;
+		_snprintf(out, size, "%s", name ? name : "none");
+		char want[16];
+		sprintf(want, "Level %d", b);
+		return name != NULL && strstr(name, want) != NULL;
 	}
 	if (!strcmp(cmd, "expect_pips")) {
 		HouseClass * h = House_Of(Run.Players[a]);

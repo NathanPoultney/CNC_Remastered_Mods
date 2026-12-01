@@ -3516,6 +3516,9 @@ void DLLExportClass::DLL_Draw_Intercept(int shape_number, int x, int y, int widt
 			{
 				new_object.OverrideDisplayName = Text_String(full_name);
 			}
+			if (Antpoc::Active() && Antpoc::Commander_Name(techno_object) != NULL) {
+				new_object.OverrideDisplayName = Antpoc::Commander_Name(techno_object);
+			}
 
 			HouseClass* old_player_ptr = PlayerPtr;
 			for (int i = 0; i < Houses.Count(); ++i) {

@@ -39,6 +39,7 @@ void On_Kill(TechnoClass * victim, TechnoClass * source);
 void On_Fire(TechnoClass * shooter, unsigned long target_coord);
 void Hunt_Fallback(FootClass * unit);
 int XP_Pips(TechnoClass const * object);		// filled segments of a ten-segment bar, or -1 for no bar
+char const * Commander_Name(TechnoClass const * object);	// hover name with the current level, or NULL
 void Ant_Look(UnitClass const * unit, int & scale, int & color);
 
 // Cards

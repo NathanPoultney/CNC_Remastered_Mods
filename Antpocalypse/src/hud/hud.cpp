@@ -3,7 +3,8 @@
 **
 ** The game client has no hook for custom panels, so this draws two borderless layered windows over the game window:
 ** a click-through status strip left of the minimap, and the upgrade cards in the middle of the screen. It never reads
-** the game's memory. Windows are shown only while the game is the foreground window and the simulation is talking to us.
+** the game's memory. With the game in front the windows are topmost; otherwise they sit directly above the game window, so
+** they never cover another program.
 **
 ** Once loaded it stays loaded: RedAlert.dll can come and go between matches without this thread losing its code.
 */
@@ -344,13 +345,41 @@ static BOOL CALLBACK Find_Game(HWND wnd, LPARAM out)
 	return FALSE;
 }
 
-static void Place_Window(HWND wnd, bool show, const RECT & r)
+static bool Is_Topmost(HWND wnd) { return (GetWindowLongA(wnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; }
+
+static bool Above_Game(HWND wnd)
+{
+	for (HWND w = GetWindow(wnd, GW_HWNDNEXT); w != NULL; w = GetWindow(w, GW_HWNDNEXT)) if (w == Game) return true;
+	return false;
+}
+
+// Windows are only touched when something changed: repositioning them every tick makes them flicker.
+static void Place_Window(HWND wnd, bool show, const RECT & r, bool focused, bool check_order)
 {
 	if (!show) {
 		if (IsWindowVisible(wnd)) ShowWindow(wnd, SW_HIDE);
 		return;
 	}
-	SetWindowPos(wnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+	RECT now;
+	GetWindowRect(wnd, &now);
+	if (!IsWindowVisible(wnd) || !EqualRect(&now, &r)) {
+		SetWindowPos(wnd, NULL, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
+		InvalidateRect(wnd, NULL, FALSE);
+		check_order = true;
+	}
+	if (!check_order) return;
+	UINT keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+	bool top = focused || Is_Topmost(Game);
+	if (top) {
+		if (!Is_Topmost(wnd) || !Above_Game(wnd)) SetWindowPos(wnd, HWND_TOPMOST, 0, 0, 0, 0, keep);
+		return;
+	}
+	if (Is_Topmost(wnd)) SetWindowPos(wnd, HWND_NOTOPMOST, 0, 0, 0, 0, keep);
+	// Directly above the game. Placing a window after a topmost one would make it topmost too.
+	HWND prev = GetWindow(Game, GW_HWNDPREV);
+	if (prev != Strip && prev != Panel && prev != Tip && prev != wnd) {
+		SetWindowPos(wnd, prev != NULL && !Is_Topmost(prev) ? prev : HWND_NOTOPMOST, 0, 0, 0, 0, keep);
+	}
 }
 
 static DWORD WINAPI Thread(LPVOID module)
@@ -378,6 +407,9 @@ static DWORD WINAPI Thread(LPVOID module)
 	memset(&drawn, 0, sizeof(drawn));
 	DWORD looked = 0;
 	bool down[4] = {false, false, false, false};
+	bool live = false, focused = false;
+	DWORD last_usable = 0, last_order = 0;
+	RECT last_rect = {0, 0, 0, 0};
 	for (;;) {
 		MSG msg;
 		while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageA(&msg); }
@@ -394,8 +426,26 @@ static DWORD WINAPI Thread(LPVOID module)
 		EnterCriticalSection(&Lock);
 		bool talking = LastUpdate != 0 && now - LastUpdate < 1500;
 		LeaveCriticalSection(&Lock);
+		// Compare processes, not windows: the game owns more than one. No foreground window at all is a passing state.
+		HWND front = GetForegroundWindow();
+		bool was_focused = focused;
+		if (front != NULL && Game != NULL) {
+			DWORD front_pid = 0, game_pid = 0;
+			GetWindowThreadProcessId(front, &front_pid);
+			GetWindowThreadProcessId(Game, &game_pid);
+			focused = front_pid == game_pid;
+		}
+		// The simulation stops both when the match is over and when the game loses focus. Only the first hides the overlay.
+		if (talking) live = true;
+		else if (focused) live = false;
+
 		RECT g;
-		bool show = talking && Game_Rect(g) && GetForegroundWindow() == Game;
+		bool usable = Game_Rect(g);
+		if (usable) { last_usable = now; last_rect = g; }
+		else if (Game != NULL && IsWindow(Game) && now - last_usable < 400) { g = last_rect; usable = true; }	// ride out a blip
+		bool show = live && usable;
+		bool check_order = focused != was_focused || now - last_order > 250;
+		if (check_order) last_order = now;
 		Layout l;
 		memset(&l, 0, sizeof(l));
 		RECT tip = {0, 0, 0, 0};
@@ -404,7 +454,7 @@ static DWORD WINAPI Thread(LPVOID module)
 			l = Make_Layout(g.right - g.left, g.bottom - g.top, v);
 			// The strip is click-through and gets no mouse messages, so look at the cursor instead.
 			POINT at;
-			if (GetCursorPos(&at)) {
+			if (focused && GetCursorPos(&at)) {
 				at.x -= g.left + l.StripRect.left;
 				at.y -= g.top + l.StripRect.top;
 				for (int i = 0; i < v.BuffCount && i < 40; i++) if (PtInRect(&l.Buffs[i], at)) buff = i;
@@ -420,17 +470,17 @@ static DWORD WINAPI Thread(LPVOID module)
 		if (cards && v.OfferSerial != ShownSerial) { ShownSerial = v.OfferSerial; ShownAt = now; Hover = -1; }
 		bool changed = memcmp(&drawn, &v, sizeof(v)) != 0;
 		drawn = v;
-		Place_Window(Strip, show, l.StripRect);
-		Place_Window(Panel, cards, l.PanelRect);
+		Place_Window(Strip, show, l.StripRect, focused, check_order);
+		Place_Window(Panel, cards, l.PanelRect, focused, check_order);
 		if (buff != TipBuff || changed) { TipBuff = buff; InvalidateRect(Tip, NULL, FALSE); }
-		Place_Window(Tip, buff >= 0, tip);			// last, so it sits above the cards
+		Place_Window(Tip, buff >= 0, tip, focused, check_order);			// last, so it sits above the cards
 		if (changed) {
 			InvalidateRect(Strip, NULL, FALSE);
 			InvalidateRect(Panel, NULL, FALSE);
 		}
 		// Number keys, watched only while a choice is open and the game has focus.
 		for (int i = 0; i < 4; i++) {
-			bool pressed = cards && ((GetAsyncKeyState('1' + i) | GetAsyncKeyState(VK_NUMPAD1 + i)) & 0x8000) != 0;
+			bool pressed = cards && focused && ((GetAsyncKeyState('1' + i) | GetAsyncKeyState(VK_NUMPAD1 + i)) & 0x8000) != 0;
 			if (pressed && !down[i] && now - ShownAt > 350) Pick(i);
 			down[i] = pressed;
 		}

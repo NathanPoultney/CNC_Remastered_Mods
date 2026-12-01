@@ -1,0 +1,19 @@
+# args: --frames 5200 @real
+50 wave 3
+100 objective 1
+101 expect_waiting 1
+110 antsatsite 1 8
+1500 expect_objective 1
+1500 expect_waiting 1
+1500 expect_targets 3
+1510 objend
+1540 expect_objective 0
+1600 objective 3
+1610 antsatsite 1 8
+2600 expect_waiting 1
+2600 expect_targets 4
+2700 killants
+2705 arrive 0
+2730 expect_waiting 0
+2730 expect_targets 4
+2740 killants
