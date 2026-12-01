@@ -1,8 +1,10 @@
 # Antpocalypse: Endless Survival
 
+**EA has not endorsed and does not support this product.**
+
 A mod for Red Alert in the Command & Conquer Remastered Collection. Hold a base against endless waves of giant ants, level up, and draft upgrades that change how you fight.
 
-In development. Unofficial, and not affiliated with or endorsed by Electronic Arts.
+In development. An unofficial, free fan-made mod.
 
 > **Two-player LAN co-op is experimental.** Everything should work, but it needs more testing.
 
@@ -55,6 +57,7 @@ Needs Windows, Visual Studio 2022 with the v142 x86 toolset and Windows SDK 10.0
     scripts/harness.ps1      test driver
     scripts/test.ps1         every scenario
     scripts/deploy.ps1       copy to the game's local mod and map folders
+    scripts/workshop.ps1     fill the Steam Workshop uploader's folder
 
 The map is built by `tools/mapgen` (see its README). The test scenarios also need a stand-in map: extract an installed Workshop map with `tools/meg_extract.py` into `build/testmaps`, then run `tools/harness/make_testmap.py`.
 

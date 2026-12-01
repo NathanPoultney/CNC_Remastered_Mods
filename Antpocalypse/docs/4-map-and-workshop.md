@@ -29,6 +29,8 @@ The overlay needs the game in windowed or borderless mode: exclusive fullscreen 
 3. The RA source is GPLv3 with extra EA terms: publish this source with the DLL.
 4. `RABUILDABLES.XML` and the HUD pictures come from EA files. Check you are happy to ship it, or drop it and use the hotkeys.
 5. Set `version_low` higher on each update.
+6. Texts and preview are in `workshop/`. `scripts/workshop.ps1 -Uploader <folder> -MapUrl <link>` fills the item made with the uploader's Create Item button; run it again before each update.
+7. The map editor rewrites the map on save. Check that `[Antpocalypse]` is still in it before publishing.
 
 The overlay writes why it showed or hid to `%APPDATA%\Antpocalypse\hud.log`.
 

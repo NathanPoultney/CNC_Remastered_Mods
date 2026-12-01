@@ -64,6 +64,7 @@ def main():
     shutil.copy2(root / 'build/Release/AntpocHud.dll', out / 'Data/AntpocHud.dll')
     for dll in (out / 'Data').glob('*.dll'):                # no build-machine paths in what ships
         if str(root.parent).encode().lower() in dll.read_bytes().lower(): raise SystemExit('build path embedded in ' + dll.name)
+    shutil.copy2(root / 'LICENSE.md', out / 'LICENSE.md')
     extract_icons(out / 'Data/HUD')
 
     stock = next(b for n, b in entries(GAME / 'Data/CONFIG.MEG') if n.upper().endswith('RABUILDABLES.XML')).decode('utf-8-sig')

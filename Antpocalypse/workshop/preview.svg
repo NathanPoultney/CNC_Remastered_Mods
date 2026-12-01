@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 920" width="920" height="920">
+  <defs>
+    <radialGradient id="g" cx="50%" cy="46%" r="70%"><stop offset="0" stop-color="#5a120c"/><stop offset=".55" stop-color="#220907"/><stop offset="1" stop-color="#0a0606"/></radialGradient>
+    <linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe2a0"/><stop offset="1" stop-color="#d99a35"/></linearGradient>
+    <linearGradient id="s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e0402c" stop-opacity="0"/><stop offset="1" stop-color="#e0402c" stop-opacity=".4"/></linearGradient>
+    <pattern id="h" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="28" height="28" fill="#160d0b"/><rect width="14" height="28" fill="#b98a24"/></pattern>
+  </defs>
+  <rect width="920" height="920" fill="url(#g)"/>
+  <g transform="translate(-276 60) scale(1.6)"><g fill="none" stroke="#e0402c" stroke-opacity=".34" stroke-width="2">
+    <circle cx="460" cy="178" r="70"/><circle cx="460" cy="178" r="135"/><circle cx="460" cy="178" r="205"/><circle cx="460" cy="178" r="290"/>
+    <path d="M460-120V480M120 178H800" stroke-opacity=".22"/>
+  </g>
+  <path d="M460 178 L700 20 A288 288 0 0 1 748 170 Z" fill="url(#s)"/>
+  <g stroke="#090404" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M440 160 392 108 340 120M434 182 372 174 322 206M440 204 396 244 350 292"/>
+    <path d="M480 160 528 108 580 120M486 182 548 174 598 206M480 204 524 244 570 292"/>
+    <path d="M444 92 418 50 384 40M476 92 502 50 536 40" stroke-width="7"/>
+  </g>
+  <g fill="#090404" stroke="#ff5a3c" stroke-opacity=".75" stroke-width="3">
+    <ellipse cx="460" cy="258" rx="50" ry="66"/><ellipse cx="460" cy="180" rx="30" ry="36"/><ellipse cx="460" cy="114" rx="37" ry="32"/>
+    <path d="M438 90 Q426 70 444 62 Q440 78 452 86ZM482 90 Q494 70 476 62 Q480 78 468 86Z"/>
+  </g>
+  <g fill="#ff6a3c"><ellipse cx="443" cy="108" rx="7" ry="10"/><ellipse cx="477" cy="108" rx="7" ry="10"/></g>
+  </g>
+  <rect y="680" width="920" height="200" fill="#0a0606" fill-opacity=".88"/>
+  <text x="460" y="786" text-anchor="middle" font-family="Rajdhani,'Arial Narrow',Impact,sans-serif" font-size="84" font-weight="700" letter-spacing="10" fill="url(#t)" textLength="820" lengthAdjust="spacingAndGlyphs">ANTPOCALYPSE</text>
+  <text x="460" y="848" text-anchor="middle" font-family="Rajdhani,'Arial Narrow',Impact,sans-serif" font-size="40" letter-spacing="8" fill="#e8d3ae">ENDLESS SURVIVAL</text>
+  <rect y="890" width="920" height="30" fill="url(#h)"/>
+</svg>
