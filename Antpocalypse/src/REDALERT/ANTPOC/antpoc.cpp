@@ -1797,8 +1797,13 @@ static void Hud_Send(void)
 	for (int c = CARD_FIREPOWER; c < CARD_UPGRADES && v.BuffCount < ARRAY_SIZE(v.Buffs); c++) {
 		// Lasting upgrades only: one-shot cards have nothing left to show.
 		if (p.Stacks[c] == 0 || c == CARD_SWAP || c == CARD_SOLO_RECALL) continue;
-		strncpy(v.Buffs[v.BuffCount].Asset, Cards[c].Asset, sizeof(v.Buffs[0].Asset) - 1);
-		v.Buffs[v.BuffCount++].Stacks = p.Stacks[c];
+		HudBuff & b = v.Buffs[v.BuffCount++];
+		strncpy(b.Asset, Cards[c].Asset, sizeof(b.Asset) - 1);
+		strncpy(b.Name, Cards[c].Name, sizeof(b.Name) - 1);
+		strncpy(b.Effect, Cards[c].Effect, sizeof(b.Effect) - 1);
+		strncpy(b.Desc, Cards[c].Desc, sizeof(b.Desc) - 1);
+		b.Rarity = Cards[c].Rare;
+		b.Stacks = p.Stacks[c];
 	}
 	HudUpdate(&v);
 }

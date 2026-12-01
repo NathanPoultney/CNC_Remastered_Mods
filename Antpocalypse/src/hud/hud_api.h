@@ -16,6 +16,10 @@ struct HudCard {
 
 struct HudBuff {
 	char Asset[16];
+	char Name[32];
+	char Effect[48];
+	char Desc[200];
+	int Rarity;
 	int Stacks;
 };
 

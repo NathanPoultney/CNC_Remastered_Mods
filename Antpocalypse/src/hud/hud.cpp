@@ -21,10 +21,10 @@ static HudView View;				// guarded by Lock
 static DWORD LastUpdate;
 static int PickSerial, PickIndex = -1;
 static volatile LONG Running;
-static HWND Strip, Panel, Game;
+static HWND Strip, Panel, Tip, Game;
 static std::string ArtDir;
 static std::map<std::string, HBITMAP> Art;		// overlay thread only
-static int Hover = -1, ShownSerial;
+static int Hover = -1, TipBuff = -1, ShownSerial;
 static DWORD ShownAt;
 static const COLORREF KEY = RGB(1, 0, 1);
 
@@ -88,7 +88,7 @@ static void Icon(HDC dc, const char * asset, int x, int y, int w, int h)
 }
 
 /* ---------------------------------------------------------------- layout, from the game window's height */
-struct Layout { int W, H, Unit; RECT StripRect, PanelRect, Cards[4]; };
+struct Layout { int W, H, Unit; RECT StripRect, PanelRect, Cards[4], Buffs[40]; };		// Cards and Buffs are relative to their window
 
 static Layout Make_Layout(int w, int h, const HudView & v)
 {
@@ -105,6 +105,13 @@ static Layout Make_Layout(int w, int h, const HudView & v)
 	int sx = w - sidebar - sw - u;
 	if (sx < 0) sx = 0;
 	SetRect(&l.StripRect, sx, u, sx + sw, u + sh);
+
+	int cell = (sw - 3 * u) / 6, iw = cell - u / 2, ih = iw * 3 / 4;
+	int by = 8 * u + u / 2 + (v.Objective[0] ? 3 * u : 0) + (v.Curse[0] ? 3 * u : 0);
+	for (int i = 0; i < v.BuffCount && i < 40; i++) {
+		int x = u + u / 2 + (i % 6) * cell, y = by + (i / 6) * 5 * u;
+		SetRect(&l.Buffs[i], x, y, x + iw, y + ih);
+	}
 
 	int n = v.CardCount > 0 ? v.CardCount : 3;
 	int cw = 28 * u, gap = 2 * u, ch = 44 * u;
@@ -150,10 +157,9 @@ static void Draw_Strip(HDC dc, const Layout & l, const HudView & v)
 	if (v.Objective[0]) { Text(dc, v.Objective, x, y, inner, 3 * u, u * 2, REDHOT, DT_LEFT | DT_SINGLELINE); y += 3 * u; }
 	if (v.Curse[0]) { Text(dc, v.Curse, x, y, inner, 3 * u, u * 2, RarityColor[3], DT_LEFT | DT_SINGLELINE); y += 3 * u; }
 
-	y += u / 2;
-	int cell = inner / 6, iw = cell - u / 2, ih = iw * 3 / 4;
 	for (int i = 0; i < v.BuffCount && i < 40; i++) {
-		int bx = x + (i % 6) * cell, by = y + (i / 6) * 5 * u;
+		const RECT & r = l.Buffs[i];
+		int bx = r.left, by = r.top, iw = r.right - r.left, ih = r.bottom - r.top;
 		Icon(dc, v.Buffs[i].Asset, bx, by, iw, ih);
 		Frame_Box(dc, bx, by, iw, ih, 1, DIM);
 		if (v.Buffs[i].Stacks > 1) {
@@ -162,6 +168,44 @@ static void Draw_Strip(HDC dc, const Layout & l, const HudView & v)
 			Text(dc, s, bx + iw - 5 * u / 2, by + ih - 7 * u / 4, 5 * u / 2, 7 * u / 4, u * 3 / 2, GOLD, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 		}
 	}
+}
+
+// Tooltip for an owned upgrade. Returns its height; pass NULL to measure only.
+static int Draw_Tip(HDC out, const Layout & l, const HudBuff & b, int w)
+{
+	int u = l.Unit, pad = u + u / 2, inner = w - 2 * pad;
+	HDC dc = out != NULL ? out : CreateCompatibleDC(NULL);
+	int rare = b.Rarity >= 0 && b.Rarity < 4 ? b.Rarity : 0;
+	char s[96];
+	int y = pad + 3 * u + u / 2;
+	int effect = Text(dc, b.Effect, 0, 0, inner, 100, u * 9 / 5, GREEN, DT_LEFT | DT_WORDBREAK | DT_CALCRECT);
+	int desc = Text(dc, b.Desc, 0, 0, inner, 100, u * 17 / 10, TEXT, DT_LEFT | DT_WORDBREAK | DT_CALCRECT, FW_NORMAL);
+	int h = y + effect + u / 2 + desc + pad;
+	if (out != NULL) {
+		Fill(dc, 0, 0, w, h, STEEL);
+		Frame_Box(dc, 0, 0, w, h, max(2, u / 4), RarityColor[rare]);
+		if (b.Stacks > 1) sprintf(s, "%s x%d", b.Name, b.Stacks); else sprintf(s, "%s", b.Name);
+		Text(dc, s, pad, pad, inner, 3 * u, u * 23 / 10, GOLD, DT_LEFT | DT_SINGLELINE, FW_BOLD);
+		Text(dc, b.Effect, pad, y, inner, effect, u * 9 / 5, GREEN, DT_LEFT | DT_WORDBREAK);
+		Text(dc, b.Desc, pad, y + effect + u / 2, inner, desc, u * 17 / 10, TEXT, DT_LEFT | DT_WORDBREAK, FW_NORMAL);
+	} else {
+		DeleteDC(dc);
+	}
+	return h;
+}
+
+// Left of the strip and level with the hovered icon, so it hides none of the icons. Below the icon if there is no room.
+static RECT Tip_Rect(const Layout & l, const HudView & v, int buff)
+{
+	int u = l.Unit, w = 32 * u, h = Draw_Tip(NULL, l, v.Buffs[buff], w);
+	int x = l.StripRect.left - w - u / 2, y = l.StripRect.top + l.Buffs[buff].top;
+	if (x < 0) {
+		x = max(0, (int)l.StripRect.right - w);
+		y = l.StripRect.top + l.Buffs[buff].bottom + u / 2;
+	}
+	if (y + h > l.H) y = max(0, l.H - h);
+	RECT r = {x, y, x + w, y + h};
+	return r;
 }
 
 static void Draw_Panel(HDC dc, const Layout & l, const HudView & v, int hover)
@@ -251,7 +295,9 @@ static void Paint(HWND wnd)
 		HBITMAP bmp = CreateCompatibleBitmap(dc, c.right, c.bottom);
 		HGDIOBJ old = SelectObject(mem, bmp);
 		Fill(mem, 0, 0, c.right, c.bottom, KEY);
-		if (wnd == Strip) Draw_Strip(mem, l, v); else Draw_Panel(mem, l, v, Hover);
+		if (wnd == Strip) Draw_Strip(mem, l, v);
+		else if (wnd == Panel) Draw_Panel(mem, l, v, Hover);
+		else if (TipBuff >= 0 && TipBuff < v.BuffCount) Draw_Tip(mem, l, v.Buffs[TipBuff], c.right);
 		BitBlt(dc, 0, 0, c.right, c.bottom, mem, 0, 0, SRCCOPY);
 		SelectObject(mem, old);
 		DeleteObject(bmp);
@@ -322,9 +368,11 @@ static DWORD WINAPI Thread(LPVOID module)
 	DWORD ex = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
 	Strip = CreateWindowExA(ex | WS_EX_TRANSPARENT, "AntpocHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, wc.hInstance, NULL);
 	Panel = CreateWindowExA(ex, "AntpocHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, wc.hInstance, NULL);
-	if (Strip == NULL || Panel == NULL) { InterlockedExchange(&Running, 0); return 0; }
+	Tip = CreateWindowExA(ex | WS_EX_TRANSPARENT, "AntpocHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, wc.hInstance, NULL);
+	if (Strip == NULL || Panel == NULL || Tip == NULL) { InterlockedExchange(&Running, 0); return 0; }
 	SetLayeredWindowAttributes(Strip, KEY, 225, LWA_COLORKEY | LWA_ALPHA);
 	SetLayeredWindowAttributes(Panel, KEY, 248, LWA_COLORKEY | LWA_ALPHA);
+	SetLayeredWindowAttributes(Tip, KEY, 248, LWA_COLORKEY | LWA_ALPHA);
 
 	HudView drawn;
 	memset(&drawn, 0, sizeof(drawn));
@@ -350,8 +398,21 @@ static DWORD WINAPI Thread(LPVOID module)
 		bool show = talking && Game_Rect(g) && GetForegroundWindow() == Game;
 		Layout l;
 		memset(&l, 0, sizeof(l));
+		RECT tip = {0, 0, 0, 0};
+		int buff = -1;
 		if (show) {
 			l = Make_Layout(g.right - g.left, g.bottom - g.top, v);
+			// The strip is click-through and gets no mouse messages, so look at the cursor instead.
+			POINT at;
+			if (GetCursorPos(&at)) {
+				at.x -= g.left + l.StripRect.left;
+				at.y -= g.top + l.StripRect.top;
+				for (int i = 0; i < v.BuffCount && i < 40; i++) if (PtInRect(&l.Buffs[i], at)) buff = i;
+			}
+			if (buff >= 0) {
+				tip = Tip_Rect(l, v, buff);
+				OffsetRect(&tip, g.left, g.top);
+			}
 			OffsetRect(&l.StripRect, g.left, g.top);
 			OffsetRect(&l.PanelRect, g.left, g.top);
 		}
@@ -361,6 +422,8 @@ static DWORD WINAPI Thread(LPVOID module)
 		drawn = v;
 		Place_Window(Strip, show, l.StripRect);
 		Place_Window(Panel, cards, l.PanelRect);
+		if (buff != TipBuff || changed) { TipBuff = buff; InvalidateRect(Tip, NULL, FALSE); }
+		Place_Window(Tip, buff >= 0, tip);			// last, so it sits above the cards
 		if (changed) {
 			InvalidateRect(Strip, NULL, FALSE);
 			InvalidateRect(Panel, NULL, FALSE);
@@ -415,7 +478,7 @@ extern "C" __declspec(dllexport) int __cdecl Hud_Alive(void)
 }
 
 // Draws the whole overlay to a BMP, for checking its look without the game.
-extern "C" __declspec(dllexport) int __cdecl Hud_Render(const HudView * v, const char * art_dir, const char * path, int w, int h, int hover)
+extern "C" __declspec(dllexport) int __cdecl Hud_Render(const HudView * v, const char * art_dir, const char * path, int w, int h, int hover, int tip)
 {
 	ArtDir = art_dir;
 	Layout l = Make_Layout(w, h, *v);
@@ -437,6 +500,11 @@ extern "C" __declspec(dllexport) int __cdecl Hud_Render(const HudView * v, const
 	if (v->CardCount > 0) {
 		SetViewportOrgEx(dc, l.PanelRect.left, l.PanelRect.top, NULL);
 		Draw_Panel(dc, l, *v, hover);
+	}
+	if (tip >= 0 && tip < v->BuffCount) {
+		RECT r = Tip_Rect(l, *v, tip);
+		SetViewportOrgEx(dc, r.left, r.top, NULL);
+		Draw_Tip(dc, l, v->Buffs[tip], r.right - r.left);
 	}
 	GdiFlush();
 	FILE * f = fopen(path, "wb");
