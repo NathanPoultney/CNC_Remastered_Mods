@@ -1,0 +1,42 @@
+EA has not endorsed and does not support this product.
+
+Hold a base against endless waves of giant ants. Level up, draft upgrades that change how you fight, lead a Commander, and see how many waves you last.
+{MAP}
+[h1]What you get[/h1]
+[list]
+[*]Endless waves, with themed waves and a Queen every fifth wave
+[*]42 upgrade cards, six of them combos, with reroll and banish
+[*]Three Commanders, each with a power: Tanya, Volkov and the Combat Mechanic
+[*]Both tech trees in solo
+[*]Air strikes, paratroopers, A-bombs and reinforcements you can bank for later
+[*]Ant nests that grow, keep guards and raid you until you destroy them
+[*]Fire Ants that shoot down aircraft
+[*]Outposts to hold, a ruined base to retake with Engineers, side objectives and optional curses
+[*]Three difficulties, a daily run, best scores, and unlocks that carry over between runs
+[/list]
+
+[h1]How to play[/h1]
+[olist]
+[*]Subscribe to this mod and to the Antpocalypse map.
+[*]In Red Alert, open Options, then Mods. Turn Antpocalypse on and restart the game. Turn off other Red Alert code mods: only one can run at a time.
+[*]Use windowed or borderless mode, so the upgrade cards can show.
+[*]Start a Skirmish on the Antpocalypse map. If the lobby asks for an opponent, add one AI. It is removed at the start.
+[/olist]
+Other maps play as normal.
+
+[h1]Controls[/h1]
+[list]
+[*]1-4 or click: choose a card
+[*]R: reroll the cards
+[*]` (left of 1): use your Commander's power
+[*]Hover an upgrade icon: see what it does
+[/list]
+
+[h1]Two-player LAN co-op[/h1]
+Co-op is experimental. Everything should work, but it needs more testing. Both players need this mod and the map.
+
+[h1]Feedback and source[/h1]
+Feedback and bug reports: https://discord.gg/URsQvAdYRN
+Source code (GPL version 3 with EA's additional terms): https://github.com/NathanPoultney/CNC_Remastered_Mods
+
+An unofficial, free fan-made mod for Red Alert in the Command & Conquer Remastered Collection.
