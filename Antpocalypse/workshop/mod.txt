@@ -1,6 +1,8 @@
 EA has not endorsed and does not support this product.
 
-Hold a base against endless waves of giant ants. Level up, draft upgrades that change how you fight, lead a Commander, and see how many waves you last.
+A wave survival roguelike inspired by Vampire Survivors, built on Red Alert.
+
+Hold your base against endless waves of giant ants. Every kill earns XP, and every level lets you pick one of three upgrade cards that shape your run. Lead a Commander, unlock more cards between runs, and see how many waves you last. There is no mission to win: only how far you get.
 {MAP}
 [h1]What you get[/h1]
 [list]
