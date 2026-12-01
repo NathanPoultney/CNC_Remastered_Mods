@@ -969,7 +969,7 @@ static void Begin_Wave(void)
 {
 	Run.Wave++;
 	int w = Run.Wave;
-	int budget = 1 + 2 * w + w * w / 20;
+	int budget = 7 + 2 * w + w * w / 20;
 	if (Run.Mode == MODE_COOP) budget = budget * 3 / 2;
 
 	int fire = w >= 3 ? min(40, 3 * w) : 0;			// percentages of the wave

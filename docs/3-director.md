@@ -4,7 +4,7 @@
 
 - **Clock:** timers use the measured frame rate, so seconds are real at any game speed.
 - **Start:** Construction Yard, the first ant mission's base, defenses, a small garrison, harvester and Commander.
-- **Waves:** lull, spawning, fighting. Size `1 + 2w + w^2/20`, x1.5 in co-op. Ants start at 40% strength and reach full strength at wave 6. At most 55 live ants and 120 waiting. Fights end after 150 s so a stuck ant cannot stall the run.
+- **Waves:** lull, spawning, fighting. Size `7 + 2w + w^2/20`, x1.5 in co-op. Ants start at 40% strength and reach full strength at wave 6. At most 55 live ants and 120 waiting. Fights end after 150 s so a stuck ant cannot stall the run.
 - **Scaling:** type HP never changes (it would rescale live ants). Effective HP is `1 + 0.06w + 0.002w^2`, through each ant's `ArmorBias`. Fractions of damage are settled by the RNG, so late ants are tough but never immune.
 - **Roles:** Warrior, Fire, Scout, Sapper (wave 6+, hunts walls and defenses), Queen (every 5th wave, double size, 8x HP rising to 25x, drops a rare draft). Sapper and Queen are roles on existing ant types, not new types.
 - **Walls:** warrior, scout and sapper bites break walls. Ants with no reachable target go for the nearest wall, then the nearest building.
