@@ -18,7 +18,7 @@ enum {
 	SECOND = TICKS_PER_SECOND,
 	MAX_HUMANS = 2,
 	MAX_LIVE_ANTS = 55,
-	QUEUE_SIZE = 8,
+	MAX_BACKLOG = 120,				// unspawned ants carried between waves
 	WP_SPAWN = 26, WP_SPAWN_COUNT = 16,
 	WP_OBJECTIVE = 42, WP_OBJECTIVE_COUNT = 16,
 	WP_BREACH = 58, WP_BREACH_COUNT = 8,
@@ -767,6 +767,13 @@ static void Order_Ants(void)
 /*
 ** ---------------------------------------------------------------- waves
 */
+static int Pending_Total(void)
+{
+	int n = 0;
+	for (int i = 0; i < ROLE_COUNT; i++) n += Run.Pending[i];
+	return n;
+}
+
 static void Begin_Wave(void)
 {
 	Run.Wave++;
@@ -777,6 +784,7 @@ static void Begin_Wave(void)
 	int fire = min(40, 4 * w);						// percentages of the wave
 	int scout = 20;
 	int sapper = (w >= 4 && w >= Run.NoSapperUntil) ? min(30, 2 * w) : 0;
+	budget = min(budget, max(0, MAX_BACKLOG - Pending_Total()));
 	for (int i = 0; i < budget; i++) {
 		int roll = Random_Pick(0, 99);
 		int role = ROLE_WARRIOR;
@@ -812,13 +820,6 @@ static void Begin_Wave(void)
 	Run.Phase = WAVE_SPAWNING;
 	Run.NextSpawn = Frame;
 	Run.PhaseEnd = Frame + FIGHT_LIMIT;
-}
-
-static int Pending_Total(void)
-{
-	int n = 0;
-	for (int i = 0; i < ROLE_COUNT; i++) n += Run.Pending[i];
-	return n;
 }
 
 static void Tick_Waves(void)
@@ -1633,6 +1634,41 @@ extern "C" __declspec(dllexport) int __cdecl ANTPOC_Test_Command(const char * cm
 		_snprintf(out, size, "fire=%d armor=%d speed=%d rof=%d cost=%d build=%d (percent) diff=%d yardarmor=%d", 100 * h->FirepowerBias, 100 * h->ArmorBias, 100 * h->GroundspeedBias, 100 * h->ROFBias, 100 * h->CostBias, 100 * h->BuildSpeedBias, h->Difficulty,
 			BuildingTypeClass::As_Reference(STRUCT_CONST).Armor);
 		return 1;
+	}
+	if (!strcmp(cmd, "walls")) {				// ring of concrete around the yard, radius a
+		CELL c = Home_Cell(Run.Players[0].House);
+		int n = 0;
+		for (int y = -a; y <= a; y++) for (int x = -a; x <= a; x++) {
+			if (max(abs(x), abs(y)) != a) continue;
+			CELL w = XY_Cell(Cell_X(c) + x, Cell_Y(c) + y);
+			if (Map[w].Cell_Techno() != NULL) continue;
+			ScenarioInit++;
+			new OverlayClass(OVERLAY_BRICK_WALL, w, Run.Players[0].House);
+			ScenarioInit--;
+			if (Map[w].Overlay == OVERLAY_BRICK_WALL) n++;
+		}
+		Map.Zone_Reset(MZONEF_ALL);
+		return n;
+	}
+	if (!strcmp(cmd, "expect_walls_below")) {
+		int n = 0;
+		for (int c = 0; c < MAP_CELL_TOTAL; c++) if (Map[(CELL)c].Overlay == OVERLAY_BRICK_WALL) n++;
+		_snprintf(out, size, "%d walls", n);
+		return n < a;
+	}
+	if (!strcmp(cmd, "expect_yard_hurt")) {
+		BuildingClass * y = Construction_Yard(Run.Players[0].House);
+		_snprintf(out, size, "%d", y ? y->Strength : 0);
+		return y == NULL || y->Strength < y->Class->MaxStrength;
+	}
+	if (!strcmp(cmd, "give")) {					// b tanks (a=0) or riflemen (a=1) by the yard
+		int n = 0;
+		for (int i = 0; i < b; i++) {
+			CELL c = Home_Cell(Run.Players[0].House);
+			if (a == 0) { UnitClass * u = Spawn_Unit(UNIT_MTANK, Run.Players[0].House, c); if (u) { u->Assign_Mission(MISSION_GUARD_AREA); n++; } }
+			else { InfantryClass * u = Spawn_Infantry(INFANTRY_E1, Run.Players[0].House, c); if (u) { u->Assign_Mission(MISSION_GUARD_AREA); n++; } }
+		}
+		return n;
 	}
 	if (!strcmp(cmd, "expect_ended")) return Humans_Alive() == 0;
 	if (!strcmp(cmd, "expect_wave")) return Run.Wave >= a;

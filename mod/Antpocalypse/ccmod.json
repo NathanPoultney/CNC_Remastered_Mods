@@ -1,0 +1,9 @@
+{
+  "name": "Antpocalypse: Endless Survival",
+  "description": "Endless giant-ant survival for 1 player (Skirmish) or 2 players (LAN). Needs the Antpocalypse map. Other maps play as normal.",
+  "author": "Dr Sharkie",
+  "load_order": 1,
+  "version_low": 0,
+  "version_high": 1,
+  "game_type": "RA"
+}

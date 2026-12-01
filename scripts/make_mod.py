@@ -1,0 +1,55 @@
+"""Assemble build/mod/Antpocalypse from mod/, the release DLL and a patched copy of the game's RABUILDABLES.XML.
+
+The card entries reuse stock cameo names, so no art is shipped. The stock XML is read from the installed game at build
+time and is never committed to the project.
+"""
+import pathlib, re, shutil, sys
+from xml.sax.saxutils import escape
+import xml.dom.minidom
+
+root = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / 'tools'))
+from meg_extract import entries
+
+GAME = pathlib.Path(r'D:\SteamLibrary\steamapps\common\CnCRemastered')
+ICONS = {
+    'AP_CASH': 'Silo', 'AP_TANKS': 'HeavyTank', 'AP_ROCKETS': 'RocketSoldier', 'AP_REPAIR': 'ServiceDepot', 'AP_NUKE': 'AtomBomb',
+    'AP_IRON': 'Invulnerability', 'AP_AIR': 'Parabombs', 'AP_CHRONO': 'Chronoshift', 'AP_FIRE': 'Turret', 'AP_ARMOR': 'ConcreteWall',
+    'AP_SPEED': 'Ranger', 'AP_INCOME': 'Refinery', 'AP_CHEAP': 'WarFactory', 'AP_BUILD': 'ConYard', 'AP_ROF': 'V2Rocket',
+    'AP_GEN': 'AdvPower', 'AP_HROCKET': 'Grenadier', 'AP_HAURA': 'Mechanic', 'AP_HSPRINT': 'AttackDog', 'AP_HPLATE': 'Pillbox',
+    'AP_HRESP': 'Chinook', 'AP_HREGEN': 'Medic', 'AP_HPOWER': 'Tanya', 'AP_CONVOY': 'SupplyTruck', 'AP_SWAP': 'ChronoTank',
+    'AP_JOINT': 'AlliedTechCenter', 'AP_GRID': 'PowerPlant', 'AP_SCONVOY': 'SupplyTruck', 'AP_SRECALL': 'ChronoTank',
+    'AP_SMARKET': 'Thief', 'AP_SGRID': 'PowerPlant', 'AP_CACID': 'Flamethrower', 'AP_CNIGHT': 'GapGenerator',
+    'AP_CFRENZY': 'MadTank', 'AP_CNONE': 'Sandbags',
+}
+
+def cards():
+    src = (root / 'src/REDALERT/ANTPOC/antpoc.cpp').read_text()
+    return re.findall(r'\{"(AP_\w+)",\s*"([^"]+)",\s*"([^"]+)"', src)
+
+def main():
+    out = root / 'build/mod/Antpocalypse'
+    if out.exists(): shutil.rmtree(out)
+    shutil.copytree(root / 'mod/Antpocalypse', out)
+    (out / 'Data/XML/OBJECTS/UNITS').mkdir(parents=True, exist_ok=True)
+    shutil.copy2(root / 'build/Release/RedAlert.dll', out / 'Data/RedAlert.dll')
+
+    stock = next(b for n, b in entries(GAME / 'Data/CONFIG.MEG') if n.upper().endswith('RABUILDABLES.XML')).decode('utf-8-sig')
+    found = cards()
+    missing = [a for a, *_ in found if a not in ICONS]
+    if missing: raise SystemExit('cards without an icon: %s' % missing)
+    add = ''
+    for asset, name, effect in found:
+        icon = 'BuildIcon_RA_' + ICONS[asset]
+        if icon not in stock: raise SystemExit('unknown icon ' + icon)
+        if len(asset) > 15: raise SystemExit('asset name too long: ' + asset)
+        add += ('\t<ObjectTypeClass Name="RA_%s" Classification="CNCBuildableObject" CanInstantiate="False">\n\t\t<CNCEncyclopediaComponent>\n'
+                '\t\t\t<ObjectNameTextID>%s</ObjectNameTextID>\n\t\t\t<ObjectDescriptionTextID>%s</ObjectDescriptionTextID>\n'
+                '\t\t\t<BuildIcon>%s</BuildIcon>\n\t\t</CNCEncyclopediaComponent>\n\t</ObjectTypeClass>\n') % (asset, escape(name), escape(effect), icon)
+    patched = stock.replace('</ObjectTypeList>', add + '</ObjectTypeList>')
+    xml.dom.minidom.parseString(patched.encode())        # must stay well formed
+    (out / 'Data/XML/OBJECTS/UNITS/RABUILDABLES.XML').write_bytes(patched.encode())
+    print('%d cards -> %s' % (len(found), out))
+
+if __name__ == '__main__':
+    main()

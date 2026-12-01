@@ -1,0 +1,33 @@
+# 1. Source file map
+
+All new code is in `src/REDALERT/ANTPOC/`. Stock files carry only small calls into the `Antpoc` namespace. Every hook does nothing unless the map has an `[Antpocalypse]` section, so other maps play as stock.
+
+| System | File | Hook |
+|---|---|---|
+| Activate, ant stats | `SCENARIO.CPP` (after Aftermath rules) | `Antpoc::Read_Scenario` |
+| Match start, solo/co-op | `DLLInterface.cpp`, both start paths | `Antpoc::Start_Match` |
+| Frame tick | `DLLInterface.cpp`, after `Logic.AI()` | `Antpoc::AI` |
+| Upgrade cards | `DLLInterface.cpp` sidebar export and `CNC_Handle_Sidebar_Request` | `Antpoc_Export_Cards`, `Antpoc::Pick_Card` |
+| Hotkeys | `DLLInterface.cpp` mod commands 1-4 | `Antpoc::Hotkey` |
+| Ant size and color | `DLLInterface.cpp` object export (`Scale`, `RemapColor`) | `Antpoc::Ant_Look` |
+| Messages, pings | `DLLInterface.cpp` | `Antpoc_Message`, `Antpoc_Ping` |
+| Save/load | `DLLInterface.cpp` padding block; `SAVELOAD.CPP` | `Save_State`, `Load_State`, `Reapply_Rules` |
+| Kills, XP, acid | `TECHNO.CPP` `Record_The_Kill` (also reached when crushed) | `Antpoc::On_Kill` |
+| Armor scaling | `TECHNO.CPP` `Take_Damage` | `Antpoc::Scale_Damage` |
+| Hero rockets | `TECHNO.CPP` `Fire_At` | `Antpoc::On_Fire` |
+| Dual tech | `HOUSE.CPP` `Can_Build`; `OBJECT.CPP`, `VDATA.CPP` `Who_Can_Build_Me` | `Antpoc::Both_Tech` |
+| Shared power | `HOUSE.CPP` `Power_Fraction` | `Antpoc::Adjust_Power` |
+| Defeat | `HOUSE.CPP` `MPlayer_Defeated`, `Check_Pertinent_Structures` | `Antpoc::Humans_Alive` |
+| Night sight | `MAP.CPP` `Sight_From` | `Antpoc::Scale_Sight` |
+| Unreachable targets | `FOOT.CPP` `Mission_Hunt` | `Antpoc::Hunt_Fallback` |
+| Ant roles | `UNIT.H` `AntRole` (one byte of save padding) | |
+| Ant weapons, warhead | `DEFINES.H`, `RULES.CPP` | `AntSpit`, `AntZap`, `AntBite` |
+
+## Stock bugs fixed on the way
+- Ants, Queen and larvae wrote past `HouseClass::UQuantity` / `BQuantity`.
+- `1L << type` aliased for structures numbered 32 and up (a Queen set the Hospital bit).
+- Sidebar strip allowed 76 entries in a 75-entry array.
+- `KEYFBUFF.ASM`: `sub ecx, [offset x]` is assembled as a memory read by newer MASM and crashed the classic renderer.
+
+## Found by testing
+`HOUSE_BAD` never gets `Assign_Handicap`, so its speed, firepower and armor multipliers start at zero. `Start_Match` sets them.

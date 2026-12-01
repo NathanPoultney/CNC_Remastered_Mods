@@ -1,0 +1,7 @@
+# args: --frames 4000
+1 god 1
+20 give 0 8
+25 give 1 10
+30 wave 2
+3500 state
+3900 expect_level 1

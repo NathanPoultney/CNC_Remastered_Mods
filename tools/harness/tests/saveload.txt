@@ -1,0 +1,12 @@
+# args: --frames 1600
+1 god 1
+10 wave 6
+400 xp 500
+1000 save
+1010 card 0 0
+1012 expect_offer 0 3
+1200 load
+1201 expect_offer 0 3
+1201 expect_wave 6
+1202 card 0 1
+1500 expect_hero 0 1
