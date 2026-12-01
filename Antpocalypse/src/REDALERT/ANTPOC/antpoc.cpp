@@ -18,7 +18,8 @@ namespace Antpoc {
 
 enum {
 	MAX_HUMANS = 2,
-	MAX_LIVE_ANTS = 55,
+	MAX_LIVE_ANTS = 55,				// of a wave
+	MAX_NEST_ANTS = 24,				// on top of that, so nests never hold up a wave
 	MAX_BACKLOG = 120,				// unspawned ants carried between waves
 	WP_SPAWN = 26, WP_SPAWN_COUNT = 16,
 	WP_OBJECTIVE = 42, WP_OBJECTIVE_COUNT = 16,
@@ -39,7 +40,10 @@ enum {
 	OUTPOST_RANGE = 5, OUTPOST_HOLD = 10,		// cells, seconds
 	REROLL_COST = 300, BANISH_COST = 750,
 	SETUP_SECONDS = 30,							// how long a start choice waits when there is no overlay to pause for it
-	STATE_VERSION = 4
+	NEST_RAIDER = 10,
+	NEST_LEASH = 7,								// cells a guard strays before it goes back
+	RAID_WARNING = 10, RAID_EVERY = 60,			// seconds
+	STATE_VERSION = 5
 };
 static unsigned long const STATE_MAGIC = 0x50544E41UL;	// "ANTP"
 
@@ -313,7 +317,7 @@ struct PlayerState {
 	int Drops[MAX_DROPS];			// cards of the banked reinforcements, oldest first
 };
 
-struct NestState { TARGET Target; CELL Cell; int Level, GrowWave; };
+struct NestState { TARGET Target; CELL Cell; int Level, GrowWave, LastStrength; long NextAnt, NextGuard, NextAlarm, RaidFrame; };	// RaidFrame: when the next raid sets out, level 4 only
 struct OutpostState { TARGET Target; CELL Cell; int Kind, Owner, Hold, Lose; bool Seeded; };		// Owner -1 = nobody
 
 struct RunState {
@@ -504,6 +508,17 @@ static int Live_Ants(void)
 	for (int i = 0; i < Units.Count(); i++) {
 		UnitClass * u = Units.Ptr(i);
 		if (Is_Ant(u) && !u->IsInLimbo) n++;
+	}
+	return n;
+}
+
+// Ants that belong to a wave. What nests keep or send out on their own must not stop a wave from ending.
+static int Wave_Ants(void)
+{
+	int n = 0;
+	for (int i = 0; i < Units.Count(); i++) {
+		UnitClass * u = Units.Ptr(i);
+		if (Is_Ant(u) && !u->IsInLimbo && u->AntNest == 0) n++;
 	}
 	return n;
 }
@@ -1109,15 +1124,17 @@ static void Scale_Ant(UnitClass * u)
 	u->SpeedBias = Ratio(speed, 100);
 }
 
-static UnitClass * Spawn_Ant(int role, CELL cell)
+static UnitClass * Spawn_Ant(int role, CELL cell, int nest = 0)
 {
-	if (Live_Ants() >= MAX_LIVE_ANTS) return NULL;
+	int wave = Wave_Ants();
+	if (nest == 0 ? wave >= MAX_LIVE_ANTS : Live_Ants() - wave >= MAX_NEST_ANTS) return NULL;
 	UnitType type = UNIT_ANT1;
 	if (role == ROLE_FIRE) type = UNIT_ANT2;
 	if (role == ROLE_SCOUT) type = UNIT_ANT3;
 	UnitClass * u = Spawn_Unit(type, ANT_HOUSE, cell);
 	if (u == NULL) return NULL;
 	u->AntRole = (unsigned char)role;
+	u->AntNest = (unsigned char)nest;
 	Scale_Ant(u);
 	u->Assign_Mission(MISSION_HUNT);
 	if (role == ROLE_QUEEN) Run.QueensAlive++;
@@ -1215,6 +1232,20 @@ static void Order_Ants(void)
 	for (int i = 0; i < Units.Count(); i++) {
 		UnitClass * u = Units.Ptr(i);
 		if (!Is_Ant(u) || u->IsInLimbo || (Frame + i) % 45 != 0) continue;
+		if (u->AntNest >= 1 && u->AntNest <= MAX_NESTS) {
+			NestState const & nest = Run.Nests[u->AntNest - 1];
+			if (nest.Level == 0) { u->AntNest = NEST_RAIDER; u->Assign_Mission(MISSION_HUNT); continue; }		// nothing left to guard
+			int far_off = Cells_Apart(Coord_Cell(u->Coord), nest.Cell);
+			if (far_off > NEST_LEASH * 2 || (far_off > NEST_LEASH && !Target_Legal(u->TarCom))) {
+				u->Assign_Target(TARGET_NONE);
+				u->Assign_Mission(MISSION_MOVE);
+				u->Assign_Destination(::As_Target(Map.Nearby_Location(nest.Cell, SPEED_TRACK)));
+			} else if (!Target_Legal(u->TarCom) && !Target_Legal(u->NavCom) && u->Mission != MISSION_GUARD_AREA) {
+				u->Assign_Mission(MISSION_GUARD_AREA);
+			}
+			continue;
+		}
+		if (u->AntNest == NEST_RAIDER && u->Mission == MISSION_MOVE && Target_Legal(u->NavCom)) continue;		// on its way to an outpost
 		if (u->AntRole == ROLE_SAPPER && !Target_Legal(u->TarCom)) {
 			CELL here = Coord_Cell(u->Coord);
 			CELL wall = Nearest_Wall(here, 6);
@@ -1377,7 +1408,7 @@ static void Tick_Waves(void)
 			break;
 
 		case WAVE_FIGHTING:
-			if (Frame >= Run.PhaseEnd || (Pending_Total() == 0 && Live_Ants() <= Run.Wave / 4)) {
+			if (Frame >= Run.PhaseEnd || (Pending_Total() == 0 && Wave_Ants() <= Run.Wave / 4)) {
 				Run.Phase = WAVE_LULL;
 				Run.PhaseEnd = Frame + LULL_SECONDS * Second;
 				Plan_Next_Wave();
@@ -1990,7 +2021,7 @@ bool Pick_Card(HouseClass * house, int id)
 static void Status_Line(PlayerState const & p, float seconds)
 {
 	char text[160];
-	sprintf(text, "Wave %d: %d ants. Level %d, %d%% XP", Run.Wave, Live_Ants() + Pending_Total(), Run.Level + 1, Run.XP * 100 / XP_Needed());
+	sprintf(text, "Wave %d: %d ants. Level %d, %d%% XP", Run.Wave, Wave_Ants() + Pending_Total(), Run.Level + 1, Run.XP * 100 / XP_Needed());
 	if (Run.Curses & CURSE_ACID) strcat(text, ", Acid");
 	if (Run.Curses & CURSE_NIGHT) strcat(text, ", Night");
 	if (Run.Curses & CURSE_FRENZY) strcat(text, ", Frenzy");
@@ -2385,7 +2416,7 @@ static void Tick_Objective(void)
 */
 static StructType Nest_Building(int level)
 {
-	return level <= 1 ? STRUCT_LARVA1 : (level == 2 ? STRUCT_LARVA2 : STRUCT_QUEEN);
+	return level <= 1 ? STRUCT_LARVA1 : STRUCT_LARVA2;			// the big hive building is kept for the Hive Mound objective
 }
 
 static bool Near_Field_Site(CELL cell, int range)
@@ -2400,12 +2431,29 @@ static bool Build_Nest(NestState & nest, int level, CELL cell)
 {
 	BuildingClass * b = Spawn_Building(Nest_Building(level), ANT_HOUSE, cell);
 	if (b == NULL) { nest.Level = 0; nest.Target = TARGET_NONE; return false; }
-	b->ArmorBias = Ratio(100, 100 + 4 * Run.Wave);
+	b->ArmorBias = Ratio(100, 100 + 4 * Run.Wave + 50 * (level - 1));
+	nest.LastStrength = b->Strength;
 	nest.Target = b->As_Target();
 	nest.Cell = Coord_Cell(b->Center_Coord());
 	nest.Level = level;
 	nest.GrowWave = Run.Wave + 2;
+	nest.NextAnt = Frame + 20 * Second;
+	nest.NextGuard = Frame;
+	nest.NextAlarm = 0;
 	return true;
+}
+
+int Nest_Scale(TechnoClass const * building)
+{
+	for (int i = 0; i < MAX_NESTS; i++) {
+		if (Run.Nests[i].Level > 0 && Run.Nests[i].Target == building->As_Target()) return 0x0100 + 0x0030 * Run.Nests[i].Level;
+	}
+	return 0;
+}
+
+static UnitClass * Nest_Ant(NestState const & nest, int role, int tag)
+{
+	return Spawn_Ant(role, nest.Cell, tag);
 }
 
 static bool Spawn_Nest(void)
@@ -2447,11 +2495,133 @@ static void Nests_At_Wave(void)
 				nest.Level = level;
 				nest.GrowWave = Run.Wave + 2;
 				b->Strength = b->Class->MaxStrength;
+				b->ArmorBias = Ratio(100, 100 + 4 * Run.Wave + 50 * (level - 1));
+				nest.LastStrength = b->Strength;
 			}
+			if (nest.Level == NEST_LEVELS) nest.RaidFrame = Frame + RAID_EVERY * Second;
+			char text[64];
+			sprintf(text, "An ant nest has grown to level %d.", nest.Level);
+			Tell_All(text, 8);
+			Ping_All(nest.Cell);
+			if (nest.Level == 0) continue;
 		}
-		for (int k = 0; k < nest.Level * 2; k++) Spawn_Ant(k % 3 == 2 ? ROLE_SCOUT : ROLE_WARRIOR, nest.Cell);
+		for (int k = 0; k < nest.Level * 2; k++) Nest_Ant(nest, k % 3 == 2 ? ROLE_SCOUT : ROLE_WARRIOR, NEST_RAIDER);
 	}
 	if (Run.Wave >= NEST_FIRST_WAVE && (Run.Wave - NEST_FIRST_WAVE) % NEST_EVERY == 0) Spawn_Nest();
+}
+
+// The nearest player unit or soldier to a cell, within range.
+static TechnoClass * Intruder_Near(CELL cell, int range)
+{
+	TechnoClass * best = NULL;
+	int bestdist = range + 1;
+	for (int i = 0; i < Logic.Count(); i++) {
+		ObjectClass * o = Logic[i];
+		if (o == NULL || !o->IsActive || o->IsInLimbo || !o->Is_Foot() || o->Height > 0) continue;
+		TechnoClass * u = (TechnoClass *)o;
+		int d = Cells_Apart(Coord_Cell(u->Coord), cell);
+		if (u->House->IsHuman && d < bestdist) { bestdist = d; best = u; }
+	}
+	return best;
+}
+
+// Where a raid goes: an outpost a player holds, or any building of theirs, whichever is closer.
+static CELL Raid_Goal(CELL from, bool & outpost)
+{
+	CELL goal = 0;
+	int best = 0x7FFF;
+	outpost = false;
+	for (int i = 0; i < MAX_OUTPOSTS; i++) {
+		OutpostState const & o = Run.Outposts[i];
+		if (o.Target == TARGET_NONE || o.Owner < 0) continue;
+		int d = Cells_Apart(from, o.Cell);
+		if (d < best) { best = d; goal = o.Cell; outpost = true; }
+	}
+	TechnoClass * b = Nearest_Human_Asset(from, false);
+	if (b != NULL && Cells_Apart(from, Coord_Cell(b->Center_Coord())) < best) {
+		goal = Coord_Cell(b->Center_Coord());
+		outpost = false;
+	}
+	return goal;
+}
+
+static void Send_Raid(NestState & nest)
+{
+	bool outpost;
+	CELL goal = Raid_Goal(nest.Cell, outpost);
+	if (goal == 0) return;
+	int count = min(4 + Run.Wave / 5, 8);
+	for (int i = 0; i < count; i++) {
+		UnitClass * u = Nest_Ant(nest, i % 4 == 3 ? ROLE_FIRE : ROLE_WARRIOR, NEST_RAIDER);
+		if (u == NULL) break;
+		if (outpost) {
+			// Nothing there can be attacked: standing on it is what takes it.
+			u->Assign_Mission(MISSION_MOVE);
+			u->Assign_Destination(::As_Target(Map.Nearby_Location(goal, SPEED_TRACK)));
+		}
+	}
+}
+
+static void Tick_Nests(void)
+{
+	if (Frame % Second != 0) return;
+	for (int i = 0; i < MAX_NESTS; i++) {
+		NestState & nest = Run.Nests[i];
+		if (nest.Level == 0) continue;
+		BuildingClass * b = As_Building(nest.Target);
+		if (b == NULL) { nest.Level = 0; continue; }
+
+		// A steady trickle, faster as it grows.
+		if (Frame >= nest.NextAnt) {
+			nest.NextAnt = Frame + (32 - 4 * nest.Level) * Second;
+			for (int k = 0; k < (nest.Level >= 3 ? 2 : 1); k++) Nest_Ant(nest, k == 0 ? ROLE_WARRIOR : ROLE_SCOUT, NEST_RAIDER);
+		}
+
+		// Guards, replaced one at a time.
+		if (Frame >= nest.NextGuard) {
+			int guards = 0;
+			for (int k = 0; k < Units.Count(); k++) {
+				UnitClass * u = Units.Ptr(k);
+				if (Is_Ant(u) && !u->IsInLimbo && u->AntNest == i + 1) guards++;
+			}
+			if (guards < 1 + nest.Level) {
+				UnitClass * u = Nest_Ant(nest, nest.Level >= 3 && guards % 2 ? ROLE_FIRE : ROLE_WARRIOR, i + 1);
+				if (u != NULL) u->Assign_Mission(MISSION_GUARD_AREA);
+			}
+			nest.NextGuard = Frame + (guards == 0 ? 3 : 20) * Second;
+		}
+
+		// Attacked: two more come out and every ant close by turns on the attacker.
+		if (b->Strength < nest.LastStrength && Frame >= nest.NextAlarm) {
+			nest.NextAlarm = Frame + 12 * Second;
+			TechnoClass * intruder = Intruder_Near(nest.Cell, 14);
+			for (int k = 0; k < 2; k++) Nest_Ant(nest, ROLE_WARRIOR, i + 1);
+			if (intruder != NULL) {
+				for (int k = 0; k < Units.Count(); k++) {
+					UnitClass * u = Units.Ptr(k);
+					if (!Is_Ant(u) || u->IsInLimbo || Cells_Apart(Coord_Cell(u->Coord), nest.Cell) > 15) continue;
+					u->Assign_Target(intruder->As_Target());
+					u->Assign_Mission(MISSION_ATTACK);
+				}
+			}
+		}
+		nest.LastStrength = b->Strength;
+
+		if (nest.Level >= NEST_LEVELS) {
+			long due = nest.RaidFrame - RAID_WARNING * Second;
+			if (Frame >= due && Frame < due + Second) {
+				bool outpost;
+				if (Raid_Goal(nest.Cell, outpost) != 0) {
+					Tell_All(outpost ? "A nest is about to raid one of your outposts." : "A nest is about to raid your base.", 8, VOX_PREPARE);
+					Ping_All(nest.Cell);
+				}
+			}
+			if (Frame >= nest.RaidFrame) {
+				nest.RaidFrame = Frame + RAID_EVERY * Second;
+				Send_Raid(nest);
+			}
+		}
+	}
 }
 
 static void Nest_Destroyed(int index)
@@ -2464,7 +2634,8 @@ static void Nest_Destroyed(int index)
 	Add_XP(60 * level);
 	for (int i = 0; i < Run.PlayerCount; i++) if (Alive(Run.Players[i])) House_Of(Run.Players[i])->Refund_Money(300 * level);
 	char text[64];
-	sprintf(text, "Nest destroyed: $%d and bonus XP.", 300 * level);
+	sprintf(text, level >= 3 ? "Nest destroyed: $%d, bonus XP and a rare upgrade." : "Nest destroyed: $%d and bonus XP.", 300 * level);
+	if (level >= 3) Queue_Draft(true);
 	Tell_All(text, 8);
 	Sound_All(VOC_KABOOM15);
 }
@@ -2767,7 +2938,7 @@ static void Hud_Send(void)
 	memset(&v, 0, sizeof(v));
 	v.Size = sizeof(v);
 	v.Wave = Run.Wave;
-	v.Ants = Live_Ants() + Pending_Total();
+	v.Ants = Wave_Ants() + Pending_Total();
 	v.Level = Run.Level + 1;
 	v.XP = Run.XP;
 	v.XPNeeded = XP_Needed();
@@ -2799,7 +2970,13 @@ static void Hud_Send(void)
 		owned += Run.Outposts[i].Target != TARGET_NONE && Run.Outposts[i].Owner == 0;
 	}
 	if (posts > 0) sprintf(v.Field, "Outposts %d/%d", owned, posts);
-	if (nests > 0) sprintf(v.Field + strlen(v.Field), "%sNests %d", v.Field[0] ? "   " : "", nests);
+	if (nests > 0 && home != 0) {
+		static char const * const brief[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+		for (int i = 0; i < MAX_NESTS; i++) {
+			if (Run.Nests[i].Level == 0) continue;
+			sprintf(v.NestLine + strlen(v.NestLine), "%sL%d %s", v.NestLine[0] ? ", " : "Nests: ", Run.Nests[i].Level, brief[Direction_8(home, Run.Nests[i].Cell)]);
+		}
+	}
 	{
 		static struct { int Slot; char const * Name; } const names[] = {{SPC_PARA_BOMB, "air"}, {SPC_PARA_INFANTRY, "para"}, {SPC_NUCLEAR_BOMB, "nuke"}, {SPC_IRON_CURTAIN, "iron"}, {SPC_CHRONOSPHERE, "chrono"}, {SPC_SONAR_PULSE, "drop"}};
 		for (int i = 0; i < ARRAY_SIZE(names); i++) {
@@ -2815,6 +2992,13 @@ static void Hud_Send(void)
 	if (Run.BreachFrame != 0 && home != 0) {
 		v.AlertDir = Direction_8(home, Run.BreachCell);
 		sprintf(v.Alert, "Tunnel breach to the %s  0:%02d", Compass[v.AlertDir], (int)max(0L, (Run.BreachFrame - (long)Frame) / Second));
+	}
+	for (int i = 0; i < MAX_NESTS && v.AlertDir < 0 && home != 0; i++) {
+		NestState const & nest = Run.Nests[i];
+		long left = nest.RaidFrame - (long)Frame;
+		if (nest.Level < NEST_LEVELS || left < 0 || left > RAID_WARNING * Second) continue;
+		v.AlertDir = Direction_8(home, nest.Cell);
+		sprintf(v.Alert, "Nest raid from the %s  0:%02d", Compass[v.AlertDir], (int)(left / Second));
 	}
 	if (h != NULL) v.Credits = h->Available_Money();
 	if (Run.Over) {
@@ -2953,6 +3137,7 @@ void AI(void)
 	Order_Ants();
 	Tick_Breach();
 	Tick_Queens();
+	Tick_Nests();
 	Tick_Captures();
 	Tick_Bank();
 	Tick_Outposts();
@@ -3194,6 +3379,33 @@ extern "C" __declspec(dllexport) int __cdecl ANTPOC_Test_Command(const char * cm
 	if (!strcmp(cmd, "expect_nests")) { int n = 0; for (int i = 0; i < MAX_NESTS; i++) n += Run.Nests[i].Level > 0; _snprintf(out, size, "%d", n); return n == a; }
 	if (!strcmp(cmd, "expect_nest_level")) { _snprintf(out, size, "%d", Run.Nests[a].Level); return Run.Nests[a].Level == b; }
 	if (!strcmp(cmd, "nestwave")) { Run.Wave = a; Nests_At_Wave(); return 1; }
+	if (!strcmp(cmd, "expect_guards")) { int n = 0; for (int i = 0; i < Units.Count(); i++) n += Is_Ant(Units.Ptr(i)) && Units.Ptr(i)->AntNest == a + 1; _snprintf(out, size, "%d", n); return n >= b; }
+	if (!strcmp(cmd, "expect_guards_home")) {
+		int worst = 0;
+		for (int i = 0; i < Units.Count(); i++) if (Is_Ant(Units.Ptr(i)) && Units.Ptr(i)->AntNest == a + 1) worst = max(worst, Cells_Apart(Coord_Cell(Units.Ptr(i)->Coord), Run.Nests[a].Cell));
+		_snprintf(out, size, "%d", worst);
+		return worst <= b;
+	}
+	if (!strcmp(cmd, "expect_raiders")) { int n = 0; for (int i = 0; i < Units.Count(); i++) n += Is_Ant(Units.Ptr(i)) && Units.Ptr(i)->AntNest == NEST_RAIDER; _snprintf(out, size, "%d", n); return n >= a; }
+	if (!strcmp(cmd, "expect_wave_ants")) { _snprintf(out, size, "%d", Wave_Ants()); return Wave_Ants() == a; }
+	if (!strcmp(cmd, "expect_phase")) { _snprintf(out, size, "%d", Run.Phase); return Run.Phase == a; }
+	if (!strcmp(cmd, "killwave")) {			// every wave ant, waiting ones too, but no nest ant
+		memset(Run.Pending, 0, sizeof(Run.Pending));
+		for (int i = Units.Count() - 1; i >= 0; i--) if (Is_Ant(Units.Ptr(i)) && Units.Ptr(i)->AntNest == 0) delete Units.Ptr(i);
+		return 1;
+	}
+	if (!strcmp(cmd, "nestflood")) { int n = 0; for (int i = 0; i < 200; i++) n += Nest_Ant(Run.Nests[a], ROLE_WARRIOR, NEST_RAIDER) != NULL; _snprintf(out, size, "%d", n); return n; }
+	if (!strcmp(cmd, "expect_nest_ants_max")) { _snprintf(out, size, "%d", Live_Ants() - Wave_Ants()); return Live_Ants() - Wave_Ants() <= a; }
+	if (!strcmp(cmd, "nestlevel")) { Build_Nest(Run.Nests[a], Run.Nests[a].Level, Run.Nests[a].Cell); Run.Nests[a].Level = b; Run.Nests[a].RaidFrame = Frame + 15 * Second; return 1; }
+	if (!strcmp(cmd, "hurtnest")) { TechnoClass * n = As_Techno(Run.Nests[a].Target); int d = b; if (n != NULL) n->Take_Damage(d, 0, WARHEAD_HE, NULL, true); return n != NULL; }
+	if (!strcmp(cmd, "jeepatnest")) return Spawn_Unit(UNIT_JEEP, Run.Players[0].House, Run.Nests[a].Cell) != NULL;
+	if (!strcmp(cmd, "expect_hunting")) {		// ants attacking something near nest a
+		int n = 0;
+		for (int i = 0; i < Units.Count(); i++) { UnitClass * u = Units.Ptr(i); TechnoClass * at = Is_Ant(u) ? As_Techno(u->TarCom) : NULL; if (at != NULL && at->House->IsHuman && Cells_Apart(Coord_Cell(at->Coord), Run.Nests[a].Cell) < 15) n++; }
+		_snprintf(out, size, "%d", n);
+		return n >= b;
+	}
+	if (!strcmp(cmd, "expect_rare")) return Run.Players[0].QueuedRare + (Run.Players[0].OfferCount > 0 && Run.Players[0].OfferRare) >= a;
 	if (!strcmp(cmd, "killnest")) { TechnoClass * n = As_Techno(Run.Nests[a].Target); int d = 30000; if (n != NULL) n->Take_Damage(d, 0, WARHEAD_HE, NULL, true); return n != NULL; }
 	if (!strcmp(cmd, "expect_outposts")) { int n = 0; for (int i = 0; i < MAX_OUTPOSTS; i++) n += Run.Outposts[i].Target != TARGET_NONE; _snprintf(out, size, "%d", n); return n == a; }
 	if (!strcmp(cmd, "gotopost")) return Spawn_Unit(UNIT_JEEP, Run.Players[0].House, Run.Outposts[a].Cell) != NULL;

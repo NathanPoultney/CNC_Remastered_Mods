@@ -36,7 +36,8 @@ struct HudView {
 	int BuffCount;
 	HudBuff Buffs[40];
 	char WaveNote[64];		// what the coming or current wave is
-	char Field[48];			// outposts and nests
+	char Field[48];			// outposts
+	char NestLine[64];		// level and direction of each nest
 	char Banked[96];		// special weapons in reserve
 	char PowerName[32];
 	int PowerSeconds;		// until the Commander's power is ready, 0 = ready, -1 = no Commander

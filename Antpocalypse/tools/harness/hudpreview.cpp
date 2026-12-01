@@ -23,7 +23,7 @@ int main(int argc, char ** argv)
 	const char * b[] = {"AP_FIRE","AP_ARMOR","AP_SPEED","AP_INCOME","AP_GEN","AP_HROCKET","AP_HPLATE","AP_ROF"};
 	for (int i = 0; i < 8; i++) { strcpy(v.Buffs[i].Asset, b[i]); v.Buffs[i].Stacks = i % 3 + 1; strcpy(v.Buffs[i].Name, "Body Armor"); strcpy(v.Buffs[i].Effect, "Commander -25% damage taken"); strcpy(v.Buffs[i].Desc, "Teleports up to eight of your vehicles to your partner's beacon, or their base if there is none."); v.Buffs[i].Rarity = i % 3; }
 	v.BuffCount = 8;
-	strcpy(v.WaveNote, "Next: Sapper Siege (NE)"); strcpy(v.Banked, "Banked: 2 bombing, 1 A-bomb, 1 drop"); strcpy(v.Field, "Outposts 2/3   Nests 1"); strcpy(v.PowerName, "Demolition");
+	strcpy(v.WaveNote, "Next: Sapper Siege (NE)"); strcpy(v.Banked, "Banked: 2 bombing, 1 A-bomb, 1 drop"); strcpy(v.Field, "Outposts 2/3"); strcpy(v.NestLine, "Nests: L2 NE, L4 S, L1 W"); strcpy(v.PowerName, "Demolition");
 	strcpy(v.Alert, "Tunnel breach to the south-west  0:12"); v.AlertDir = 5; v.Credits = 800; v.RerollCost = 300; v.BanishCost = 750; v.Cards[2].Rarity = 4;
 	std::string p = argv[3];
 	int ok = render(&v, argv[2], (p + "_1440.bmp").c_str(), 2560, 1440, 1, 1);

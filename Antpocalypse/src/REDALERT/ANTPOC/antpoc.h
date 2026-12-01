@@ -44,6 +44,7 @@ bool Drop_Banked(HouseClass const * house);					// the sonar slot is holding a r
 bool Use_Drop(HouseClass * house, int cell);
 int XP_Pips(TechnoClass const * object);		// filled segments of a ten-segment bar, or -1 for no bar
 char const * Commander_Name(TechnoClass const * object);	// hover name with the current level, or NULL
+int Nest_Scale(TechnoClass const * building);			// drawing scale of a nest, 0 = not one
 void Ant_Look(UnitClass const * unit, int & scale, int & color);
 
 // Cards

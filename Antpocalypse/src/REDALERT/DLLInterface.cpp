@@ -3428,6 +3428,10 @@ void DLLExportClass::DLL_Draw_Intercept(int shape_number, int x, int y, int widt
 			new_object.Scale = antscale;
 			new_object.RemapColor = (char)antcolor;
 		}
+		if (Antpoc::Active() && object->What_Am_I() == RTTI_BUILDING) {
+			int nestscale = Antpoc::Nest_Scale((TechnoClass const *)object);
+			if (nestscale != 0) new_object.Scale = nestscale;
+		}
 		new_object.FlashingFlags = 0;
 		new_object.Cloak = (CurrentDrawCount > 0) ? root_object.Cloak : UNCLOAKED;
 		new_object.VisibleFlags = CNCObjectStruct::VISIBLE_FLAGS_ALL;

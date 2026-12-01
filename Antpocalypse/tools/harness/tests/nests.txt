@@ -1,4 +1,4 @@
-# args: --frames 2500 @real
+# args: --frames 4000 @real
 1 god 1
 10 nest
 12 expect_nests 1
@@ -13,3 +13,4 @@
 50 killnest 0
 60 expect_nests 0
 70 expect_level 1
+72 expect_rare 1

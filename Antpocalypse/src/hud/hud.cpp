@@ -114,7 +114,7 @@ static void Icon(HDC dc, const char * asset, int x, int y, int w, int h)
 /* ---------------------------------------------------------------- layout, from the game window's height */
 struct Layout { int W, H, Unit; RECT StripRect, PanelRect, BannerRect, Cards[4], Banish[4], Reroll, Close, Buffs[40]; };	// all but the first three are relative to their window
 
-static int Strip_Rows(const HudView & v) { return (v.WaveNote[0] != 0) + (v.Objective[0] != 0) + (v.Curse[0] != 0) + (v.Field[0] != 0) + (v.Banked[0] != 0) + 1; }	// 1 = the power line
+static int Strip_Rows(const HudView & v) { return (v.WaveNote[0] != 0) + (v.Objective[0] != 0) + (v.Curse[0] != 0) + (v.Field[0] != 0) + (v.NestLine[0] != 0) + (v.Banked[0] != 0) + 1; }	// 1 = the power line
 
 static Layout Make_Layout(int w, int h, const HudView & v)
 {
@@ -200,6 +200,7 @@ static void Draw_Strip(HDC dc, const Layout & l, const HudView & v)
 	Text(dc, s, x, y, inner, 3 * u, u * 2, v.PowerSeconds == 0 ? RGB(90, 220, 210) : DIM, DT_LEFT | DT_SINGLELINE);
 	y += 3 * u;
 	if (v.Field[0]) { Text(dc, v.Field, x, y, inner, 3 * u, u * 2, TEXT, DT_LEFT | DT_SINGLELINE); y += 3 * u; }
+	if (v.NestLine[0]) { Text(dc, v.NestLine, x, y, inner, 3 * u, u * 2, RGB(236, 140, 60), DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS); y += 3 * u; }
 	if (v.Banked[0]) { Text(dc, v.Banked, x, y, inner, 3 * u, u * 9 / 5, TEXT, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS); y += 3 * u; }
 	if (v.Objective[0]) { Text(dc, v.Objective, x, y, inner, 3 * u, u * 2, REDHOT, DT_LEFT | DT_SINGLELINE); y += 3 * u; }
 	if (v.Curse[0]) { Text(dc, v.Curse, x, y, inner, 3 * u, u * 2, RarityColor[3], DT_LEFT | DT_SINGLELINE); y += 3 * u; }
@@ -454,6 +455,10 @@ static LRESULT CALLBACK Proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 	return DefWindowProcA(wnd, msg, wp, lp);
 }
 
+#ifndef HUD_GAME_EXE
+#define HUD_GAME_EXE "ClientG.exe"
+#endif
+
 static BOOL CALLBACK Find_Game(HWND wnd, LPARAM out)
 {
 	if (!IsWindowVisible(wnd) || GetWindow(wnd, GW_OWNER) != NULL) return TRUE;
@@ -466,7 +471,7 @@ static BOOL CALLBACK Find_Game(HWND wnd, LPARAM out)
 	QueryFullProcessImageNameA(p, 0, path, &n);
 	CloseHandle(p);
 	const char * leaf = strrchr(path, '\\');
-	if (leaf == NULL || _stricmp(leaf + 1, "ClientG.exe") != 0) return TRUE;
+	if (leaf == NULL || _stricmp(leaf + 1, HUD_GAME_EXE) != 0) return TRUE;
 	RECT r;
 	if (!IsIconic(wnd) && (!GetClientRect(wnd, &r) || r.right < 320 || r.bottom < 200)) return TRUE;
 	*(HWND *)out = wnd;
@@ -481,12 +486,42 @@ static bool Above_Game(HWND wnd)
 	return false;
 }
 
-// Windows are only touched when something changed: repositioning them every tick makes them flicker.
-static void Place_Window(HWND wnd, bool show, const RECT & r, bool focused, bool check_order)
+static bool Ours(HWND wnd) { return wnd == Strip || wnd == Panel || wnd == Tip || wnd == Banner; }
+
+static bool Cloaked(HWND wnd)
 {
+	typedef HRESULT (WINAPI * GetAttr)(HWND, DWORD, void *, DWORD);
+	static GetAttr get = (GetAttr)GetProcAddress(LoadLibraryA("dwmapi.dll"), "DwmGetWindowAttribute");
+	DWORD cloaked = 0;
+	return get != NULL && get(wnd, 14, &cloaked, sizeof(cloaked)) >= 0 && cloaked != 0;		// DWMWA_CLOAKED
+}
+
+// Is some other program's window in front of the game at this place?
+static bool Covered(const RECT & r)
+{
+	DWORD game_pid = 0;
+	GetWindowThreadProcessId(Game, &game_pid);
+	for (HWND w = GetWindow(Game, GW_HWNDPREV); w != NULL; w = GetWindow(w, GW_HWNDPREV)) {
+		if (Ours(w) || !IsWindowVisible(w) || IsIconic(w)) continue;
+		if (GetWindowLongA(w, GWL_EXSTYLE) & WS_EX_TRANSPARENT) continue;		// click-through overlays
+		DWORD pid = 0;
+		GetWindowThreadProcessId(w, &pid);
+		RECT o, both;
+		if (pid == game_pid || !GetWindowRect(w, &o) || !IntersectRect(&both, &o, &r) || Cloaked(w)) continue;
+		return true;
+	}
+	return false;
+}
+
+// The windows are created topmost and stay so for good: once given up, Windows does not reliably give it back and they
+// end up behind the game. While another program has focus they are hidden where it covers the game instead.
+// Windows are only touched when something changed: repositioning them every tick makes them flicker.
+static bool Place_Window(HWND wnd, bool show, const RECT & r, bool focused, bool check_order)
+{
+	if (show && !focused && Covered(r)) show = false;
 	if (!show) {
 		if (IsWindowVisible(wnd)) ShowWindow(wnd, SW_HIDE);
-		return;
+		return true;
 	}
 	RECT now;
 	GetWindowRect(wnd, &now);
@@ -495,19 +530,24 @@ static void Place_Window(HWND wnd, bool show, const RECT & r, bool focused, bool
 		InvalidateRect(wnd, NULL, FALSE);
 		check_order = true;
 	}
-	if (!check_order) return;
-	UINT keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-	bool top = focused || Is_Topmost(Game);
-	if (top) {
-		if (!Is_Topmost(wnd) || !Above_Game(wnd)) SetWindowPos(wnd, HWND_TOPMOST, 0, 0, 0, 0, keep);
-		return;
+	if (!check_order || (Is_Topmost(wnd) && Above_Game(wnd))) return true;
+	SetWindowPos(wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	return Is_Topmost(wnd) && Above_Game(wnd);
+}
+
+static bool Make_Windows(HINSTANCE inst)
+{
+	DWORD ex = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+	HWND * const all[4] = {&Strip, &Panel, &Banner, &Tip};
+	static const BYTE alpha[4] = {225, 248, 240, 248};
+	for (int i = 0; i < 4; i++) {
+		HWND old = *all[i];
+		*all[i] = CreateWindowExA(all[i] == &Panel ? ex : ex | WS_EX_TRANSPARENT, "AntpocHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, inst, NULL);
+		if (old != NULL) DestroyWindow(old);
+		if (*all[i] == NULL) return false;
+		SetLayeredWindowAttributes(*all[i], KEY, alpha[i], LWA_COLORKEY | LWA_ALPHA);
 	}
-	if (Is_Topmost(wnd)) SetWindowPos(wnd, HWND_NOTOPMOST, 0, 0, 0, 0, keep);
-	// Directly above the game. Placing a window after a topmost one would make it topmost too.
-	HWND prev = GetWindow(Game, GW_HWNDPREV);
-	if (prev != Strip && prev != Panel && prev != Tip && prev != Banner && prev != wnd) {
-		SetWindowPos(wnd, prev != NULL && !Is_Topmost(prev) ? prev : HWND_NOTOPMOST, 0, 0, 0, 0, keep);
-	}
+	return true;
 }
 
 static DWORD WINAPI Thread(LPVOID module)
@@ -522,23 +562,14 @@ static DWORD WINAPI Thread(LPVOID module)
 	wc.hInstance = (HINSTANCE)module;
 	wc.lpszClassName = "AntpocHud";
 	RegisterClassA(&wc);
-	DWORD ex = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-	Strip = CreateWindowExA(ex | WS_EX_TRANSPARENT, "AntpocHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, wc.hInstance, NULL);
-	Panel = CreateWindowExA(ex, "AntpocHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, wc.hInstance, NULL);
-	Tip = CreateWindowExA(ex | WS_EX_TRANSPARENT, "AntpocHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, wc.hInstance, NULL);
-	Banner = CreateWindowExA(ex | WS_EX_TRANSPARENT, "AntpocHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, wc.hInstance, NULL);
-	if (Strip == NULL || Panel == NULL || Tip == NULL || Banner == NULL) { InterlockedExchange(&Running, 0); return 0; }
-	SetLayeredWindowAttributes(Strip, KEY, 225, LWA_COLORKEY | LWA_ALPHA);
-	SetLayeredWindowAttributes(Panel, KEY, 248, LWA_COLORKEY | LWA_ALPHA);
-	SetLayeredWindowAttributes(Tip, KEY, 248, LWA_COLORKEY | LWA_ALPHA);
-	SetLayeredWindowAttributes(Banner, KEY, 240, LWA_COLORKEY | LWA_ALPHA);
+	if (!Make_Windows(wc.hInstance)) { InterlockedExchange(&Running, 0); return 0; }
 
 	HudView drawn;
 	memset(&drawn, 0, sizeof(drawn));
 	DWORD looked = 0;
 	bool down[7] = {false, false, false, false, false, false, false};
 	bool live = false, focused = false;
-	DWORD last_usable = 0, last_order = 0;
+	DWORD last_usable = 0, last_order = 0, remade = 0;
 	RECT last_rect = {0, 0, 0, 0};
 	for (;;) {
 		MSG msg;
@@ -618,11 +649,17 @@ static DWORD WINAPI Thread(LPVOID module)
 		if (Ready != was_ready) InvalidateRect(Panel, NULL, FALSE);
 		bool changed = memcmp(&drawn, &v, sizeof(v)) != 0;
 		drawn = v;
-		Place_Window(Strip, show, l.StripRect, focused, check_order);
-		Place_Window(Panel, cards, l.PanelRect, focused, check_order);
-		Place_Window(Banner, show && v.AlertDir >= 0, l.BannerRect, focused, check_order);
+		bool fine = Place_Window(Strip, show, l.StripRect, focused, check_order);
+		fine &= Place_Window(Panel, cards, l.PanelRect, focused, check_order);
+		fine &= Place_Window(Banner, show && v.AlertDir >= 0, l.BannerRect, focused, check_order);
 		if (buff != TipBuff || changed) { TipBuff = buff; InvalidateRect(Tip, NULL, FALSE); }
-		Place_Window(Tip, buff >= 0, tip, focused, check_order);			// last, so it sits above the cards
+		fine &= Place_Window(Tip, buff >= 0, tip, focused, check_order);			// last, so it sits above the cards
+		if (!fine && now - remade > 2000) {
+			// Behind the game and not allowed back up. New windows start on top.
+			remade = now;
+			Log("stuck behind the game, making new windows");
+			if (!Make_Windows(wc.hInstance)) { InterlockedExchange(&Running, 0); return 0; }
+		}
 		if (changed) {
 			InvalidateRect(Strip, NULL, FALSE);
 			InvalidateRect(Panel, NULL, FALSE);
