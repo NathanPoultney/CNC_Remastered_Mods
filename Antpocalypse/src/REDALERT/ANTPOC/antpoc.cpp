@@ -33,6 +33,7 @@ enum {
 	ARRIVAL_RANGE = 8,				// cells: player units this close bring an objective to life
 	REACH_SECONDS = 300,			// how long an objective waits to be reached
 	ANT_AIR_RANGE = 6,				// cells at which fire ants notice aircraft
+	ANT_AIR_MISS = 25,				// percent
 	MAX_NESTS = 4, NEST_LEVELS = 4,
 	NEST_FIRST_WAVE = 4, NEST_EVERY = 3,
 	MAX_OUTPOSTS = 3,
@@ -1230,6 +1231,8 @@ bool Ant_Can_Hunt_Air(TechnoClass const * ant, TechnoClass const * aircraft)
 	if (aircraft->Height == 0) return true;			// parked: as good as a vehicle
 	return ((UnitClass const *)ant)->AntRole == ROLE_FIRE && Air_Prey((AircraftClass const *)aircraft) && ant->Distance(aircraft) <= ANT_AIR_RANGE * CELL_LEPTON_W;
 }
+
+bool Air_Shot_Misses(void) { return Random_Pick(1, 100) <= ANT_AIR_MISS; }
 
 // Fire ants turn on aircraft in reach, whatever they were doing, and let go of those that leave.
 static void Order_Anti_Air(void)
@@ -3455,6 +3458,12 @@ extern "C" __declspec(dllexport) int __cdecl ANTPOC_Test_Command(const char * cm
 		h->Assign_Mission(MISSION_ATTACK);
 		TestAir = h->As_Target();
 		return ok;
+	}
+	if (!strcmp(cmd, "expect_air_misses")) {		// out of 1000 shots
+		int n = 0;
+		for (int i = 0; i < 1000; i++) n += Air_Shot_Misses();
+		_snprintf(out, size, "%d", n);
+		return n >= a && n <= b;
 	}
 	if (!strcmp(cmd, "antsatnest")) { int n = 0; for (int i = 0; i < b; i++) n += Spawn_Ant(a, Run.Nests[0].Cell) != NULL; return n; }
 	if (!strcmp(cmd, "expect_air_hurt")) {		// a = 1 hurt or dead, 0 untouched

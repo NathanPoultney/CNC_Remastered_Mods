@@ -5,3 +5,4 @@
 21 antsatnest 2 5
 30 heli 5 4
 200 expect_air_hurt 1
+210 expect_air_misses 200 300
