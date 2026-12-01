@@ -16,6 +16,7 @@ Feedback and bug reports are welcome on the [5 Years Now Discord server](https:/
 - **42 upgrade cards**, six of them combos that need two other cards, with reroll and banish
 - **Banked powers**: air strikes, paratroopers, A-bombs and reinforcements you save for later in the Superweapons tab
 - **Themed waves** shown in advance, and a Queen with her own power every fifth wave
+- **Fire Ants** that shoot down aircraft, though a quarter of those shots miss
 - **Nests** that grow, keep guards, send out ants and raid your base until you destroy them, **outposts** to hold, and a **ruined base** to retake with Engineers
 - **Side objectives**, tunnel breaches and optional curses
 - **Run summary, best scores and unlocks** that carry over between runs

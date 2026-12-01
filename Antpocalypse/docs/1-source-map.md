@@ -23,8 +23,11 @@ All new code is in `src/REDALERT/ANTPOC/`. Stock files carry only small calls in
 | Defeat | `HOUSE.CPP` `MPlayer_Defeated`, `Check_Pertinent_Structures` | `Antpoc::Humans_Alive` |
 | Night sight | `MAP.CPP` `Sight_From` | `Antpoc::Scale_Sight` |
 | Unreachable targets | `FOOT.CPP` `Mission_Hunt` | `Antpoc::Hunt_Fallback` |
-| Ant roles | `UNIT.H` `AntRole` (one byte of save padding) | |
-| Ant weapons, warhead | `DEFINES.H`, `RULES.CPP` | `AntSpit`, `AntZap`, `AntBite` |
+| Nest size | `DLLInterface.cpp` object export (`Scale`) | `Antpoc::Nest_Scale` |
+| Which aircraft ants hunt | `TECHNO.CPP` `Evaluate_Object` | `Antpoc::Ant_Can_Hunt_Air` |
+| Missed shots at aircraft | `BULLET.CPP` `Bullet_Explodes` | `Antpoc::Air_Shot_Misses` |
+| Ant roles, nest ants | `UNIT.H` `AntRole`, `AntNest` (two bytes of save padding) | |
+| Ant weapons, projectile, warhead | `DEFINES.H`, `RULES.CPP`, `BBDATA.CPP` | `AntSpit`, `AntZap`, `AntFlak`, `AntFlame`, `AntBite` |
 
 ## Stock bugs fixed on the way
 - Ants, Queen and larvae wrote past `HouseClass::UQuantity` / `BQuantity`.
