@@ -1,0 +1,36 @@
+# Antpocalypse: Endless Survival
+
+A mod for Red Alert in the Command & Conquer Remastered Collection. Hold a base against endless waves of giant ants, level up, and draft upgrades. Solo skirmish or two-player LAN co-op.
+
+In development. Unofficial, and not affiliated with or endorsed by Electronic Arts.
+
+## What is here
+
+| Folder | Contents |
+|---|---|
+| `src/REDALERT` | EA's released Red Alert source with small hooks; the mod is in `src/REDALERT/ANTPOC` |
+| `src/hud` | Overlay DLL: upgrade cards, XP bar, status panel |
+| `tools/mapgen` | Map generator and validator |
+| `tools/harness` | Headless test driver and scenarios |
+| `scripts` | Build, test, package and deploy |
+| `docs` | Source map, design, and Workshop checklist |
+
+No game files are included. The map, cameo pictures and XML are generated from your own installed copy of the game.
+
+## Build
+
+Needs Windows, Visual Studio 2022 with the v142 x86 toolset and Windows SDK 10.0.22621, Python 3 with Pillow, and the Remastered Collection. The game's path is set in `scripts/run.ps1`, `scripts/make_mod.py` and `tools/mapgen`.
+
+    scripts/build.ps1        mod DLL
+    scripts/build_hud.ps1    overlay DLL
+    scripts/harness.ps1      test driver
+    scripts/test.ps1         every scenario
+    scripts/deploy.ps1       copy to the game's local mod and map folders
+
+The map is built by `tools/mapgen` (see its README). The test scenarios also need a stand-in map: extract an installed Workshop map with `tools/meg_extract.py` into `build/testmaps`, then run `tools/harness/make_testmap.py`.
+
+## License
+
+This is a modified version of EA's Red Alert source, changed from December 2026 by the authors of this mod. It is not the original program. The git history and `docs/1-source-map.md` show what changed.
+
+GPL version 3 (see `LICENSE`). `src/REDALERT` is copyright 2020 Electronic Arts Inc. and is also covered by EA's additional terms under GPL section 7: see the [CnC_Remastered_Collection repository](https://github.com/electronicarts/CnC_Remastered_Collection). Command & Conquer and Red Alert are trademarks of Electronic Arts Inc.
