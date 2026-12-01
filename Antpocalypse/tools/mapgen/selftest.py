@@ -93,12 +93,10 @@ def main():
 
         original = src.read_bytes()
         run("untouched", original, None)
-        run("one byte changed", original.replace(b"Name=Antpocalypse", b"Name=Antpocalypsf"), "[Digest]")
+        run("a digest added", original + b"\r\n[Digest]\r\n1=x\r\n", "[Digest]")
         for label, fn, expect in CASES:
             ini = codec.Ini(original.decode("latin1"))
             fn(ini)
-            ini.sections = [s for s in ini.sections if s[0] != "Digest"]
-            ini.add("Digest", [("1", ini.digest_b64())])
             run(label, ini.text().encode("latin1"), expect)
         # the learned rules themselves: shipped maps left out of the corpus must look legal
         for name in ("SCMM9EA", "SCG05EA", "SCA02EA"):

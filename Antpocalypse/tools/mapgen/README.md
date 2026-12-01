@@ -10,7 +10,7 @@ No game file is copied into the project. Output goes to `build/map/`, which git 
 
 | File | What |
 |---|---|
-| `Antpocalypse.mpr` | the map, with a valid `[Digest]` |
+| `Antpocalypse.mpr` | the map; no `[Digest]`, because the stock editor would save a stale one and the game rejects that |
 | `Antpocalypse.tga`, `.json` | lobby preview and sidecar, in the stock editor's format |
 | `Antpocalypse.png` | full render with waypoints, for inspection only |
 | `Antpocalypse.report.txt` | validator result and the list of fallbacks used |

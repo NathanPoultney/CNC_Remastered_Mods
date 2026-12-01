@@ -24,7 +24,7 @@ def make_ini(g):
     ini.add("Basic", [("Name", "Antpocalypse"), ("Intro", "<none>"), ("Brief", "<none>"),
                       ("Win", "<none>"), ("Lose", "<none>"), ("Action", "<none>"),
                       ("Player", "Greece"), ("Theme", "No theme"), ("CarryOverMoney", "0"),
-                      ("NewINIFormat", "3"), ("Official", "no"), ("SoloMission", "0")])
+                      ("NewINIFormat", "3"), ("Official", "no")])   # the stock editor refuses 0 and 1 as booleans
     ini.add("Antpocalypse", [("Version", "1")])
     ini.add("Map", [("Theater", "TEMPERATE"), ("X", 1), ("Y", 1), ("Width", 126), ("Height", 126)])
     ini.add("Waypoints", sorted(g.waypoints.items()))
@@ -34,7 +34,7 @@ def make_ini(g):
     ini.add("Base", [("Player", "Greece"), ("Count", 0)])
     _, lines = codec.pack(bytes(g.overlay))
     ini.add("OverlayPack", list(enumerate(lines, 1)))
-    ini.add("Digest", [("1", ini.digest_b64())])
+    # No [Digest]: the stock editor keeps an old one when it saves, and the game rejects a wrong one but accepts none.
     return ini
 
 

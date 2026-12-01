@@ -5,7 +5,7 @@
 - `[Antpocalypse]` `Version=1` (turns the mod on)
 - Waypoints 0-1 player starts (nothing else in 0-25), 26-41 ant spawns, 42-57 objectives, 58-65 breach sites
 - Ore mines (`MINE`), ore, terrain, bridges
-- A valid `[Digest]`, or none: the DLL rejects a wrong one
+- No `[Digest]`: the stock editor keeps a stale one when it saves, and the DLL rejects that. No `SoloMission=0`: the editor cannot read it
 - Optional overrides: any rules section, e.g. `[ANT1]`
 
 ## In C++
