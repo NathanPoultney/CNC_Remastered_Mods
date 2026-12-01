@@ -32,7 +32,7 @@ The overlay needs the game in windowed or borderless mode: exclusive fullscreen 
 
 The overlay writes why it showed or hid to `%APPDATA%\Antpocalypse\hud.log`.
 
-Two-player LAN co-op is experimental: it has only been tested headless.
+Two-player LAN co-op is experimental: it should work, but has so far only been tested headless.
 
 ## Check in the game (cannot be tested headless)
 1. The mod appears under Mods and the DLL loads.

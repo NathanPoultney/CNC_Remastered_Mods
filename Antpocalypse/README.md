@@ -4,7 +4,7 @@ A mod for Red Alert in the Command & Conquer Remastered Collection. Hold a base 
 
 In development. Unofficial, and not affiliated with or endorsed by Electronic Arts.
 
-> **Two-player LAN co-op is experimental.** It has only been tested without the game client and needs more testing. Solo is the main way to play for now.
+> **Two-player LAN co-op is experimental.** Everything should work, but it needs more testing.
 
 ## Features
 
