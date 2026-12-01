@@ -3428,6 +3428,10 @@ void DLLExportClass::DLL_Draw_Intercept(int shape_number, int x, int y, int widt
 			new_object.Scale = antscale;
 			new_object.RemapColor = (char)antcolor;
 		}
+		if (Antpoc::Active() && object->What_Am_I() == RTTI_BUILDING) {
+			int nestscale = Antpoc::Nest_Scale((TechnoClass const *)object);
+			if (nestscale != 0) new_object.Scale = nestscale;
+		}
 		new_object.FlashingFlags = 0;
 		new_object.Cloak = (CurrentDrawCount > 0) ? root_object.Cloak : UNCLOAKED;
 		new_object.VisibleFlags = CNCObjectStruct::VISIBLE_FLAGS_ALL;
@@ -3515,6 +3519,9 @@ void DLLExportClass::DLL_Draw_Intercept(int shape_number, int x, int y, int widt
 			if (full_name < 0)
 			{
 				new_object.OverrideDisplayName = Text_String(full_name);
+			}
+			if (Antpoc::Active() && Antpoc::Commander_Name(techno_object) != NULL) {
+				new_object.OverrideDisplayName = Antpoc::Commander_Name(techno_object);
 			}
 
 			HouseClass* old_player_ptr = PlayerPtr;
@@ -4439,7 +4446,7 @@ void Antpoc_Ping(HouseClass *house, COORDINATE coord)
 
 static bool Antpoc_Export_Cards(CNCSidebarStruct *sidebar, int &entry_index, int memory_needed, unsigned int buffer_size)
 {
-	int ids[4];
+	int ids[Antpoc::MAX_SIDEBAR_CARDS];
 	int count = Antpoc::Offered_Cards(PlayerPtr, ids);
 	for (int i = 0; i < count; i++) {
 		if ((entry_index + 2) * sizeof(CNCSidebarEntryStruct) + memory_needed > buffer_size) {
@@ -4452,7 +4459,7 @@ static bool Antpoc_Export_Cards(CNCSidebarStruct *sidebar, int &entry_index, int
 		entry.BuildableID = ids[i];
 		entry.Type = INFANTRY_TYPE;
 		entry.SuperWeaponType = SW_NONE;
-		entry.Cost = 1;
+		entry.Cost = Antpoc::Card_Cost(PlayerPtr, ids[i]);
 		entry.BuildTime = 1;
 		sidebar->EntryCount[1]++;
 	}
@@ -5044,6 +5051,11 @@ void DLLExportClass::Fill_Sidebar_Entry_From_Special_Weapon(CNCSidebarEntryStruc
 	case SPC_GPS:
 	case SPC_CHRONO2:
 		Convert_Special_Weapon_Type(weapon_type, sidebar_entry_out.SuperWeaponType, sidebar_entry_out.AssetName);
+		if (weapon_type == SPC_SONAR_PULSE && Antpoc::Drop_Banked(PlayerPtr)) {
+			// Reinforcements borrow the sonar slot. Reported as paratroopers so the client asks for a landing spot.
+			sidebar_entry_out.SuperWeaponType = SW_PARA_INFANTRY;
+			strncpy(sidebar_entry_out.AssetName, "AP_DROP", CNC_OBJECT_ASSET_NAME_LENGTH);
+		}
 		break;
 	default:
 		sidebar_entry_out.SuperWeaponType = SW_UNKNOWN;

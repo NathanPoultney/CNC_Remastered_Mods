@@ -1,0 +1,6 @@
+# args: --frames 600 --house 2
+1 god 1
+10 expect_commander 0 1
+20 usepower 0
+22 expect_iron 0 1
+400 expect_iron 0 0

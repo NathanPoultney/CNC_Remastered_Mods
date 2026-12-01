@@ -1,0 +1,15 @@
+# args: --frames 1500 @real
+1 god 1
+10 nest
+20 nestflood 0
+22 expect_nest_ants_max 24
+30 wave 3
+60 expect_phase 1
+400 expect_nest_ants_max 24
+410 killwave
+411 nestflood 0
+412 expect_wave_ants 0
+412 expect_raiders 20
+430 expect_phase 0
+440 nestwave 4
+442 expect_wave_ants 0

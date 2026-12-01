@@ -50,6 +50,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include "ANTPOC/antpoc.h"
 
 
 /***********************************************************************************************
@@ -999,6 +1000,11 @@ void BulletClass::Bullet_Explodes(bool forced)
 	}
 
 	/*
+	**	ANTPOC: some of the fire ants' shots at aircraft fizzle out beside them.
+	*/
+	bool missed = Class->Type == BULLET_ANT_FLAME && Antpoc::Air_Shot_Misses();
+
+	/*
 	**	Non-aircraft targets apply damage to the ground.
 	*/
 	if (!Is_Target_Aircraft(TarCom) || As_Aircraft(TarCom)->In_Which_Layer() == LAYER_GROUND) {
@@ -1015,7 +1021,7 @@ void BulletClass::Bullet_Explodes(bool forced)
 			AircraftClass * object = As_Aircraft(TarCom);
 
 			int str = Strength;
-			if (object) object->Take_Damage(str, 0, Warhead, Payback);
+			if (object && !missed) object->Take_Damage(str, 0, Warhead, Payback);
 		}
 	}
 
@@ -1037,7 +1043,7 @@ void BulletClass::Bullet_Explodes(bool forced)
 		land = LAND_NONE;
 	}
 
-	AnimType anim = Combat_Anim(Strength, Warhead, land);
+	AnimType anim = missed ? ANIM_NONE : Combat_Anim(Strength, Warhead, land);
 
 	/*
 	** If it's a water explosion that's going to play, don't play it

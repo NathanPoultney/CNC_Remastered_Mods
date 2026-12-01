@@ -120,7 +120,8 @@ class UnitClass :	public DriveClass
 		** Some additional padding in case we need to add data to the class and maintain backwards compatibility for save/load
 		*/
 		unsigned char AntRole;				// ANTPOC: AntRoleType (taken from the padding)
-		unsigned char SaveLoadPadding[27];
+		unsigned char AntNest;				// ANTPOC: 1-4 = guards that nest, NEST_RAIDER = sent out by one, 0 = part of a wave
+		unsigned char SaveLoadPadding[26];
 
 		/*---------------------------------------------------------------------
 		**	Constructors, Destructors, and overloaded operators.

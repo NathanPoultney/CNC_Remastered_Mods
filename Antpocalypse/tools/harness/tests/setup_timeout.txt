@@ -1,0 +1,9 @@
+# args: --frames 1200 --humans 2
+1 god 1
+10 setup
+15 expect_offer 0 3
+20 card 0 0
+470 expect_difficulty 0
+470 expect_offer 0 3
+1000 expect_offer 0 0
+1000 expect_difficulty 0

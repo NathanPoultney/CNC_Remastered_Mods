@@ -1,0 +1,6 @@
+# args: --frames 400
+1 god 1
+10 difficulty 3
+20 expect_daily 1
+30 xp 75
+40 offer 0

@@ -1,0 +1,18 @@
+# args: --frames 4000 @real
+1 god 1
+10 nest
+100 expect_guards 0 1
+440 expect_wave_ants 0
+900 expect_guards 0 2
+900 expect_guards_home 0 14
+900 expect_raiders 1
+910 jeepatnest 0
+920 hurtnest 0 40
+960 expect_hunting 0 2
+1000 clearposts
+1010 killants
+1011 nestlevel 0 4
+1300 expect_raiders 4
+1310 killants
+1311 killnest 0
+1330 expect_nests 0

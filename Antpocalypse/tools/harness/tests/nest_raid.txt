@@ -1,0 +1,9 @@
+# args: --frames 4500 @real
+1 god 1
+10 gotopost 0
+200 expect_owner 0 0
+210 clearposts
+220 nest
+225 nestlevel 0 4
+520 expect_raiders 4
+4400 state

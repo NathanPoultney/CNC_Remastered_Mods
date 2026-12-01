@@ -182,6 +182,7 @@ void BulletTypeClass::Init_Heap(void)
 	new BulletTypeClass("GPSSatellite");//	BULLET_GPS_SATELLITE
 	new BulletTypeClass("NukeUp");		//	BULLET_NUKE_UP
 	new BulletTypeClass("NukeDown");		//	BULLET_NUKE_DOWN
+	new BulletTypeClass("AntFlame");		//	BULLET_ANT_FLAME
 }
 
 

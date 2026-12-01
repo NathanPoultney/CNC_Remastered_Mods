@@ -1,0 +1,26 @@
+# args: --frames 900
+1 god 1
+10 apply 0 4
+11 apply 0 4
+12 apply 0 6
+13 apply 0 35
+14 apply 0 1
+15 apply 0 32
+20 expect_bank 1 2
+20 expect_super 1 1
+20 expect_super 3 1
+20 expect_super 4 1
+20 expect_super 0 1
+21 list 0
+30 firesuper 3
+50 expect_bank 3 0
+50 expect_super 3 0
+60 expect_units 1
+61 firesuper 0
+70 expect_bank 0 1
+70 expect_super 0 1
+71 firesuper 0
+80 expect_bank 0 0
+80 expect_super 0 0
+90 firesuper 4
+100 expect_bank 4 0

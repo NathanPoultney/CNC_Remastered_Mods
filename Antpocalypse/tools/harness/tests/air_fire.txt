@@ -1,0 +1,8 @@
+# args: --frames 500 @real
+10 nest
+11 nestwave 10
+20 killants
+21 antsatnest 2 5
+30 heli 5 4
+200 expect_air_hurt 1
+210 expect_air_misses 200 300

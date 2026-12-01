@@ -14,14 +14,20 @@ All new code is in `src/REDALERT/ANTPOC/`. Stock files carry only small calls in
 | Save/load | `DLLInterface.cpp` padding block; `SAVELOAD.CPP` | `Save_State`, `Load_State`, `Reapply_Rules` |
 | Kills, XP, acid | `TECHNO.CPP` `Record_The_Kill` (also reached when crushed) | `Antpoc::On_Kill` |
 | Armor scaling | `TECHNO.CPP` `Take_Damage` | `Antpoc::Scale_Damage` |
-| Hero rockets | `TECHNO.CPP` `Fire_At` | `Antpoc::On_Fire` |
+| Hero rockets, chain lightning | `TECHNO.CPP` `Fire_At` | `Antpoc::On_Fire` |
+| Engineer captures | `INFANTRY.CPP`, where engineers repair | `Antpoc::Engineer_Entered` |
+| Banked drops | `HOUSE.CPP` `Place_Special_Blast`; `DLLInterface.cpp` special weapon export | `Antpoc::Use_Drop`, `Drop_Banked` |
+| Run summary | `HOUSE.CPP` `MPlayer_Defeated` | `Antpoc::Run_Over` |
 | Dual tech | `HOUSE.CPP` `Can_Build`; `OBJECT.CPP`, `VDATA.CPP` `Who_Can_Build_Me` | `Antpoc::Both_Tech` |
 | Shared power | `HOUSE.CPP` `Power_Fraction` | `Antpoc::Adjust_Power` |
 | Defeat | `HOUSE.CPP` `MPlayer_Defeated`, `Check_Pertinent_Structures` | `Antpoc::Humans_Alive` |
 | Night sight | `MAP.CPP` `Sight_From` | `Antpoc::Scale_Sight` |
 | Unreachable targets | `FOOT.CPP` `Mission_Hunt` | `Antpoc::Hunt_Fallback` |
-| Ant roles | `UNIT.H` `AntRole` (one byte of save padding) | |
-| Ant weapons, warhead | `DEFINES.H`, `RULES.CPP` | `AntSpit`, `AntZap`, `AntBite` |
+| Nest size | `DLLInterface.cpp` object export (`Scale`) | `Antpoc::Nest_Scale` |
+| Which aircraft ants hunt | `TECHNO.CPP` `Evaluate_Object` | `Antpoc::Ant_Can_Hunt_Air` |
+| Missed shots at aircraft | `BULLET.CPP` `Bullet_Explodes` | `Antpoc::Air_Shot_Misses` |
+| Ant roles, nest ants | `UNIT.H` `AntRole`, `AntNest` (two bytes of save padding) | |
+| Ant weapons, projectile, warhead | `DEFINES.H`, `RULES.CPP`, `BBDATA.CPP` | `AntSpit`, `AntZap`, `AntFlak`, `AntFlame`, `AntBite` |
 
 ## Stock bugs fixed on the way
 - Ants, Queen and larvae wrote past `HouseClass::UQuantity` / `BQuantity`.

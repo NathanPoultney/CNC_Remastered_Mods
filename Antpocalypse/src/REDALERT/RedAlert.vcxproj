@@ -108,6 +108,7 @@
       <OptimizeReferences>true</OptimizeReferences>
       <AdditionalDependencies>winmm.lib;Ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <GenerateDebugInformation>DebugFull</GenerateDebugInformation>
+      <AdditionalOptions>/PDBALTPATH:RedAlert.pdb %(AdditionalOptions)</AdditionalOptions>
       <SubSystem>Windows</SubSystem>
       <ImageHasSafeExceptionHandlers>false</ImageHasSafeExceptionHandlers>
       <RandomizedBaseAddress>false</RandomizedBaseAddress>
@@ -133,6 +134,7 @@
     <Link>
       <AdditionalDependencies>winmm.lib;Ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <GenerateDebugInformation>DebugFull</GenerateDebugInformation>
+      <AdditionalOptions>/PDBALTPATH:RedAlert.pdb %(AdditionalOptions)</AdditionalOptions>
       <SubSystem>Windows</SubSystem>
       <ImportLibrary>$(OutDir)$(TargetName).lib</ImportLibrary>
       <RandomizedBaseAddress>false</RandomizedBaseAddress>
@@ -163,6 +165,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="ANTPOC\antpoc.cpp" />
+    <ClCompile Include="ANTPOC\antpoc_profile.cpp" />
     <ClCompile Include="2KEYFRAM.CPP" />
     <ClCompile Include="AADATA.CPP" />
     <ClCompile Include="ABSTRACT.CPP" />

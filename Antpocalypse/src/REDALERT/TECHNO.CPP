@@ -1627,6 +1627,14 @@ bool TechnoClass::Evaluate_Object(ThreatType method, int mask, int range, Techno
 	}
 
 	/*
+	**	ANTPOC: ants only go for flying aircraft that come close, or they would chase them across the map.
+	*/
+	if (otype == RTTI_AIRCRAFT && !Antpoc::Ant_Can_Hunt_Air(this, object)) {
+		BEnd(BENCH_EVAL_OBJECT);
+		return(false);
+	}
+
+	/*
 	**	Special case so that SAM site doesn't fire on aircraft that are landed.
 	*/
 	if (otype == RTTI_AIRCRAFT && What_Am_I() == RTTI_BUILDING && *((BuildingClass *)this) == STRUCT_SAM) {
@@ -3258,7 +3266,7 @@ BulletClass * TechnoClass::Fire_At(TARGET target, int which)
 		}
 
 		if (bullet->Unlimbo(fire_coord, dir)) {
-			Antpoc::On_Fire(this, target_coord);
+			Antpoc::On_Fire(this, target_coord, weapon->WarheadPtr->ID);
 		} else {
 			delete bullet;
 		}
@@ -4017,7 +4025,7 @@ ResultType TechnoClass::Take_Damage(int & damage, int distance, WarheadType warh
 	*/
 	if (!forced && damage > 0) {
 		if (Antpoc::Active()) {
-			damage = Antpoc::Scale_Damage(this, damage);
+			damage = Antpoc::Scale_Damage(this, damage, warhead);
 		} else {
 			damage = damage * ArmorBias * House->ArmorBias;
 		}

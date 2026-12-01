@@ -318,7 +318,8 @@ UnitClass::UnitClass(UnitType classid, HousesType house) :
 	Reload(0),
 	SecondaryFacing(PrimaryFacing),
 	TiberiumUnloadRefinery(TARGET_NONE),
-	AntRole(0)
+	AntRole(0),
+	AntNest(0)
 {
 	Reload = 0;
 	House->Tracking_Add(this);

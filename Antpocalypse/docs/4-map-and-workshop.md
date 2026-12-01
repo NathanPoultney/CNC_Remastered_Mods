@@ -30,6 +30,10 @@ The overlay needs the game in windowed or borderless mode: exclusive fullscreen 
 4. `RABUILDABLES.XML` and the HUD pictures come from EA files. Check you are happy to ship it, or drop it and use the hotkeys.
 5. Set `version_low` higher on each update.
 
+The overlay writes why it showed or hid to `%APPDATA%\Antpocalypse\hud.log`.
+
+Two-player LAN co-op is experimental: it should work, but has so far only been tested headless.
+
 ## Check in the game (cannot be tested headless)
 1. The mod appears under Mods and the DLL loads.
 2. Skirmish starts with no AI opponent. If not, add one: it is removed at start.

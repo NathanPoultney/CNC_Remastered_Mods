@@ -21,7 +21,11 @@ ICONS = {
     'AP_HRESP': 'Chinook', 'AP_HREGEN': 'Medic', 'AP_HPOWER': 'Tanya', 'AP_CONVOY': 'SupplyTruck', 'AP_SWAP': 'ChronoTank',
     'AP_JOINT': 'AlliedTechCenter', 'AP_GRID': 'PowerPlant', 'AP_SCONVOY': 'SupplyTruck', 'AP_SRECALL': 'ChronoTank',
     'AP_SMARKET': 'Thief', 'AP_SGRID': 'PowerPlant', 'AP_CACID': 'Flamethrower', 'AP_CNIGHT': 'GapGenerator',
-    'AP_CFRENZY': 'MadTank', 'AP_CNONE': 'Sandbags',
+    'AP_CFRENZY': 'MadTank', 'AP_CNONE': 'Sandbags', 'AP_ELITE': 'ShockTrooper', 'AP_MAMMOTH': 'MammothTank', 'AP_COOLDOWN': 'RadarDome',
+    'AP_PROFITS': 'OreTruck', 'AP_CHAIN': 'TeslaCoil', 'AP_BURN': 'FlameTower', 'AP_WARMACH': 'HeavyTank', 'AP_BOUNTY': 'Spy',
+    'AP_LASTST': 'IronCurtain', 'AP_FORTRESS': 'ConcreteWall', 'AP_DEASY': 'RifleInfantry', 'AP_DNORM': 'MediumTank', 'AP_DHARD': 'TeslaTank',
+    'AP_DDAILY': 'GpsSatellite', 'AP_CTANYA': 'Tanya', 'AP_CVOLKOV': 'Grenadier', 'AP_CMECH': 'Mechanic', 'AP_REROLL': 'Chronosphere',
+    'AP_ABILITY': 'AtomBomb', 'AP_PARA': 'Paratroopers', 'AP_DROP': 'Chinook',
 }
 
 def cards():
@@ -58,6 +62,8 @@ def main():
     shutil.copy2(root / 'build/Release/RedAlert.dll', out / 'Data/RedAlert.dll')
 
     shutil.copy2(root / 'build/Release/AntpocHud.dll', out / 'Data/AntpocHud.dll')
+    for dll in (out / 'Data').glob('*.dll'):                # no build-machine paths in what ships
+        if str(root.parent).encode().lower() in dll.read_bytes().lower(): raise SystemExit('build path embedded in ' + dll.name)
     extract_icons(out / 'Data/HUD')
 
     stock = next(b for n, b in entries(GAME / 'Data/CONFIG.MEG') if n.upper().endswith('RABUILDABLES.XML')).decode('utf-8-sig')
