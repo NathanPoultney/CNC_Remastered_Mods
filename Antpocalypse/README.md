@@ -6,6 +6,8 @@ In development. Unofficial, and not affiliated with or endorsed by Electronic Ar
 
 > **Two-player LAN co-op is experimental.** Everything should work, but it needs more testing.
 
+Feedback and bug reports are welcome on the [5 Years Now Discord server](https://discord.gg/URsQvAdYRN).
+
 ## Features
 
 - **Solo skirmish**, with both tech trees, or two-player LAN co-op
