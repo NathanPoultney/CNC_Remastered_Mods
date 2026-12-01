@@ -469,7 +469,7 @@ static void Build_Base(PlayerState & p, int zone)
 	StructType bunker = soviet ? STRUCT_FLAME_TURRET : STRUCT_CAMOPILLBOX;
 	StructType gun = soviet ? STRUCT_FLAME_TURRET : STRUCT_TURRET;
 	struct { StructType Type; int X, Y; } const plan[] = {
-		{STRUCT_POWER, -9, -5}, {STRUCT_POWER, -6, -5}, {STRUCT_POWER, -3, -5}, {STRUCT_POWER, 0, -5}, {STRUCT_RADAR, 3, -5}, {STRUCT_STORAGE, 6, -5},
+		{STRUCT_ADVANCED_POWER, -11, -5}, {STRUCT_POWER, -6, -5}, {STRUCT_POWER, -3, -5}, {STRUCT_POWER, 0, -5}, {STRUCT_RADAR, 3, -5}, {STRUCT_STORAGE, 6, -5},
 		{barracks, -5, 0}, {STRUCT_WEAP, 5, 0}, {STRUCT_REFINERY, -6, 5}, {STRUCT_REPAIR, 2, 6},
 		{gun, -9, -7}, {gun, 10, -7}, {gun, -9, 10}, {gun, 10, 10}, {bunker, -9, 2}, {bunker, 11, 2},
 	};
