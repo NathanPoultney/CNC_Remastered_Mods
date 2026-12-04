@@ -348,6 +348,7 @@ int Weapon_Range(TechnoClass const * shooter, int range)
 
 int Scale_Damage(TechnoClass const * target, int damage)
 {
+	if (Keep_Building(target)) return 0;					// the radar post can't be knocked out
 	if (!Enabled || target == NULL || target != Hero || damage <= 0) return damage;
 	int d = max(1, damage * Tune.Armour / 100);
 	if (ArmourPoints > 0) {
@@ -356,6 +357,11 @@ int Scale_Damage(TechnoClass const * target, int damage)
 		d = max(1, d - soak);
 	}
 	return d;
+}
+
+bool Keep_Building(TechnoClass const * building)
+{
+	return Enabled && building != NULL && building->What_Am_I() == RTTI_BUILDING && building->House != NULL && building->House->IsHuman;
 }
 
 bool Radar_On(HouseClass const * house)
@@ -1213,10 +1219,34 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		}
 		return 0;
 	}
-	if (!strcmp(cmd, "expect_radar")) {			// expect_radar N: the radar map is on (1) or off (0) for the player
-		int on = Radar_On(Player()) ? 1 : 0;
-		_snprintf(out, size, "radar=%d", on);
-		return on == a;
+	if (!strcmp(cmd, "expect_radar")) {			// expect_radar N P: the radar map is on (1) or off (0); P 1: and the game's own radar is on (the radar post works)
+		HouseClass * p = Player();
+		int on = Radar_On(p) ? 1 : 0, own = p != NULL && p->Radar == RADAR_ON ? 1 : 0;
+		_snprintf(out, size, "radar=%d own=%d power=%d drain=%d", on, own, p ? p->Power : 0, p ? p->Drain : 0);
+		return on == a && (b == 0 || own == 1);
+	}
+	if (!strcmp(cmd, "hit_post")) {				// hit_post: a big blast on every building of the player's; expect_post checks they stand
+		HouseClass * p = Player();
+		int n = 0;
+		for (int i = 0; i < Buildings.Count(); i++) {
+			BuildingClass * bl = Buildings.Ptr(i);
+			if (bl->House != p) continue;
+			int d = 5000; bl->Take_Damage(d, 0, WARHEAD_HE, NULL); bl->Sell_Back(1); n++;
+		}
+		_snprintf(out, size, "hit=%d", n);
+		return n > 0;
+	}
+	if (!strcmp(cmd, "expect_post")) {			// expect_post N: the player owns N buildings, all at full strength
+		HouseClass * p = Player();
+		int n = 0, hurt = 0;
+		for (int i = 0; i < Buildings.Count(); i++) {
+			BuildingClass * bl = Buildings.Ptr(i);
+			if (bl->House != p || !bl->IsActive || bl->IsInLimbo) continue;
+			n++;
+			if (bl->Strength < bl->Class_Of().MaxStrength || bl->Mission == MISSION_DECONSTRUCTION) hurt++;
+		}
+		_snprintf(out, size, "buildings=%d hurt_or_selling=%d", n, hurt);
+		return n == a && hurt == 0;
 	}
 	if (!strcmp(cmd, "war_timers")) {			// war_timers F: garrisons refill and squads go out every F frames
 		Tune.RefillEvery = Tune.RetakeEvery = max(1, a);

@@ -100,6 +100,7 @@
 ** New sidebar for GlyphX multiplayer. ST - 3/26/2019 12:24PM
 */
 #include "SidebarGlyphx.h"
+#include "OPS/ops.h"		// OPS
 
 
 enum SAMState {
@@ -3011,6 +3012,7 @@ void BuildingClass::Repair(int control)
 void BuildingClass::Sell_Back(int control)
 {
 	Validate();
+	if (Ops::Keep_Building(this)) return;		// OPS: the radar post can't be sold
 	if (Class->Get_Buildup_Data()) {
 		bool decon = false;
 		switch (control) {

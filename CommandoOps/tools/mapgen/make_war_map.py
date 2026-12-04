@@ -55,8 +55,12 @@ AREAS = [
     ('Nod firebase', 26, 34, 'outpost', 'BadGuy'),
 ]
 
+POST = (116, 116, 126, 126)		# the radar post's wall ring: x1, y1, x2, y2
+RADAR_POST = (('HQ', 117, 117), ('NUK2', 120, 117), ('SAM', 123, 117), ('SAM', 123, 119), ('SAM', 117, 121),
+              ('SAM', 120, 121))
+
 def objects():
-    """House, type, x, y, role (G guard, S parked, I informant, C civilian)."""
+    """House, type, x, y, role (G guard, S parked, I informant, C civilian, P the player's own)."""
     o = []
     shift = [0, 0]
     def at(dx, dy): shift[0], shift[1] = dx, dy
@@ -142,12 +146,19 @@ def objects():
     for kind, x, y in (('GUN', 23, 31), ('GUN', 29, 32), ('E1', 25, 35), ('E3', 27, 36), ('E1', 24, 33)):		# Nod firebase
         add(n, kind, x, y)
     add(n, 'BIKE', 28, 37, 'S')
+    # The radar post: the player's own communications centre, its power and SAM sites, walled into the south-east
+    # corner where nobody can reach it. It only gives him the radar map.
+    at(0, 0)
+    for kind, x, y in RADAR_POST:
+        add(c, kind, x, y, 'P')
     return o
 
 def layout(objs, laid=None):
     rng = random.Random(1995)
     overlay, terrain = {}, {}
     taken = {cell(x, y) for _, _, x, y, _ in objs}
+    px1, py1, px2, py2 = POST
+    taken |= {cell(x, y) for x in range(px1 - 3, G) for y in range(py1 - 3, G)}	# no trees in or by the radar post
     laid = set(laid or ())
     def free(x, y, r=2):					# clear of things placed; trees may grow up to a road or river bank
         return (all(cell(x + dx, y + dy) not in taken for dx in range(-r, r + 1) for dy in range(-r, r + 1)) and
@@ -180,10 +191,14 @@ def layout(objs, laid=None):
     sbag_row(67, 73, 40, 70)				# Nod outpost
     sbag_row(84, 92, 107, 88)				# GDI firebase
     sbag_row(22, 30, 30, 26)				# Nod firebase
+    for x in range(px1, px2 + 1):			# the radar post: concrete all round, no way in
+        overlay[cell(x, py1)] = overlay[cell(x, py2)] = 'BRIK'
+    for y in range(py1, py2 + 1):
+        overlay[cell(px1, y)] = overlay[cell(px2, y)] = 'BRIK'
     # Woods: copses between the places, never on them
     kinds = ['T01', 'T02', 'T03', 'T05', 'T06', 'T07', 'T08', 'T10', 'T11', 'T12', 'T13', 'T14', 'T15', 'T16', 'T17',
              'TC01', 'TC02', 'TC03', 'TC04', 'TC05']
-    places = [(x, y) for _, x, y, _, _ in AREAS]
+    places = [(x, y) for _, x, y, _, _ in AREAS] + [((px1 + px2) // 2, (py1 + py2) // 2)]
     copses = []
     while len(copses) < 34:
         cx, cy = rng.randint(X0 + 4, X0 + W - 5), rng.randint(Y0 + 4, Y0 + H - 5)
@@ -203,6 +218,9 @@ def write():
     objs = objects()
     laid = ground()
     overlay, terrain = layout(objs, laid)
+    px1, py1, px2, py2 = POST
+    clash = [c for c in laid if px1 - 1 <= c % G <= px2 + 1 and py1 - 1 <= c // G <= py2 + 1]
+    if clash: raise SystemExit('roads or river run into the radar post: %s' % clash[:5])
     for c in laid: terrain.pop(c, None)
     for c, (t, _) in laid.items():
         if RIVER_FIRST <= t <= RIVER_LAST: overlay.pop(c, None)
@@ -233,9 +251,9 @@ def write():
     for c, v in overlay.items(): colour[c] = (60, 200, 60) if v.startswith('TI') else (170, 160, 130)
     for c in terrain: colour[c] = (30, 64, 30)
     side = {'GoodGuy': (90, 130, 220), 'BadGuy': (210, 60, 50), 'Neutral': (200, 180, 120)}
-    for house, kind, x, y, _ in objs:
+    for house, kind, x, y, role in objs:
         for dx in range(2):
-            for dy in range(2): colour[cell(x + dx, y + dy)] = side[house]
+            for dy in range(2): colour[cell(x + dx, y + dy)] = (240, 240, 240) if role == 'P' else side[house]
     tga = bytearray(struct.pack('<BBBHHBHHHHBB', 0, 0, 2, 0, 0, 0, 0, 0, S, S, 32, 0x28))
     for py in range(S):
         cy = Y0 + py * H // S

@@ -4021,8 +4021,8 @@ bool DLLExportClass::Get_Sidebar_State(uint64 player_id, unsigned char *buffer_i
 		sidebar->PowerProduced = PlayerPtr->Power;
 		sidebar->PowerDrained = PlayerPtr->Drain;
 
-		sidebar->RepairBtnEnabled = PlayerPtr->BScan > 0;
-		sidebar->SellBtnEnabled = PlayerPtr->BScan > 0;
+		sidebar->RepairBtnEnabled = PlayerPtr->BScan > 0 && !Ops::Active();		// OPS: nothing of his to sell or repair
+		sidebar->SellBtnEnabled = PlayerPtr->BScan > 0 && !Ops::Active();
 		sidebar->RadarMapActive = PlayerPtr->Radar == RADAR_ON || Ops::Radar_On(PlayerPtr);		// OPS: the radar without a communications centre
 
 

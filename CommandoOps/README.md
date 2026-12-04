@@ -20,6 +20,10 @@ seconds. A place whose garrison and buildings are all gone is lost to its side. 
 from the nearest place it holds to take a lost place; the first to get there with no enemy about takes it, and then
 rebuilds its towers one at a time. Bases and villages never change hands.
 
+**Radar.** The radar map comes from your radar post, walled into the south-east corner of the map: your own
+communications centre, an advanced power plant and four SAM sites inside a ring of concrete with no way in. Nothing
+can damage them and they can't be sold, and the Sell and Repair buttons stay off.
+
 At the start a menu asks which side you fight for (1 GDI, 2 Nod). You arrive in that base with a pistol and $2000. The
 other side has seven officers spread over the map (ordinary soldiers with a red flag over them), each with bodyguards and sometimes a vehicle, and a general in their
 base. Names and ranks are new every match. Kill all of them to win.
@@ -124,7 +128,7 @@ Tuning lives in the map's `[CommandoOps]` section: `Speed`, `RunSpeed` (leptons 
 The test map is 62 by 62 cells inside the border, with the arena in the middle; it is stored on the same 128-cell grid.
 
 Extra tuning for the war map (`[CommandoOps]`): `Officers`, `PatrolEvery` (frames), `PatrolCap`, `RefillEvery` and `RetakeEvery`
-(frames), `Radar` (1, the default, shows the radar map without a communications centre; 0 hides it), `SlowMo` (how many times slower), `BuildingBounty`. Its places are listed in `[OpsAreas]` and everything on it in `[OpsObjects]`, both
+(frames), `Radar` (1, the default, also reports the radar as on without the radar post; 0 leaves it to the post), `SlowMo` (how many times slower), `BuildingBounty`. Its places are listed in `[OpsAreas]` and everything on it in `[OpsObjects]`, both
 written by `tools\mapgen\make_war_map.py`.
 
 The river, bridges and roads come from `tools\mapgen\war_terrain.json`. To lay them again (after moving places on the

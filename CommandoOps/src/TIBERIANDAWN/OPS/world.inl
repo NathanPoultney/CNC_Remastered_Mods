@@ -481,7 +481,9 @@ static void Place_World(void)
 		Placement const & p = Placements[i];
 		MissionType m = MISSION_GUARD;
 		if (p.Role == 'S') m = MISSION_SLEEP;
-		TechnoClass * t = Put(p.House, p.Type, p.Cell, m);
+		HouseClass * player = Player();
+		HousesType owner = p.Role == 'P' ? (player != NULL ? player->Class->House : HOUSE_NONE) : p.House;	// the radar post is his
+		TechnoClass * t = Put(owner, p.Type, p.Cell, m);
 		if (t != NULL && p.Role == 'I' && InformantCount < 16) Informants[InformantCount++] = t->As_Target();
 	}
 	HouseClass * gdi = House_Of(HOUSE_GOOD), * nod = House_Of(HOUSE_BAD);

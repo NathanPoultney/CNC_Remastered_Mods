@@ -1,0 +1,8 @@
+# args: @map=Mercenary --ai 1 --frames 300
+# The radar post in the south-east corner is his: the game's own radar comes on, and it shrugs off blasts and selling.
+4 side 1
+6 expect_post 6
+150 expect_radar 1 1
+160 hit_post
+200 expect_post 6
+290 expect_radar 1 1
