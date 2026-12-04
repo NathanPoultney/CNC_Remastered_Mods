@@ -282,6 +282,11 @@ static void Draw_Shop(HDC dc, const Layout & l, const HudView & v, int hover)
 	Text(dc, v.ShopTitle, u + u / 2, u / 2, w - 3 * u, 3 * u, u * 2, GOLD, DT_LEFT | DT_SINGLELINE, FW_BOLD);
 	Text(dc, v.ShopNote, u + u / 2, 3 * u, w - 3 * u, 3 * u, u * 8 / 5, TEXT, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
 	for (int i = 0; i < v.ShopCount && i < 3; i++) {
+		const RECT & line = l.Shop[i];
+		if (v.ShopCost[i] == 0) {			// information, such as the upgrade already fitted
+			Text(dc, v.ShopItem[i], line.left + u, line.top, line.right - line.left - 2 * u, line.bottom - line.top, u * 17 / 10, i == 0 ? BRIGHT : TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+			continue;
+		}
 		sprintf(s, "$%d  %s", v.ShopCost[i], v.ShopItem[i]);
 		bool afford = v.Credits >= v.ShopCost[i];
 		const RECT & r = l.Shop[i];
@@ -439,7 +444,7 @@ static int Shop_At(int x, int y)
 	HudView v = Snapshot();
 	Layout l = Make_Layout(g.right - g.left, g.bottom - g.top, v);
 	POINT p = {x, y};
-	for (int i = 0; i < v.ShopCount && i < 3; i++) if (PtInRect(&l.Shop[i], p)) return i;
+	for (int i = 0; i < v.ShopCount && i < 3; i++) if (v.ShopCost[i] > 0 && PtInRect(&l.Shop[i], p)) return i;
 	return -1;
 }
 

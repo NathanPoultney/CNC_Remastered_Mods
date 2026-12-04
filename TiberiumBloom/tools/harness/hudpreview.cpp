@@ -32,6 +32,9 @@ int main(int argc, char ** argv)
 	std::string p = argv[3];
 	int ok = render(&v, argv[2], (p + "_1440.bmp").c_str(), 2560, 1440, 1, 1);
 	ok &= render(&v, argv[2], (p + "_1080.bmp").c_str(), 1920, 1080, -1, 5);
+	{ HudView f = v; f.CardCount = 0; f.OfferSerial = 0; strcpy(f.ShopTitle, "REFINERY"); strcpy(f.ShopNote, "Heat 104% HOT   Purity 112%"); f.ShopCount = 2;
+	  strcpy(f.ShopItem[0], "Fitted: Purifier"); strcpy(f.ShopItem[1], "Low-grade loads sell as standard"); f.ShopCost[0] = f.ShopCost[1] = 0;
+	  ok &= render(&f, argv[2], (p + "_fitted.bmp").c_str(), 1920, 1080, -1, -1); }
 	v.CardCount = 4; strcpy(v.Title, "CHOOSE A CURSE");
 	Card(v.Cards[3], "AP_CNONE", "No Curse", "decline", "Carry on as normal, with no bonus and no penalty.", 3);
 	ok &= render(&v, argv[2], (p + "_43.bmp").c_str(), 1280, 960, 0, 7);

@@ -841,10 +841,14 @@ static void Fill_Shop(HudView & v)
 	Tracked * t = Track(b, false);
 	bool refinery = *b == STRUCT_REFINERY;
 	strcpy(v.ShopTitle, refinery ? "REFINERY" : "SILO");
-	if (refinery) sprintf(v.ShopNote, "Heat %d%%%s   Last load %d%% pure", t ? t->Heat : 0, t && t->Hot ? " (overheated)" : "", Pro.LastPurity ? Pro.LastPurity : 100);
+	if (refinery) sprintf(v.ShopNote, "Heat %d%%%s   Purity %d%%", t ? t->Heat : 0, t && t->Hot ? " HOT" : "", Pro.LastPurity ? Pro.LastPurity : 100);
 	else sprintf(v.ShopNote, "Storage %ld", (long)b->Class->Capacity);
 	if (t != NULL && t->Upgrade != UP_NONE) {
-		sprintf(v.ShopNote + strlen(v.ShopNote), "   Fitted: %s", Upgrades[t->Upgrade].Name);
+		// A line of its own, not a button: a cost of 0 marks it as information.
+		sprintf(v.ShopItem[0], "Fitted: %s", Upgrades[t->Upgrade].Name);
+		sprintf(v.ShopItem[1], "%s", Upgrades[t->Upgrade].Effect);
+		v.ShopCost[0] = v.ShopCost[1] = 0;
+		v.ShopCount = 2;
 		return;
 	}
 	for (int i = 0; i < 3; i++) {
