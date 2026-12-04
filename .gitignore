@@ -7,3 +7,4 @@ build/
 *.ilk
 __pycache__/
 .vs/
+/publish.local.json
