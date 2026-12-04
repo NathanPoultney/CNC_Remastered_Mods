@@ -2,6 +2,7 @@
 # The war map: pick a side, shop at the barracks, take a contract at the communications centre, get paid, win.
 3 expect_menu 1
 4 side 1
+5 expect_radar 1
 5 expect_officers 7 0
 5 expect_alive 1
 5 expect_flags 8

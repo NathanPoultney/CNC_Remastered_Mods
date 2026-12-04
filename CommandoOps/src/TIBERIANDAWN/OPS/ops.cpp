@@ -44,6 +44,7 @@ static struct Tuning {
 	int Officers;				// the war: enemy officers to kill, besides their general
 	int PatrolEvery, PatrolCap;	// frames between patrols leaving each base; most patrol soldiers out per side
 	int SlowMo;					// slow motion runs the game this many times slower
+	int Radar;					// 1: the radar map shows from the start, with no communications centre
 	int RefillEvery, RetakeEvery;	// the war: frames between garrisons getting a soldier back; between squads sent to take cleared places
 } Tune;
 
@@ -208,6 +209,7 @@ void Read_Scenario(char const * ini_buffer)
 		Tune.PatrolEvery = Ini_Int(ini_buffer, "PatrolEvery", 45 * Second);
 		Tune.PatrolCap = Ini_Int(ini_buffer, "PatrolCap", 16);
 		Tune.SlowMo = Ini_Int(ini_buffer, "SlowMo", 3);
+		Tune.Radar = Ini_Int(ini_buffer, "Radar", 1);
 		Tune.RefillEvery = max(Second, Ini_Int(ini_buffer, "RefillEvery", 40 * Second));
 		Tune.RetakeEvery = max(Second, Ini_Int(ini_buffer, "RetakeEvery", 60 * Second));
 		Read_World(ini_buffer);
@@ -354,6 +356,11 @@ int Scale_Damage(TechnoClass const * target, int damage)
 		d = max(1, d - soak);
 	}
 	return d;
+}
+
+bool Radar_On(HouseClass const * house)
+{
+	return Enabled && Tune.Radar && house != NULL && house->IsHuman;
 }
 
 bool Keep_House(HouseClass const * house)
@@ -1205,6 +1212,11 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 			}
 		}
 		return 0;
+	}
+	if (!strcmp(cmd, "expect_radar")) {			// expect_radar N: the radar map is on (1) or off (0) for the player
+		int on = Radar_On(Player()) ? 1 : 0;
+		_snprintf(out, size, "radar=%d", on);
+		return on == a;
 	}
 	if (!strcmp(cmd, "war_timers")) {			// war_timers F: garrisons refill and squads go out every F frames
 		Tune.RefillEvery = Tune.RetakeEvery = max(1, a);

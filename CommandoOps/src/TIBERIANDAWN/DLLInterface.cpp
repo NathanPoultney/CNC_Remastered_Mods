@@ -4023,7 +4023,7 @@ bool DLLExportClass::Get_Sidebar_State(uint64 player_id, unsigned char *buffer_i
 
 		sidebar->RepairBtnEnabled = PlayerPtr->BScan > 0;
 		sidebar->SellBtnEnabled = PlayerPtr->BScan > 0;
-		sidebar->RadarMapActive = PlayerPtr->Radar == RADAR_ON;
+		sidebar->RadarMapActive = PlayerPtr->Radar == RADAR_ON || Ops::Radar_On(PlayerPtr);		// OPS: the radar without a communications centre
 
 
 		// A. Get the DestroyedBuildings and DestroyedInfantry stats if they are available at this point
