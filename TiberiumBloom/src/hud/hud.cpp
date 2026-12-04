@@ -174,7 +174,7 @@ static Layout Make_Layout(int w, int h, const HudView & v)
 	// The market sits at the left edge, under the game's own message lines in the top left. Only its title bar until opened.
 	if (v.MarketCount > 0) {
 		int n = v.MarketCount < 5 ? v.MarketCount : 5;
-		int mw = 80 * u, top = 26 * u;
+		int mw = 80 * u, top = 13 * u;
 		int mh = v.MarketOpen ? 11 * u + n * 4 * u + 8 * u + (v.GraphOpen ? 28 * u : 0) : 4 * u;
 		int mx = u;
 		SetRect(&l.MarketRect, mx, top, mx + mw, top + mh);
