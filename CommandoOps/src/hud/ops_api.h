@@ -21,6 +21,7 @@ enum {
 	OPS_KEY_BACK = 16384,		// Esc while a menu is open
 	OPS_KEY_HITLIST = 32768,	// H: the officers' hit list, open or shut
 	OPS_KEY_PRONE = 65536,		// C: lie down, or get up
+	OPS_KEY_FLARE = 131072,		// F: flares, in the air
 };
 
 enum { OPS_TOGGLE_CAMERA, OPS_TOGGLE_SIGHT, OPS_TOGGLE_MOUSE, OPS_TOGGLES };	// F5, F6, F7
@@ -38,7 +39,15 @@ struct OpsInput {
 	int MenuClick, MenuClicks;	// the menu row last clicked (1 = first), and how many clicks so far
 };
 
-enum { OPS_MENU_ROWS = 8 };
+enum { OPS_MENU_ROWS = 8, OPS_MARKERS = 8 };
+enum { OPS_MARK_CONTRACT, OPS_MARK_WANTED, OPS_MARK_HOME };
+
+struct OpsMarker {
+	int Dir;					// bearing from the Commando, 0 north, 64 east (of 256)
+	int Cells;					// how far
+	int Kind;					// OPS_MARK_
+	char Label[20];
+};
 enum { OPS_BUFF_SPRINT = 1, OPS_BUFF_SLOWMO = 2, OPS_BUFF_ARMOUR = 4, OPS_BUFF_PRONE = 8 };
 
 struct OpsView {
@@ -73,6 +82,10 @@ struct OpsView {
 	int MenuEnabled;			// bit N: row N can be picked
 	int MenuBreak;				// a heading goes above this row (1 = first); 0 for none
 	char MenuBreakText[48];
+	// The compass along the top: the way he faces, and where the contracts are
+	int Heading;				// 0 north, 64 east (of 256); -1 hides the compass
+	int MarkerCount;
+	OpsMarker Markers[OPS_MARKERS];
 };
 #pragma pack(pop)
 

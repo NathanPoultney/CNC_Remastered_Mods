@@ -1,0 +1,14 @@
+# args: @map=Mercenary --ai 1 --frames 120
+# Manning a defence: walk up to a GDI guard tower, get in, shoot an enemy tank with it, get out.
+4 side 1
+5 teleport 33 107
+6 put 1001 38106
+7 use
+8 expect_riding 1
+9 aim 1280 0
+10 keys 32
+100 keys 0
+101 expect_shots 2 0
+102 use
+103 expect_riding 0
+104 expect_alive 1

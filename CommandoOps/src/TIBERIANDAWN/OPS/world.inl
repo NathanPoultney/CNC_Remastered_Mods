@@ -373,6 +373,13 @@ static void Ping(COORDINATE where)
 	if (p != NULL && where != 0) On_Ping(p, where);
 }
 
+// A ping only where the player has seen the ground: nothing on the radar inside the fog.
+static void Ping_Seen(COORDINATE where)
+{
+	HouseClass * p = Player();
+	if (p != NULL && where != 0 && Map[Coord_Cell(where)].Is_Mapped(p)) On_Ping(p, where);
+}
+
 static bool Accept(Contract const & offer)
 {
 	int slot = -1;
@@ -392,7 +399,7 @@ static bool Accept(Contract const & offer)
 	char text[128];
 	sprintf(text, "Contract accepted: %s. $%d on completion.", j.Text, j.Reward);
 	Tell(text, 5);
-	if (j.Area >= 0) Ping(Cell_Coord(Areas[j.Area].Cell));
+	if (j.Area >= 0) Ping_Seen(Cell_Coord(Areas[j.Area].Cell));
 	return true;
 }
 
@@ -469,8 +476,8 @@ static void Officers_And_Jobs(HouseClass * player)
 	}
 	// Remind where the jobs are now and then.
 	if (Frame >= NextPing) {
-		NextPing = Frame + 20 * Second;
-		for (int k = 0; k < MAX_JOBS; k++) if (Jobs[k].Kind != JOB_NONE) { COORDINATE w = Job_Where(Jobs[k]); if (w) Ping(w); }
+		NextPing = Frame + 8 * Second;
+		for (int k = 0; k < MAX_JOBS; k++) if (Jobs[k].Kind != JOB_NONE) { COORDINATE w = Job_Where(Jobs[k]); if (w) Ping_Seen(w); }
 	}
 }
 

@@ -3,8 +3,8 @@
 ** villages, vehicles. A menu shows in the middle of the screen; a number key or a click picks a row.
 ** Included by ops.cpp inside namespace Ops, after world.inl, vehicle.inl and support.inl.
 */
-enum MenuKind { MENU_NONE, MENU_SIDE, MENU_ARMS, MENU_CARS, MENU_AIR, MENU_COMMS, MENU_HOSPITAL, MENU_TIP, MENU_HITLIST, MENU_END };
-enum ActKind { ACT_NONE, ACT_SIDE, ACT_GUN, ACT_GRENADES, ACT_ARMOUR, ACT_HEAL, ACT_UNIT, ACT_AIRCRAFT, ACT_SUPPORT, ACT_CONTRACT, ACT_TIP, ACT_MARK, ACT_BRIBE, ACT_CLOSE, ACT_END };
+enum MenuKind { MENU_NONE, MENU_SIDE, MENU_ARMS, MENU_CARS, MENU_AIR, MENU_COMMS, MENU_HOSPITAL, MENU_TIP, MENU_HITLIST, MENU_END, MENU_VIEW };
+enum ActKind { ACT_NONE, ACT_SIDE, ACT_GUN, ACT_GRENADES, ACT_ARMOUR, ACT_HEAL, ACT_UNIT, ACT_AIRCRAFT, ACT_SUPPORT, ACT_CONTRACT, ACT_TIP, ACT_MARK, ACT_BRIBE, ACT_CLOSE, ACT_END, ACT_VIEW };
 struct Row { char Text[72]; int Cost; int Act; int Arg; bool Ok; };
 static int MenuOpen = MENU_NONE;
 static Row Rows[OPS_MENU_ROWS];
@@ -109,6 +109,12 @@ static void Build_Menu(void)
 	MenuNoteText[0] = 0;
 	bool gdi = Side == HOUSE_GOOD;
 	switch (MenuOpen) {
+		case MENU_VIEW:
+			strcpy(MenuTitleText, "How do you want to see the map?");
+			strcpy(MenuNoteText, "F6 changes it later.");
+			Add_Row("Fog of war: you see only what is in sight", 0, ACT_VIEW, 0, true);
+			Add_Row("Map always visible", 0, ACT_VIEW, 1, true);
+			break;
 		case MENU_SIDE:
 			strcpy(MenuTitleText, "Choose your side");
 			strcpy(MenuNoteText, "Kill the other side's officers. Contracts pay; shops sell; vehicles are there for the taking.");
@@ -117,7 +123,7 @@ static void Build_Menu(void)
 			break;
 		case MENU_ARMS: {
 			sprintf(MenuTitleText, "%s armoury", Side_Name(Side));
-			static int const price[GUN_COUNT] = {0, 500, 1000, 1800};
+			static int const price[GUN_COUNT] = {0, 500, 1000, 1800, 2500, 1500};
 			for (int g = GUN_SMG; g < GUN_COUNT; g++) {
 				char text[64];
 				bool have = (Owned & (1 << g)) != 0;
@@ -242,6 +248,12 @@ static void Buy(int index, HouseClass * player)
 	CELL spot = shop != NULL ? Coord_Cell(shop->Center_Coord()) : Coord_Cell(Hero_Alive() ? Hero->Center_Coord() : 0);
 	switch (r.Act) {
 		case ACT_SIDE: Close_Menu(); Choose_Side((HousesType)r.Arg); return;
+		case ACT_VIEW:
+			Close_Menu();
+			Choose_View(player, r.Arg != 0);
+			Open_Menu(MENU_SIDE, TARGET_NONE);
+			Tell("Pick a side to fight for. 1 GDI, 2 Nod.", 10);
+			return;
 		case ACT_GUN: Owned |= 1 << r.Arg; CurGun = r.Arg; sprintf(text, "%s bought. Keys 1 to 4 or Q to switch.", Guns[r.Arg].Name); break;
 		case ACT_GRENADES: Grenades = min(12, Grenades + r.Arg); sprintf(text, "%d grenades.", Grenades); break;
 		case ACT_ARMOUR: ArmourPoints = r.Arg; strcpy(text, "Body armour on."); break;
@@ -299,7 +311,7 @@ static void Menu_Input(HouseClass * player)
 		Buy(Input.MenuClick - 1, player);
 		return;
 	}
-	if (MenuOpen == MENU_SIDE) return;		// no walking away from this one
+	if (MenuOpen == MENU_SIDE || MenuOpen == MENU_VIEW) return;		// no walking away from these
 	if (Pressed & OPS_KEY_BACK) { Close_Menu(); return; }
 	if (MenuOpen == MENU_HITLIST) { Build_Menu(); return; }	// goes wherever he goes; distances kept up to date
 	if (MenuOpen == MENU_END) return;	// goes wherever he goes; distances kept up to date
@@ -310,7 +322,7 @@ static void Menu_Input(HouseClass * player)
 // E: close the menu, get out, get in, hijack, open a shop, talk to an informant.
 static void Use(HouseClass * player)
 {
-	if (MenuOpen != MENU_NONE) { if (MenuOpen != MENU_SIDE) Close_Menu(); return; }
+	if (MenuOpen != MENU_NONE) { if (MenuOpen != MENU_SIDE && MenuOpen != MENU_VIEW) Close_Menu(); return; }
 	if (RideTarget != TARGET_NONE) { Get_Out(false); return; }
 	if (!Hero_Alive() || HijackOf != TARGET_NONE) return;
 	TechnoClass * ride = Near_Ride();
@@ -320,6 +332,8 @@ static void Use(HouseClass * player)
 		else Tell("You can't hijack that from the ground.", 2);
 		return;
 	}
+	BuildingClass * post = Near_Post(player);
+	if (post != NULL) { Get_In(post, player); return; }
 	BuildingClass * shop = Near_Shop();
 	if (shop != NULL && Outcast && Shop_Of(shop) != MENU_HOSPITAL) {
 		char text[96];
@@ -336,11 +350,17 @@ static void Prompt(char * out, int size, HouseClass * player)
 {
 	out[0] = 0;
 	if (MenuOpen != MENU_NONE) {
-		_snprintf(out, size, MenuOpen == MENU_SIDE ? "Pick 1 or 2" : (MenuOpen == MENU_HITLIST ? "Number or click: mark on radar   H, E or Esc: close" : (MenuOpen == MENU_END ? "5 or click: keep playing   6: end the match" : "Number or click to buy   E or Esc: close")));
+		_snprintf(out, size, (MenuOpen == MENU_SIDE || MenuOpen == MENU_VIEW) ? "Pick 1 or 2" : (MenuOpen == MENU_HITLIST ? "Number or click: mark on radar   H, E or Esc: close" : (MenuOpen == MENU_END ? "5 or click: keep playing   6: end the match" : "Number or click to buy   E or Esc: close")));
 		return;
 	}
 	TechnoClass * v = Riding();
-	if (v != NULL) { _snprintf(out, size, Is_Flyer(v) ? "E: land and get out" : "E: get out"); return; }
+	if (v != NULL) {
+		_snprintf(out, size, Is_Flyer(v) ? "E: land and get out" : "E: get out");
+		if (RepairPct >= 0) { int len = (int)strlen(out); _snprintf(out + len, size - len, "   Repairing: %d%%", RepairPct); }
+		Flare_Prompt(out, size, v);
+		Harvest_Prompt(out, size, v, player);
+		return;
+	}
 	if (!Hero_Alive()) return;
 	if (HijackOf != TARGET_NONE) { Hijack_Prompt(out, size); return; }
 	TechnoClass * ride = Near_Ride();
@@ -349,6 +369,8 @@ static void Prompt(char * out, int size, HouseClass * player)
 		else if (ride->What_Am_I() == RTTI_UNIT) _snprintf(out, size, "E: hijack the %s", Name_Of(ride));
 		return;
 	}
+	BuildingClass * post = Near_Post(player);
+	if (post != NULL) { _snprintf(out, size, "E: man the %s", Name_Of(post)); return; }
 	BuildingClass * shop = Near_Shop();
 	if (shop != NULL) {
 		if (Outcast && Shop_Of(shop) != MENU_HOSPITAL) _snprintf(out, size, "%s won't serve you", Side_Name(Side));
@@ -395,6 +417,28 @@ static void Hud_World(OpsView & v, HouseClass * player)
 	if (v.LineCount < 6) sprintf(v.Lines[v.LineCount++], "%s standing %d: %s", Side_Name(Side), Standing, Standing_Word());
 	COORDINATE from = Hero_Alive() ? Body()->Center_Coord() : 0;
 	TechnoClass * wanted = Wanted.Who != TARGET_NONE ? Alive(Wanted.Who) : NULL;
+	if (from) {									// the compass: the way he faces, and where things are
+		TechnoClass * body = Body();
+		v.Heading = Is_Flyer(body) ? (int)((AircraftClass *)body)->SecondaryFacing.Current() : (int)body->PrimaryFacing.Current();
+		auto mark = [&](COORDINATE at, int kind, char const * label) {
+			if (at == 0 || v.MarkerCount >= OPS_MARKERS) return;
+			OpsMarker & m = v.Markers[v.MarkerCount++];
+			m.Dir = Direction256(from, at);
+			m.Cells = Distance(from, at) / 256;
+			m.Kind = kind;
+			strncpy(m.Label, label, sizeof(m.Label) - 1);
+		};
+		if (wanted != NULL) mark(wanted->Center_Coord(), OPS_MARK_WANTED, "Wanted");
+		for (int k = 0; k < MAX_JOBS; k++) {
+			Contract const & j = Jobs[k];
+			if (j.Kind == JOB_NONE) continue;
+			char label[20];
+			sprintf(label, j.Kind == JOB_KILL ? "Kill %d" : (j.Kind == JOB_DESTROY ? "Destroy %d" : "Clear %d"), k + 1);
+			mark(Job_Where(j), OPS_MARK_CONTRACT, label);
+		}
+		int s = Side == HOUSE_BAD ? 1 : 0;
+		if (SideStart[s]) mark(Cell_Coord(SideStart[s]), OPS_MARK_HOME, "Base");
+	}
 	if (wanted != NULL) {
 		long secs = max(0L, (Wanted.Until - Clock) / Second);
 		char * o = v.Objectives[v.ObjectiveCount++];
@@ -423,12 +467,12 @@ static void World_AI(HouseClass * player)
 	Menu_Input(player);
 	if ((Pressed & OPS_KEY_HITLIST) && Side != HOUSE_NONE) {		// H: the hit list, open or shut
 		if (MenuOpen == MENU_HITLIST) Close_Menu();
-		else if (MenuOpen != MENU_SIDE) Open_Menu(MENU_HITLIST, TARGET_NONE);
+		else if (MenuOpen != MENU_SIDE && MenuOpen != MENU_VIEW) Open_Menu(MENU_HITLIST, TARGET_NONE);
 	}
 	Blasts_AI();
 	Strikes_AI(player);
 	if (Side == HOUSE_NONE) {
-		if (MenuOpen == MENU_NONE) Open_Menu(MENU_SIDE, TARGET_NONE);
+		if (MenuOpen == MENU_NONE) Open_Menu(ViewChosen ? MENU_SIDE : MENU_VIEW, TARGET_NONE);
 #ifndef OPS_TEST
 		if (!Hud_Running() && Frame > 5 * Second) { Close_Menu(); Choose_Side(HOUSE_GOOD); }	// no overlay to choose with
 #endif
@@ -451,16 +495,17 @@ static void World_AI(HouseClass * player)
 static void Start_Campaign(HouseClass * player)
 {
 	Place_World();
-	Open_Menu(MENU_SIDE, TARGET_NONE);
+	Open_Menu(MENU_VIEW, TARGET_NONE);
 	COORDINATE mid = Cell_Coord(XY_Cell(Map.MapCellX + Map.MapCellWidth / 2, Map.MapCellY + Map.MapCellHeight / 2));
 	Ops_Center_Camera(player, mid);
-	Tell("Mercenary: pick a side to fight for. 1 GDI, 2 Nod.", 10);
+	Tell("Mercenary: how do you want to see the map? 1 fog of war, 2 always visible.", 10);
 }
 
 static void Reset_World(void)
 {
 	AreaCount = PlacementCount = 0;
 	Campaign = false;
+	ViewChosen = false;
 	Side = Foe = HOUSE_NONE;
 	InformantCount = 0;
 	OfficerCount = OfficersDead = 0;

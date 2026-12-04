@@ -20,6 +20,7 @@ void On_Ping(const HouseClass * player_ptr, COORDINATE coord);
 namespace Ops {
 
 static int const Second = TICKS_PER_SECOND;
+enum { FLAME_VEHICLE_DAMAGE = 120, FLAME_BUILDING_DAMAGE = 150 };	// a flamethrower blast on a vehicle, a building (a soldier just burns)
 enum { SIGHT_LOS, SIGHT_EXPLORED, SIGHT_OFF, SIGHT_MODES };
 static char const * const SightName[SIGHT_MODES] = {"line of sight", "explored stays open", "off"};
 
@@ -65,13 +66,15 @@ struct Gun {
 	int Near, Far, Moving;
 	VocType Sound;
 };
-enum { GUN_PISTOL, GUN_SMG, GUN_RIFLE, GUN_SNIPER, GUN_COUNT };
+enum { GUN_PISTOL, GUN_SMG, GUN_RIFLE, GUN_SNIPER, GUN_ROCKET, GUN_FLAME, GUN_COUNT };
 static Gun Guns[GUN_COUNT] = {
 	//	name				rate	damage	range	near	near%	far%	moving	sound
 	{"Pistol",			15,		30,		0x0900,	0x0200,	97,		70,		10,		VOC_RIFLE},
 	{"SMG",				4,		12,		0x0700,	0x0180,	88,		50,		6,		VOC_MGUN11},
 	{"Assault rifle",	8,		25,		0x0A00,	0x0300,	95,		72,		12,		VOC_MGUN2},
 	{"Sniper rifle",	30,		110,	0x0C00,	0x0500,	99,		92,		30,		VOC_SNIPER},
+	{"Rocket launcher",	40,		100,		0x0A00,	0x0A00,	99,		99,		0,		VOC_ROCKET1},	// a homing rocket: vehicles and aircraft
+	{"Flamethrower",	12,		0,		0x0280,	0x0280,	100,	100,	0,		VOC_FLAMER1},	// short reach; burns everything in front of him
 };
 static int CurGun = GUN_PISTOL;
 static int Owned = (1 << GUN_COUNT) - 1;		// guns that can be picked: all in the arena; in the war, what was bought
@@ -118,6 +121,12 @@ static bool MouseFree;
 // each one landed. That is the exact aim, wherever the camera is. Without them, aim from the window centre.
 static COORDINATE ClickAt;
 static long ClickFrame = -1000;
+static long FlareUntil, FlareReady;		// vehicle.inl: flares burning until, ready again at
+static int Decoyed;						// missiles flares drew off, for the tests
+static int RepairPct = -1;				// the ride's health while a repair pad mends it; -1 when not
+static TARGET TestVictim = TARGET_NONE;		// tests: the soldier put_soldier placed
+static bool ViewChosen;					// the start: fog of war or the whole map picked
+static bool AimLearned;					// the last aim came from the learned view: the cursor's own spot
 static int ViewK16;					// leptons a pixel, in 1/16ths; 0 until learned
 static bool ViewAnchored;
 // A clock in real time, in game frames' worth (15 a second) however fast the game runs: countdowns the player reads.
@@ -174,6 +183,7 @@ void Read_Scenario(char const * ini_buffer)
 	ClickAt = 0;
 	ClickFrame = -1000;
 	Clock = 0; ClockTick = 0; ClockMs = 0;
+	FlareUntil = FlareReady = 0; Decoyed = 0;
 	ClicksSeen = false;
 	ViewK16 = 0; ViewAnchored = false;
 	CameraAt = 0;
@@ -590,7 +600,7 @@ static bool Aim_Point(COORDINATE & at)
 	return TestAimX != 0 || TestAimY != 0;
 #else
 	if (Input.Width <= 0) return false;
-	if (View_Point(Input.CursorX, Input.CursorY, View_Centre(), at)) return true;
+	if (View_Point(Input.CursorX, Input.CursorY, View_Centre(), at)) { AimLearned = true; return true; }
 	int dx = Input.CursorX - Input.Width / 2, dy = Input.CursorY - Input.Height / 2;
 	if (dx == 0 && dy == 0) return false;
 	at = XY_Coord(Coord_X(from) + dx * 16, Coord_Y(from) + dy * 16);		// only the direction matters
@@ -684,22 +694,32 @@ static TARGET Trace(COORDINATE from, COORDINATE to)
 		COORDINATE p = XY_Coord(Coord_X(from) + dx * i / steps, Coord_Y(from) + dy * i / steps);
 		CELL c = Coord_Cell(p);
 		if (!Map.In_Radar(c)) return ::As_Target(c);
-		for (ObjectClass * o = Map[c].Cell_Occupier(); o != NULL; o = o->Next) {
-			if (o == Hero || !o->Is_Techno() || o->What_Am_I() == RTTI_BUILDING) continue;
-			int reach = o->What_Am_I() == RTTI_INFANTRY ? 0x58 : 0x90;
-			if (Distance(p, o->Center_Coord()) > reach) continue;
-			bool tried = false;
-			for (int k = 0; k < passed; k++) if (Passed[k] == o) tried = true;
-			if (tried) continue;
-			if (passed < 8) Passed[passed++] = o;
-			LastChance = Hit_Chance(Distance(from, o->Center_Coord()));
-			if (Roll(1, 100) <= LastChance) return o->As_Target();
-			Misses++;
+		// Anyone close to the line, in this cell or the ones round it: a line near a cell's edge passes soldiers
+		// and vehicles standing just over it.
+		for (int ny = -1; ny <= 1; ny++) {
+			for (int nx = -1; nx <= 1; nx++) {
+				CELL n = XY_Cell(Cell_X(c) + nx, Cell_Y(c) + ny);
+				if (!Map.In_Radar(n)) continue;
+				for (ObjectClass * o = Map[n].Cell_Occupier(); o != NULL; o = o->Next) {
+					if (o == Hero || !o->Is_Techno() || o->What_Am_I() == RTTI_BUILDING) continue;
+					int reach = o->What_Am_I() == RTTI_INFANTRY ? 0x58 : 0x90;
+					if (Distance(p, o->Center_Coord()) > reach) continue;
+					bool tried = false;
+					for (int k = 0; k < passed; k++) if (Passed[k] == o) tried = true;
+					if (tried) continue;
+					if (passed < 8) Passed[passed++] = o;
+					LastChance = Hit_Chance(Distance(from, o->Center_Coord()));
+					if (Roll(1, 100) <= LastChance) return o->As_Target();
+					Misses++;
+				}
+			}
 		}
 		if (c == first) continue;
 		BuildingClass * b = Map[c].Cell_Building();
 		if (b != NULL) return b->As_Target();
-		if (Blocks(c)) return ::As_Target(c);
+		// Trees and walls stop the shot only where it goes through them, not where it clips a cell's corner.
+		COORDINATE mid = Cell_Coord(c);
+		if (Blocks(c) && abs(Coord_X(p) - Coord_X(mid)) < 0x60 && abs(Coord_Y(p) - Coord_Y(mid)) < 0x60) return ::As_Target(c);
 	}
 	// Nothing hit: end on the cell near full range whose centre lies closest to the line, so the tracer (which flies
 	// to a cell's centre) is drawn along the line that was aimed.
@@ -731,8 +751,93 @@ static COORDINATE Along(COORDINATE from, COORDINATE at, int length, int turn)
 	return XY_Coord(Coord_X(from) + (int)(dx * length / len), Coord_Y(from) + (int)(dy * length / len));
 }
 
+static bool Hostile(TechnoClass const * t)
+{
+	HouseClass * p = Player();
+	return t != NULL && t != Hero && p != NULL && t->House != p && !p->Is_Ally(t->House->Class->House);
+}
+
+// The rocket launcher: a homing rocket at the enemy vehicle or aircraft nearest the aim point (a soldier if no vehicle
+// is near), or at the ground there.
+static void Fire_Rocket(COORDINATE from, COORDINATE at)
+{
+	Gun const & g = Held_Gun();
+	if (Distance(from, at) > g.Range) at = Along(from, at, g.Range, 0);
+	TARGET target = TARGET_NONE;
+	int best = 0x0180;
+	for (int pass = 0; pass < 2 && target == TARGET_NONE; pass++) {
+		for (int i = 0; i < (pass == 0 ? Units.Count() + Aircraft.Count() : Infantry.Count()); i++) {
+			TechnoClass * t = pass == 1 ? (TechnoClass *)Infantry.Ptr(i) : (i < Units.Count() ? (TechnoClass *)Units.Ptr(i) : (TechnoClass *)Aircraft.Ptr(i - Units.Count()));
+			if (!t->IsActive || t->IsInLimbo || t->Strength <= 0 || !Hostile(t)) continue;
+			int d = Distance(at, t->Center_Coord());
+			if (d < best) { best = d; target = t->As_Target(); }
+		}
+	}
+	if (target == TARGET_NONE) {
+		BuildingClass * b = Map[Coord_Cell(at)].Cell_Building();
+		target = b != NULL && Hostile(b) ? b->As_Target() : ::As_Target(Coord_Cell(at));
+	}
+	DirType dir = Direction256(from, at);
+	BulletClass * rocket = new BulletClass(Weapons[WEAPON_DRAGON].Fires);
+	if (rocket == NULL) return;
+	rocket->Assign_Target(target);
+	if (!rocket->Unlimbo(Coord_Move(from, dir, 0x0040), dir)) { delete rocket; return; }
+	rocket->Payback = Hero;
+	rocket->Strength = (short)g.Damage;
+	if (!Is_Target_Cell(target)) Hits++;
+	AimDir = dir;
+}
+
+// The flamethrower: everyone in a narrow cone out to its short reach. Soldiers burn to death at once; vehicles take
+// a heavy blast.
+static void Fire_Flame(COORDINATE from, COORDINATE at)
+{
+	Gun const & g = Held_Gun();
+	DirType dir = Direction256(from, at);
+	new AnimClass((AnimType)(ANIM_FLAME_N + Dir_Facing(dir)), Coord_Move(from, dir, 0x0040));
+	new AnimClass(ANIM_NAPALM1, Coord_Move(from, dir, g.Range * 3 / 4));
+	for (int pass = 0; pass < 2; pass++) {
+		int count = pass == 0 ? Infantry.Count() : Units.Count();
+		for (int i = count - 1; i >= 0; i--) {
+			TechnoClass * t = pass == 0 ? (TechnoClass *)Infantry.Ptr(i) : (TechnoClass *)Units.Ptr(i);
+			if (!t->IsActive || t->IsInLimbo || t->Strength <= 0 || !Hostile(t)) continue;
+			int d = Distance(from, t->Center_Coord());
+			if (d > g.Range + 0x0040) continue;
+			int off = abs((int)(signed char)(Direction256(from, t->Center_Coord()) - dir));
+			if (d > 0x0080 && off > 16) continue;
+			if (!Clear_Line(from, t->Center_Coord())) continue;
+			int damage = pass == 0 ? t->Strength * 10 + 200 : FLAME_VEHICLE_DAMAGE;
+			t->Take_Damage(damage, 0, pass == 0 ? WARHEAD_HE : WARHEAD_AP, Hero);
+			Hits++;
+		}
+	}
+	for (int i = Buildings.Count() - 1; i >= 0; i--) {		// buildings: any cell of one inside the flame
+		BuildingClass * b = Buildings.Ptr(i);
+		if (!b->IsActive || b->IsInLimbo || b->Strength <= 0 || !Hostile(b)) continue;
+		bool caught = false;
+		for (int step = 0x0080; step <= g.Range && !caught; step += 0x0080) caught = Map[Coord_Cell(Coord_Move(from, dir, step))].Cell_Building() == b;
+		if (!caught) continue;
+		int damage = FLAME_BUILDING_DAMAGE;
+		b->Take_Damage(damage, 0, WARHEAD_HE, Hero);
+		Hits++;
+	}
+	AimDir = dir;
+}
+
 static void Fire(COORDINATE at)
 {
+	if (CurGun == GUN_ROCKET || CurGun == GUN_FLAME) {
+		COORDINATE from = Hero->Center_Coord();
+		if (CurGun == GUN_ROCKET) Fire_Rocket(from, at); else Fire_Flame(from, at);
+		Sound_Effect(Held_Gun().Sound, from);
+		Gun_Noise(from, 8);
+		Shots++;
+		LastShot = Frame;
+		Hero->PrimaryFacing.Set(AimDir);
+		if (Prone) { if (!Moving) Hero->Do_Action(DO_FIRE_PRONE, true); }
+		else if (!Moving) Hero->Do_Action(DO_FIRE_WEAPON, true);
+		return;
+	}
 	COORDINATE from = Hero->Center_Coord();
 	Gun const & g = Held_Gun();
 	COORDINATE end = Along(from, at, g.Range, Tune.Spread ? Roll(-Tune.Spread, Tune.Spread) : 0);	// flies until it hits something
@@ -776,7 +881,7 @@ static void Throw(COORDINATE at, bool exact)
 	DirType dir = Direction256(from, at);
 	int dist = exact ? max(0x0100, min(Distance(from, at), Tune.GrenadeRange)) : Throw_Distance();
 	COORDINATE land = Coord_Move(from, dir, dist);
-	land = Coord_Move(land, (DirType)Roll(0, 255), Roll(0, dist / 10));		// a little scatter, more the further it goes
+	land = Coord_Move(land, (DirType)Roll(0, 255), Roll(0, dist / 24));		// a little scatter, more the further it goes
 	CELL c = Coord_Cell(land);
 	if (!Map.In_Radar(c)) return;
 	BulletClass * bullet = new BulletClass(BULLET_HERO_GRENADE);
@@ -824,6 +929,17 @@ bool Mouse(int input_event, COORDINATE where)
 }
 
 /* ---------------------------------------------------------------- sight */
+// The start's choice: fog of war (line of sight), or the whole map shown for good (the mod's sight off).
+static void Choose_View(HouseClass * player, bool all)
+{
+	ViewChosen = true;
+	if (!all) { SightMode = SIGHT_LOS; return; }
+	SightMode = SIGHT_OFF;
+	if (player == NULL) return;
+	for (int y = Map.MapCellY; y < Map.MapCellY + Map.MapCellHeight; y++)
+		for (int x = Map.MapCellX; x < Map.MapCellX + Map.MapCellWidth; x++) Map.Map_Cell(XY_Cell(x, y), player, false);
+}
+
 static void Update_Sight(HouseClass * player)
 {
 	if (SightMode == SIGHT_OFF) return;
@@ -1016,12 +1132,15 @@ static void Toggles(void)
 static bool Aim(COORDINATE & at, bool & exact)
 {
 	exact = false;
+	AimLearned = false;
 	if (ClicksSeen && Frame - ClickFrame <= 4 && ClickAt != 0 && Distance(Body()->Center_Coord(), ClickAt) >= 0x0020) {
 		at = ClickAt;
 		exact = true;
 		return true;
 	}
-	return Aim_Point(at);			// no fresh click (the game missed some): toward the cursor from the window centre
+	bool ok = Aim_Point(at);		// no fresh click (the game missed some): the learned view, or from the window centre
+	exact = AimLearned;
+	return ok;
 }
 
 /*
@@ -1065,7 +1184,7 @@ static void Camera(HouseClass * player)
 }
 
 // 1 2 3 4 pick a gun, Q the next one. A gun switched to is ready after half its own wait, or the wait in hand.
-static int LastKeys;
+static int LastKeys, LastDigits;
 static void Switch_Gun(void)
 {
 	int pressed = Input.Keys & ~LastKeys;
@@ -1076,6 +1195,10 @@ static void Switch_Gun(void)
 	if (pressed & OPS_KEY_WEAPON2) want = GUN_SMG;
 	if (pressed & OPS_KEY_WEAPON3) want = GUN_RIFLE;
 	if (pressed & OPS_KEY_WEAPON4) want = GUN_SNIPER;
+	int digits = Input.Digits & ~LastDigits;
+	LastDigits = Input.Digits;
+	if (digits & (1 << 5)) want = GUN_ROCKET;
+	if (digits & (1 << 6)) want = GUN_FLAME;
 	if (pressed & OPS_KEY_NEXT_WEAPON) {
 		want = CurGun;
 		for (int step = 1; step < GUN_COUNT; step++) if (Owned & (1 << ((CurGun + step) % GUN_COUNT))) { want = (CurGun + step) % GUN_COUNT; break; }
@@ -1118,6 +1241,7 @@ static void Hud_Send(HouseClass * player)
 	OpsView v;
 	memset(&v, 0, sizeof(v));
 	v.Size = sizeof(v);
+	v.Heading = -1;
 	if (Hero_Alive()) { v.Health = Hero->Strength; v.MaxHealth = Hero->Class_Of().MaxStrength; }
 	strcpy(v.Weapon, Held_Gun().Name);
 	v.WeaponSlot = CurGun;
@@ -1189,7 +1313,9 @@ void AI(void)
 
 	if (Ride_AI(player)) {
 		TechnoClass * v = Riding();
-		if (v != NULL && !FireLatch) {
+		if (v != NULL && Is_Harvester(v)) {
+			if (Input.Keys & OPS_KEY_FIRE) { if (!FireLatch) Harvest(v, player); }
+		} else if (v != NULL && !FireLatch) {
 			if ((Input.Keys & OPS_KEY_FIRE) && Aim(at, exact)) Ride_Fire(v, 0, at);
 			if ((Input.Keys & OPS_KEY_GRENADE) && Aim(at, exact)) Ride_Fire(v, 1, at);
 		}
@@ -1314,7 +1440,15 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 	}
 	if (!strcmp(cmd, "expect_rolled")) { _snprintf(out, size, "hits=%d misses=%d", Hits, Misses); return Hits + Misses >= a; }
 	// The war map
-	if (!strcmp(cmd, "side")) { HouseClass * p = Player(); if (!p || Side != HOUSE_NONE) return 0; Close_Menu(); Choose_Side(a == 2 ? HOUSE_BAD : HOUSE_GOOD); _snprintf(out, size, "side=%s officers=%d", Side_Name(Side), OfficerCount); return Hero_Alive(); }
+	if (!strcmp(cmd, "expect_mapped")) {			// expect_mapped P: at least P percent of the map is open to the player
+		HouseClass * p = Player(); if (!p) return 0;
+		int n = 0, open = 0;
+		for (int y = Map.MapCellY; y < Map.MapCellY + Map.MapCellHeight; y++)
+			for (int x = Map.MapCellX; x < Map.MapCellX + Map.MapCellWidth; x++) { n++; if (Map[XY_Cell(x, y)].Is_Mapped(p)) open++; }
+		_snprintf(out, size, "mapped=%d%%", n ? open * 100 / n : 0);
+		return n && open * 100 / n >= a;
+	}
+	if (!strcmp(cmd, "side")) { HouseClass * p = Player(); if (!p || Side != HOUSE_NONE) return 0; ViewChosen = true; Close_Menu(); Choose_Side(a == 2 ? HOUSE_BAD : HOUSE_GOOD); _snprintf(out, size, "side=%s officers=%d", Side_Name(Side), OfficerCount); return Hero_Alive(); }
 	if (!strcmp(cmd, "expect_menu")) { _snprintf(out, size, "menu=%d rows=%d", MenuOpen, RowCount); return MenuOpen == a; }
 	if (!strcmp(cmd, "use")) { HouseClass * p = Player(); if (!p) return 0; Use(p); _snprintf(out, size, "menu=%d riding=%d hijack=%d", MenuOpen, RideTarget != TARGET_NONE, HijackOf != TARGET_NONE); return 1; }
 	if (!strcmp(cmd, "pick")) { HouseClass * p = Player(); if (!p || a < 1 || a > RowCount) return 0; int before = Bought; _snprintf(out, size, "%s", Rows[a - 1].Text); Buy(a - 1, p); return Bought > before; }
@@ -1384,6 +1518,68 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		int wx = Coord_X(cam) + (a - 400) * 10, wy = Coord_Y(cam) + (b - 300) * 10;
 		_snprintf(out, size, "ok=%d at=%d,%d want=%d,%d k16=%d", ok, Coord_X(at), Coord_Y(at), wx, wy, ViewK16);
 		return ok && abs(Coord_X(at) - wx) <= 2 && abs(Coord_Y(at) - wy) <= 2;
+	}
+	if (!strcmp(cmd, "missile")) {				// missile: a SAM missile fired at the ride from a few cells north
+		TechnoClass * v = Riding();
+		if (v == NULL) return 0;
+		BulletClass * m = new BulletClass(BULLET_SAM);
+		if (m == NULL) return 0;
+		m->Assign_Target(v->As_Target());
+		m->Strength = 50;
+		COORDINATE from = Coord_Move(v->Center_Coord(), DIR_N, 0x0500);
+		if (!m->Unlimbo(from, DIR_S)) { delete m; return 0; }
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_decoyed")) { _snprintf(out, size, "decoyed=%d", Decoyed); return Decoyed >= a; }	// expect_decoyed N: flares drew off N missiles
+	if (!strcmp(cmd, "ride_hurt")) { TechnoClass * v = Riding(); if (v == NULL) return 0; v->Strength = (short)max(1, v->Strength * (100 - a) / 100); return 1; }	// ride_hurt P: knock P percent off the ride
+	if (!strcmp(cmd, "expect_ride_hp")) {		// expect_ride_hp LO HI: the ride's health, percent of full
+		TechnoClass * v = Riding();
+		if (v == NULL) return 0;
+		int pct = v->Strength * 100 / v->Techno_Type_Class()->MaxStrength;
+		_snprintf(out, size, "ride_hp=%d%% repairing=%d", pct, RepairPct);
+		return pct >= a && pct <= b;
+	}
+	if (!strcmp(cmd, "expect_load")) { TechnoClass * v = Riding(); int n = Is_Harvester(v) ? ((UnitClass *)v)->Tiberium : -1; _snprintf(out, size, "load=%d", n); return n >= a && (b == 0 || n <= b); }	// expect_load LO HI: steps of Tiberium in the harvester
+	if (!strcmp(cmd, "tiberium_here")) { TechnoClass * v = Riding(); if (v == NULL) return 0; CELL c = Coord_Cell(v->Coord); Map[c].Overlay = OVERLAY_TIBERIUM12; Map[c].OverlayData = 11; Map[c].Recalc_Attributes(); return Map[c].Land_Type() == LAND_TIBERIUM; }	// tiberium_here: a full Tiberium patch under the ride
+	if (!strcmp(cmd, "ride_to")) { TechnoClass * v = Riding(); if (v == NULL) return 0; v->Mark(MARK_UP); v->Coord = Cell_Coord(XY_Cell(a, b)); v->Mark(MARK_DOWN); return 1; }	// ride_to X Y: put the ride there at once
+	if (!strcmp(cmd, "expect_trace_all")) {		// expect_trace_all R: a soldier R cells off in each of 32 directions can be hit
+		if (!Hero_Alive()) return 0;
+		HouseClass * p = Player();
+		HousesType foe = Foe != HOUSE_NONE ? Foe : (p != NULL && p->Class->House == HOUSE_GOOD ? HOUSE_BAD : HOUSE_GOOD);
+		COORDINATE from = Hero->Center_Coord();
+		int placed = 0, good = 0;
+		char missed[128] = "";
+		for (int d = 0; d < 32; d++) {
+			InfantryClass * t = new InfantryClass(INFANTRY_E1, foe);
+			if (t == NULL) continue;
+			if (!Scan_Place_Object(t, Coord_Cell(Coord_Move(from, (DirType)(d * 8), a * 256)))) { delete t; continue; }
+			if (!Clear_Line(from, t->Center_Coord())) { t->Limbo(); delete t; continue; }	// behind a wall: not a fair shot
+			placed++;
+			bool hit = false;
+			for (int k = 0; k < 30 && !hit; k++) hit = Trace(from, Along(from, t->Center_Coord(), 12 * 256, 0)) == t->As_Target();
+			if (hit) good++;
+			else if (strlen(missed) < 100) sprintf(missed + strlen(missed), " %d", d * 8);
+			t->Limbo();
+			delete t;
+		}
+		_snprintf(out, size, "hit %d of %d; missed at%s", good, placed, missed);
+		return placed > 12 && good == placed;
+	}
+	if (!strcmp(cmd, "own_all")) { Owned = (1 << GUN_COUNT) - 1; return 1; }		// own_all: every gun
+	if (!strcmp(cmd, "put_soldier")) {			// put_soldier X Y: an enemy rifleman there, watched by expect_flamed
+		HouseClass * p = Player(); if (!p) return 0;
+		HousesType foe = Foe != HOUSE_NONE ? Foe : HOUSE_BAD;
+		TechnoClass * t = Put(foe, "E1", XY_Cell(a, b), MISSION_SLEEP);
+		TestVictim = t != NULL ? t->As_Target() : TARGET_NONE;
+		return t != NULL;
+	}
+	if (!strcmp(cmd, "expect_flamed")) { bool dead = TestVictim != TARGET_NONE && Alive(TestVictim) == NULL; _snprintf(out, size, "victim dead=%d", dead); return dead; }
+	if (!strcmp(cmd, "expect_hurt_at")) {		// expect_hurt_at X Y: the unit on that cell is hurt (or gone)
+		TechnoClass * t = NULL;
+		for (ObjectClass * o = Map[XY_Cell(a, b)].Cell_Occupier(); o != NULL; o = o->Next) if (o->What_Am_I() == RTTI_UNIT) t = (TechnoClass *)o;
+		int hp = t != NULL ? t->Strength : 0, max_hp = t != NULL ? t->Techno_Type_Class()->MaxStrength : 1;
+		_snprintf(out, size, "hp=%d of %d", hp, max_hp);
+		return hp < max_hp;
 	}
 	if (!strcmp(cmd, "expect_sams")) {			// expect_sams G N: GDI (G 0) or Nod (G 1) has at least N SAM sites standing
 		int n = 0;

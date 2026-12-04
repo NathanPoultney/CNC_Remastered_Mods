@@ -1,0 +1,13 @@
+# args: @map=Mercenary --ai 1 --frames 200
+# Flares: a SAM missile after the Orca chases the flares instead and the Orca comes through unhurt.
+4 side 1
+5 teleport 26 113
+6 use
+7 expect_riding 1
+60 expect_altitude 24
+61 missile
+62 keys 131072
+63 keys 0
+64 missile
+70 expect_decoyed 2
+130 expect_ride_hp 100 100

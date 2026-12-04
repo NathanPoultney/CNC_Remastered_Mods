@@ -24,13 +24,15 @@ rebuilds its towers one at a time. Bases and villages never change hands.
 communications centre, an advanced power plant and four SAM sites inside a ring of concrete with no way in. Nothing
 can damage them and they can't be sold, and the Sell and Repair buttons stay off.
 
-At the start a menu asks which side you fight for (1 GDI, 2 Nod). You arrive in that base with a pistol and $2000. The
+At the start a menu asks how you want to see the map (1 fog of war, 2 the whole map always visible; F6 changes it
+later), then which side you fight for (1 GDI, 2 Nod). You arrive in that base with a pistol and $2000. The
 other side has seven officers spread over the map (ordinary soldiers with a red flag over them), each with bodyguards and sometimes a vehicle, and a general in their
 base. Names and ranks are new every match. Kill all of them to win.
 
 | Key | What it does |
 |---|---|
-| E | Use what is next to you: a shop, an informant, a vehicle. In a vehicle: get out (a helicopter lands first). |
+| E | Use what is next to you: a vehicle, a defence to man, a shop, an informant. In a vehicle or a defence: get out (a helicopter lands first). |
+| F | In a helicopter: flares. For three seconds every homing missile after it chases the flares instead; then twelve seconds to reload. |
 | E, then W A S D | Next to an enemy vehicle: hijack it. Press the three keys it asks for, each within about a second. A wrong or slow key and the driver throws you off (hurt) and turns on you. |
 | T | Ready the next air support in stock (again for the next kind); the next left click calls it in there. |
 | H | The hit list: every enemy officer, dead or alive, where the known ones are, and how far. Pick one to mark him on the radar. |
@@ -40,7 +42,7 @@ Your side's buildings are shops: walk up to one and press E.
 
 | Building | Sells |
 |---|---|
-| Barracks / Hand of Nod | SMG $500, assault rifle $1000, sniper rifle $1800, grenades, body armour (soaks half of each hit), medkit |
+| Barracks / Hand of Nod | SMG $500, assault rifle $1000, sniper rifle $1800, rocket launcher $2500, flamethrower $1500, grenades, body armour (soaks half of each hit), medkit |
 | Weapons factory / Airstrip | GDI: Hum-vee, APC, medium tank, rocket launcher, mammoth tank. Nod: buggy, recon bike, light tank, flame tank, artillery, stealth tank |
 | Helipad | Orca (GDI) or Apache (Nod), Chinook |
 | Communications centre | Contracts, and air support: artillery barrage, A-10 napalm, carpet bombing, the ion cannon (GDI) or a nuke (Nod), and a supply drop ($800: full health, 12 grenades, body armour and a jeep or buggy, where you call it) |
@@ -83,6 +85,20 @@ a tracer. Tanks run soldiers over. Helicopters climb when entered, turn smoothly
 see further, and land with E. If the ride is destroyed the Commando crawls out hurt. A vehicle that hits the Commando
 knocks him aside instead of squashing him.
 
+**Defences.** Your side's guard towers, advanced guard towers, gun turrets, obelisks and SAM sites can be manned: walk
+up and press E. The mouse aims and fires them and their kills are yours; they stay your side's. Each base has four
+SAM sites.
+
+**Repairs.** Each base has a repair facility: park a ground vehicle beside it and it is mended, free, while your side
+will deal with you.
+
+**Harvesters.** In a harvester, hold the left mouse button on Tiberium to fill it (28 steps); left mouse beside one of
+your side's refineries sells the load, $25 a step.
+
+**The compass** along the top shows the way the Commando faces, with a marker and the distance for each contract (yellow),
+the most wanted (red) and your base (green). Contracts and the most wanted are also pinged on the radar every few
+seconds, but only where you have seen the ground.
+
 Air support you call in plays in slow motion for a moment as it lands: when the napalm drops, the ion beam strikes or the shells hit.
 
 At the communications centre, contracts and air support are listed under their own headings.
@@ -94,7 +110,7 @@ At the communications centre, contracts and air support are listed under their o
 | W A S D | Move. Shift runs. He speeds up and slows down smoothly (`Accel`, `Brake`). Walls and buildings stop you; you slide along them. |
 | C | Go prone, or get up. Prone he aims half as well again (up to 99%) but crawls very slowly (`ProneSpeed`). The hotbar shows PRONE. |
 | Left mouse button (hold) | Fire toward the cursor. Tracer rounds fly until they hit something. |
-| 1 2 3 4, Q | Pistol, SMG, assault rifle, sniper rifle; Q picks the next one |
+| 1 2 3 4 5 6, Q | Pistol, SMG, assault rifle, sniper rifle, rocket launcher, flamethrower; Q picks the next one |
 | Right mouse button or G | Throw a grenade toward the cursor. It arcs over walls; the further the cursor from the centre, the further it goes. |
 | F5 | Camera: follows smoothly (eases after him and looks a little ahead; `CameraLerp`, `CameraLead`, `CameraBox` tune it), follows tightly, free |
 | F6 | Sight: line of sight (out of sight goes dark), explored ground stays open, off (the game's own) |
@@ -130,6 +146,8 @@ Tuning lives in the map's `[CommandoOps]` section: `Speed` (16), `RunSpeed` (26)
 | SMG | 3.75 | 12 | 88%, 1.5 cells | 50%, 7 cells | 6% |
 | Assault rifle | 1.9 | 25 | 95%, 3 cells | 72%, 10 cells | 12% |
 | Sniper rifle | 0.5 | 110 | 99%, 5 cells | 92%, 12 cells | 30% |
+| Rocket launcher | 0.4 | 100 | homing: the vehicle or aircraft nearest the aim, 10 cells | | |
+| Flamethrower | 1.25 | kills a soldier; 120 to a vehicle, 150 to a building | never misses, 2.5 cells | | |
 
 The test map is 62 by 62 cells inside the border, with the arena in the middle; it is stored on the same 128-cell grid.
 

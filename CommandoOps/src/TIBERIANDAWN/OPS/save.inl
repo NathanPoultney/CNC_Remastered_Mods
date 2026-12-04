@@ -28,7 +28,7 @@ static SaveItem const SaveItems[] = {
 	SAVE_ITEM(Holds), SAVE_ITEM(Retakes), SAVE_ITEM(NextRefill), SAVE_ITEM(NextHoldCheck), SAVE_ITEM(NextRetake),
 	// vehicle.inl, support.inl, menu.inl
 	SAVE_ITEM(RideLast), SAVE_ITEM(Landing), SAVE_ITEM(Stock), SAVE_ITEM(Blasts), SAVE_ITEM(BlastCount),
-	SAVE_ITEM(Strikes), SAVE_ITEM(Drop), SAVE_ITEM(EndShown), SAVE_ITEM(Prone), SAVE_ITEM(Clock),
+	SAVE_ITEM(Strikes), SAVE_ITEM(Drop), SAVE_ITEM(EndShown), SAVE_ITEM(Prone), SAVE_ITEM(Clock), SAVE_ITEM(FlareUntil), SAVE_ITEM(FlareReady), SAVE_ITEM(ViewChosen),
 };
 
 bool Save(FileClass & file)

@@ -1,0 +1,19 @@
+# args: @map=Mercenary --ai 1 --frames 200
+# Harvesters: hold left mouse on Tiberium to fill up, then left mouse beside a GDI refinery sells the load.
+4 side 1
+5 teleport 30 100
+6 put 10 34100
+7 vehicles 2
+10 teleport 33 100
+11 use
+12 expect_riding 1
+13 tiberium_here
+14 keys 32
+60 keys 0
+61 expect_load 6 28
+62 ride_to 32 118
+63 cash 0
+64 keys 32
+68 keys 0
+70 expect_load 0 1
+71 expect_cash 275

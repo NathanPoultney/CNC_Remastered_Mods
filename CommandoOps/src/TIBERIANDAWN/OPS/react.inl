@@ -260,7 +260,7 @@ static void Post_Wanted(void)
 	char text[160];
 	sprintf(text, "MOST WANTED: %s is at %s. $%d if he's dead within three minutes!", Wanted.Name, Areas[area].Name, Wanted.Reward);
 	Tell(text, 8);
-	Ping(t->Center_Coord());
+	Ping_Seen(t->Center_Coord());
 }
 
 static long WantedPinged = -1;
@@ -290,7 +290,7 @@ static void Wanted_AI(HouseClass * p)
 		Wanted.Who = TARGET_NONE;
 	} else if ((Wanted.Until - Clock) / (15 * Second) != WantedPinged) {		// a ping every 15 seconds
 		WantedPinged = (Wanted.Until - Clock) / (15 * Second);
-		Ping(t->Center_Coord());
+		Ping_Seen(t->Center_Coord());
 	}
 }
 

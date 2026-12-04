@@ -80,6 +80,7 @@ class BulletClass :	public ObjectClass,
 		static void Init(void);
 
 		virtual void Assign_Target(TARGET target) {TarCom = target;};
+		TARGET Ops_Target(void) const {return TarCom;};	// OPS: what it is after (flares draw missiles off)
 		virtual bool Unlimbo(COORDINATE , DirType facing = DIR_N);
 		virtual LayerType In_Which_Layer(void) const {return LAYER_TOP;};
 		virtual ObjectTypeClass const & Class_Of(void) const {return *Class;};

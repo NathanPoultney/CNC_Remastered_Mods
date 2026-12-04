@@ -1,0 +1,12 @@
+# args: @map=Mercenary --ai 1 --frames 200
+# Repair pads: a damaged jeep parked beside the GDI repair pad is mended back to full.
+4 side 1
+5 teleport 16 121
+6 put 8 17120
+7 vehicles 2
+10 teleport 16 120
+11 use
+12 expect_riding 1
+13 ride_hurt 50
+14 expect_ride_hp 45 55
+150 expect_ride_hp 100 100

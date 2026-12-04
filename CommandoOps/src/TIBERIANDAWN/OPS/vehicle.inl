@@ -62,8 +62,44 @@ static TechnoClass * Near_Ride(void)
 	return best;
 }
 
+/*
+** Defences the Commando can man: his side's (or an ally's) guard towers, gun turrets, obelisks and SAM sites. Inside,
+** the building is his body like a ride: it stops picking targets of its own, the mouse aims and fires it, and its kills
+** are his. It stays his side's building.
+*/
+static bool Is_Post(TechnoClass const * t) { return t != NULL && t->What_Am_I() == RTTI_BUILDING; }
+
+static bool Can_Man(BuildingClass const * b, HouseClass * player)
+{
+	if (b == NULL || !b->IsActive || b->IsInLimbo || b->Strength <= 0 || Keep_Building(b)) return false;
+	StructType s = *b;
+	if (s != STRUCT_GTOWER && s != STRUCT_ATOWER && s != STRUCT_TURRET && s != STRUCT_OBELISK && s != STRUCT_SAM) return false;
+	HousesType h = b->House->Class->House;
+	return b->House == player || h == Side || player->Is_Ally(h);
+}
+
+static BuildingClass * Near_Post(HouseClass * player)
+{
+	BuildingClass * best = NULL;
+	int best_d = 0x0200;
+	COORDINATE at = Hero->Center_Coord();
+	for (int i = 0; i < Buildings.Count(); i++) {
+		BuildingClass * b = Buildings.Ptr(i);
+		if (!Can_Man(b, player)) continue;
+		int d = Distance(at, b->Center_Coord());
+		if (d < best_d) { best_d = d; best = b; }
+	}
+	return best;
+}
+
 static void Park(TechnoClass * v)
 {
+	if (Is_Post(v)) {							// a defence: stops looking for targets of its own
+		v->Assign_Target(TARGET_NONE);
+		v->Assign_Mission(MISSION_SLEEP);
+		v->Commence();
+		return;
+	}
 	FootClass * f = (FootClass *)v;
 	f->Assign_Target(TARGET_NONE);
 	f->Assign_Destination(TARGET_NONE);
@@ -74,7 +110,7 @@ static void Park(TechnoClass * v)
 
 static void Get_In(TechnoClass * v, HouseClass * player)
 {
-	if (v->House != player) v->Captured(player);
+	if (v->House != player && !Is_Post(v)) v->Captured(player);
 	Standing_Sync(player);						// taking a ride is not a kill
 	Park(v);
 	if (Prone) { Prone = false; Hero->IsProne = false; }
@@ -91,7 +127,8 @@ static void Get_In(TechnoClass * v, HouseClass * player)
 		a->Fly_Speed(0, MPH_IMMOBILE);
 	}
 	char text[96];
-	sprintf(text, "In the %s. Left mouse fires, right mouse the second weapon. E to get out.", Name_Of(v));
+	if (Is_Post(v)) sprintf(text, "Manning the %s. Left mouse fires. E to get out.", Name_Of(v));
+	else sprintf(text, "In the %s. Left mouse fires, right mouse the second weapon. E to get out.", Name_Of(v));
 	Tell(text, 4);
 }
 
@@ -119,9 +156,8 @@ static bool Get_Out(bool forced)
 	Hero->Commence();
 	Landing = false;
 	if (v != NULL) {
-		FootClass * f = (FootClass *)v;
-		f->Assign_Mission(MISSION_GUARD);
-		f->Commence();
+		v->Assign_Mission(MISSION_GUARD);
+		v->Commence();
 	}
 	return true;
 }
@@ -129,7 +165,7 @@ static bool Get_Out(bool forced)
 // Point a ride. Aircraft are drawn, and launch their missiles, along a second facing of their own: turn that too.
 static void Face(TechnoClass * v, DirType dir)
 {
-	((FootClass *)v)->PrimaryFacing.Set(dir);
+	v->PrimaryFacing.Set(dir);
 	if (Is_Flyer(v)) ((AircraftClass *)v)->SecondaryFacing.Set(dir);
 }
 
@@ -277,6 +313,7 @@ static bool Ride_Fire(TechnoClass * v, int which, COORDINATE at)
 	else if (!Moving || Is_Flyer(v)) Face(v, dir);
 	if (tc.MaxAmmo > 0) v->Ammo = tc.MaxAmmo;		// the Commando's rides never run dry
 	BulletClass * b = v->Fire_At(target, which);
+	if (b != NULL && Is_Post(v)) b->Payback = Hero;	// a manned defence's kills are his
 	if (b != NULL && b->Class->IsInvisible) {		// machine guns hit at once with an unseen round: show a tracer too
 		BulletClass * t = new BulletClass(BULLET_TRACER);
 		if (t != NULL) {
@@ -398,6 +435,124 @@ bool Run_Over(TechnoClass * by, ObjectClass * victim)
 }
 
 // Each frame in a ride: keep it alive and steered. False when the Commando is out of it.
+/*
+** Flares. F in the air throws them: for three seconds every homing missile after the aircraft (the ones on the way and
+** any fired meanwhile) chases a flare instead and goes off a few cells away. Then they take twelve seconds to reload.
+*/
+enum { FLARE_TIME = 3 * TICKS_PER_SECOND, FLARE_RELOAD = 12 * TICKS_PER_SECOND };
+
+static void Flare(TechnoClass * v)
+{
+	if (!Is_Flyer(v) || Altitude_Of(v) == 0) return;
+	if (Frame < FlareReady) { Tell("Flares reloading.", 1); return; }
+	FlareUntil = Frame + FLARE_TIME;
+	FlareReady = Frame + FLARE_RELOAD;
+	Sound_Effect(VOC_TOSS, v->Center_Coord());
+	Tell("Flares!", 1);
+}
+
+static void Flare_AI(TechnoClass * v)
+{
+	if (Frame >= FlareUntil || !Is_Flyer(v)) return;
+	COORDINATE here = v->Center_Coord();
+	if ((Frame & 1) == 0) {					// the flares, dropping away behind it
+		COORDINATE spot = Coord_Add(Coord_Move(here, (DirType)Roll(0, 255), Roll(0x0040, 0x0100)), XYP_Coord(0, -Altitude_Of(v)));
+		new AnimClass(Roll(0, 1) ? ANIM_NAPALM1 : ANIM_PIFF, spot);
+	}
+	TARGET me = v->As_Target();
+	for (int i = 0; i < Bullets.Count(); i++) {
+		BulletClass * b = Bullets.Ptr(i);
+		if (b == NULL || !b->IsActive || b->IsInLimbo || !b->Class->IsHoming || b->Ops_Target() != me) continue;
+		CELL c = Coord_Cell(Coord_Move(here, (DirType)Roll(0, 255), Roll(0x0200, 0x0400)));
+		if (!Map.In_Radar(c)) c = Coord_Cell(here);
+		b->Assign_Target(::As_Target(c));
+		Decoyed++;
+	}
+}
+
+// "F: flares" and whether they are ready, for the prompt.
+static void Flare_Prompt(char * out, int size, TechnoClass * v)
+{
+	if (!Is_Flyer(v) || Altitude_Of(v) == 0) return;
+	int len = (int)strlen(out);
+	if (Frame < FlareReady) _snprintf(out + len, size - len, "   F: flares in %ld s", (FlareReady - Frame) / TICKS_PER_SECOND + 1);
+	else _snprintf(out + len, size - len, "   F: flares");
+}
+
+/*
+** Repair pads. A ground vehicle parked beside its side's repair facility is mended for free, a little at a time.
+*/
+static void Repair_AI(TechnoClass * v, HouseClass * player)
+{
+	RepairPct = -1;
+	if (Is_Flyer(v) || Outcast) return;
+	int max_hp = v->Techno_Type_Class()->MaxStrength;
+	if (v->Strength >= max_hp) return;
+	COORDINATE here = v->Center_Coord();
+	for (int i = 0; i < Buildings.Count(); i++) {
+		BuildingClass * b = Buildings.Ptr(i);
+		if (!b->IsActive || b->IsInLimbo || *b != STRUCT_REPAIR || b->Strength <= 0) continue;
+		if (!(b->House == player || b->House->Class->House == Side || player->Is_Ally(b->House->Class->House))) continue;
+		if (Distance(here, b->Center_Coord()) > 0x0280) continue;
+		if (Frame % 5 == 0) v->Strength = (short)min(max_hp, v->Strength + max(1, max_hp / 30));
+		RepairPct = v->Strength * 100 / max_hp;
+		return;
+	}
+}
+
+/*
+** Harvesters. Left mouse on a Tiberium field lifts a level of it every half second; left mouse beside one of your
+** side's refineries empties the load into your cash, 25 a step as in the original game.
+*/
+static bool Is_Harvester(TechnoClass const * v) { return v != NULL && v->What_Am_I() == RTTI_UNIT && *(UnitClass const *)v == UNIT_HARVESTER; }
+static long NextHarvest;
+
+static BuildingClass * Near_Refinery(TechnoClass * v, HouseClass * player)
+{
+	COORDINATE here = v->Center_Coord();
+	for (int i = 0; i < Buildings.Count(); i++) {
+		BuildingClass * b = Buildings.Ptr(i);
+		if (!b->IsActive || b->IsInLimbo || *b != STRUCT_REFINERY || b->Strength <= 0) continue;
+		if (!(b->House == player || b->House->Class->House == Side || player->Is_Ally(b->House->Class->House))) continue;
+		if (Distance(here, b->Center_Coord()) <= 0x0400) return b;		// beside it, any side
+	}
+	return NULL;
+}
+
+static void Harvest(TechnoClass * v, HouseClass * player)
+{
+	UnitClass * u = (UnitClass *)v;
+	if (Near_Refinery(v, player) != NULL && !Outcast) {
+		if (u->Tiberium == 0) { if (FireLatch == false) Tell("The harvester is empty.", 1); FireLatch = true; return; }
+		int cash = u->Tiberium * UnitTypeClass::TIBERIUM_STEP;
+		player->Refund_Money(cash);
+		Earned += cash;
+		u->Tiberium = 0;
+		char text[64];
+		sprintf(text, "Tiberium sold: +$%d", cash);
+		Tell(text, 3);
+		FireLatch = true;					// one unload a click
+		return;
+	}
+	if (Frame < NextHarvest) return;
+	NextHarvest = Frame + Second / 2;
+	CellClass & cell = Map[Coord_Cell(v->Coord)];
+	if (cell.Land_Type() != LAND_TIBERIUM) { Tell("No Tiberium here.", 1); return; }
+	if (u->Tiberium >= UnitTypeClass::STEP_COUNT) { Tell("The harvester is full: take it to a refinery.", 2); return; }
+	int levels = cell.Reduce_Tiberium(min((int)(cell.OverlayData % 6) + 1, (int)UnitTypeClass::STEP_COUNT - u->Tiberium));
+	u->Tiberium += levels;
+}
+
+// The harvester's part of the prompt.
+static void Harvest_Prompt(char * out, int size, TechnoClass * v, HouseClass * player)
+{
+	if (!Is_Harvester(v)) return;
+	UnitClass * u = (UnitClass *)v;
+	int len = (int)strlen(out);
+	if (Near_Refinery(v, player) != NULL && u->Tiberium > 0) _snprintf(out + len, size - len, "   Left mouse: sell the load ($%d)", u->Tiberium * UnitTypeClass::TIBERIUM_STEP);
+	else _snprintf(out + len, size - len, "   Left mouse on Tiberium: harvest (%d/%d)", u->Tiberium, UnitTypeClass::STEP_COUNT);
+}
+
 static bool Ride_AI(HouseClass * player)
 {
 	if (RideTarget == TARGET_NONE) return false;
@@ -419,7 +574,15 @@ static bool Ride_AI(HouseClass * player)
 		return false;
 	}
 	RideLast = v->Center_Coord();
+	if (Is_Post(v)) {							// a defence: nowhere to go
+		Moving = false;
+		if (v->Mission != MISSION_SLEEP) Park(v);
+		return true;
+	}
 	Drive(v);
 	if (!Riding()) return false;
+	if (Pressed & OPS_KEY_FLARE) Flare(v);
+	Flare_AI(v);
+	Repair_AI(v, player);
 	return true;
 }

@@ -29,7 +29,7 @@ static OpsInput Latest;				// guarded by Lock
 static DWORD LastUpdate;
 static bool Ended;
 static volatile LONG Running;
-static HWND Panel, Bar, Capture, Game, Hint, Goals, Choice;
+static HWND Panel, Bar, Capture, Game, Hint, Goals, Choice, Compass;
 static volatile LONG MenuShown;		// a menu is up: Esc closes it instead of freeing the mouse
 static int MenuClick, MenuClicks;	// guarded by Lock
 static HCURSOR Crosshair;
@@ -104,6 +104,18 @@ static RECT Hint_Rect(const RECT & g)
 	RECT bar = Bar_Rect(g);
 	int w = 44 * u, h = 3 * u, cx = (bar.left + bar.right) / 2;
 	RECT r = {cx - w / 2, bar.top - h - u / 2, cx + w / 2, bar.top - u / 2};
+	return r;
+}
+
+// The compass: across the top of the battlefield, clear of the contracts list on the left.
+static RECT Compass_Rect(const RECT & g)
+{
+	int u = Unit(g);
+	int field_right = g.left + (g.right - g.left) * FIELD_RIGHT / 100;
+	int w = min(70 * u, field_right - g.left - 62 * u);
+	int cx = max(g.left + 59 * u + w / 2, (g.left + field_right) / 2);
+	int top = g.top + (g.bottom - g.top) * FIELD_TOP / 100 + u / 2;
+	RECT r = {cx - w / 2, top, cx + w / 2, top + 5 * u};
 	return r;
 }
 
@@ -206,7 +218,7 @@ static void Draw_Bar(HDC dc, int w, int h, const OpsView & v)
 	h -= top;
 	// Weapon: the bar fills as it reloads
 	char keys[48] = "LEFT MOUSE   ";
-	for (int i = 0; i < v.WeaponCount && i < 4; i++) {
+	for (int i = 0; i < v.WeaponCount && i < 6; i++) {
 		bool have = v.OwnedWeapons == 0 || (v.OwnedWeapons & (1 << i)) != 0;
 		sprintf(keys + strlen(keys), i == v.WeaponSlot ? "[%d]" : (have ? " %d " : " - "), i + 1);
 	}
@@ -247,6 +259,39 @@ static void Draw_Goals(HDC dc, int w, int h, const OpsView & v)
 	Fill(dc, 0, 0, max(3, u / 3), h, TRIM);
 	Text(dc, "CONTRACTS", u, u / 2, w - 2 * u, 2 * u, 3 * u / 2, TEXT, FW_BOLD);
 	for (int i = 0; i < v.ObjectiveCount && i < 4; i++) Text(dc, v.Objectives[i], u, 3 * u + i * 2 * u, w - 2 * u, 2 * u, u * 6 / 5, i == v.ObjectiveCount - 1 && v.ObjectiveCount > 1 ? DIM : TEXT, FW_NORMAL);
+}
+
+// Half a turn of compass, centred on the way he faces: N, NE, E... and a marker for each contract, the most wanted and
+// home, with how far. Markers off either end sit at that end.
+static void Draw_Compass(HDC dc, int w, int h, const OpsView & v)
+{
+	int u = max(6, h / 5);
+	Fill(dc, 0, 0, w, h, BACK);
+	Fill(dc, 0, h - max(2, u / 4), w, max(2, u / 4), TRIM);
+	static const char * const names[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+	int span = 64;							// each side of the middle, of 256
+	for (int d = 0; d < 256; d += 8) {
+		int rel = (int)(signed char)(d - v.Heading);
+		if (rel < -span || rel > span) continue;
+		int x = w / 2 + rel * (w / 2 - u) / span;
+		bool major = d % 32 == 0;
+		Fill(dc, x, major ? h - 2 * u : h - u, max(1, u / 5), major ? 2 * u : u, major ? TEXT : DIM);
+		if (major) Text(dc, names[d / 32], x - 2 * u, h - 4 * u, 4 * u, 2 * u, u * 3 / 2, d == 0 ? WARN : TEXT, FW_BOLD, DT_CENTER);
+	}
+	Fill(dc, w / 2 - max(1, u / 4), 0, max(2, u / 2), u, WARN);		// the way he faces
+	for (int i = 0; i < v.MarkerCount && i < OPS_MARKERS; i++) {
+		const OpsMarker & m = v.Markers[i];
+		int rel = (int)(signed char)(m.Dir - v.Heading);
+		bool off = rel < -span || rel > span;
+		rel = max(-span, min(span, rel));
+		int x = w / 2 + rel * (w / 2 - u) / span;
+		COLORREF c = m.Kind == OPS_MARK_WANTED ? BAD : (m.Kind == OPS_MARK_HOME ? GOOD : WARN);
+		Fill(dc, x - u / 2, u, u, u, c);
+		char text[40];
+		_snprintf(text, sizeof(text), off ? "%s%s %d" : "%s%s %d", off ? (rel < 0 ? "< " : "") : "", m.Label, m.Cells);
+		if (off && rel > 0) strncat(text, " >", sizeof(text) - strlen(text) - 1);
+		Text(dc, text, x - 8 * u, 2 * u, 16 * u, 2 * u, u, c, FW_SEMIBOLD, DT_CENTER);
+	}
 }
 
 static void Draw_Choice(HDC dc, int w, int h, const OpsView & v)
@@ -295,6 +340,7 @@ static void Paint(HWND wnd)
 		else if (wnd == Panel) Draw_Panel(mem, c.right, c.bottom, v);
 		else if (wnd == Hint) Draw_Hint(mem, c.right, c.bottom, v);
 		else if (wnd == Goals) Draw_Goals(mem, c.right, c.bottom, v);
+		else if (wnd == Compass) Draw_Compass(mem, c.right, c.bottom, v);
 		else if (wnd == Choice) Draw_Choice(mem, c.right, c.bottom, v);
 		BitBlt(dc, 0, 0, c.right, c.bottom, mem, 0, 0, SRCCOPY);
 		SelectObject(mem, old);
@@ -424,7 +470,7 @@ static BOOL CALLBACK Find_Game(HWND wnd, LPARAM out)
 
 static bool Is_Topmost(HWND wnd) { return (GetWindowLongA(wnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; }
 
-static bool Ours(HWND w) { return w == Panel || w == Bar || w == Capture || w == Hint || w == Goals || w == Choice; }
+static bool Ours(HWND w) { return w == Panel || w == Bar || w == Capture || w == Hint || w == Goals || w == Choice || w == Compass; }
 
 static bool Covered(const RECT & r)
 {
@@ -481,7 +527,7 @@ static bool Taken[256];						// that key's press was kept from the game
 
 static bool Commando_Key(DWORD vk)
 {
-	return vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == 'G' || vk == 'Q' || vk == 'E' || vk == 'T' || vk == 'H' || vk == 'C' || (vk >= '1' && vk <= '8') || vk == VK_ESCAPE;
+	return vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == 'G' || vk == 'Q' || vk == 'E' || vk == 'T' || vk == 'H' || vk == 'C' || vk == 'F' || (vk >= '1' && vk <= '8') || vk == VK_ESCAPE;
 }
 
 static bool Game_In_Front(void)
@@ -549,9 +595,10 @@ static DWORD WINAPI Thread(LPVOID module)
 	Bar = Make_Window(wc.hInstance, true);
 	Hint = Make_Window(wc.hInstance, true);
 	Goals = Make_Window(wc.hInstance, true);
+	Compass = Make_Window(wc.hInstance, true);
 	Choice = Make_Window(wc.hInstance, false);
 	if (Choice != NULL) SetLayeredWindowAttributes(Choice, 0, 235, LWA_ALPHA);	// seen, and clickable
-	if (Capture == NULL || Panel == NULL || Bar == NULL || Hint == NULL || Goals == NULL || Choice == NULL) { InterlockedExchange(&Running, 0); return 0; }
+	if (Capture == NULL || Panel == NULL || Bar == NULL || Hint == NULL || Goals == NULL || Choice == NULL || Compass == NULL) { InterlockedExchange(&Running, 0); return 0; }
 	int cursor_size = 32;
 	KeyHook = SetWindowsHookExA(WH_KEYBOARD_LL, Key_Hook, (HINSTANCE)module, 0);	// NULL: keys simply also reach the game
 
@@ -647,6 +694,16 @@ static DWORD WINAPI Thread(LPVOID module)
 		bool capture = live && flowing && usable && in.Focused && !mouse_free;
 		InterlockedExchange(&TakeKeys, capture ? 1 : 0);
 		Place(Capture, capture, usable ? Field_Rect(g) : g, focused);
+		// Whatever covers the cursor over the battlefield (the game raising a window of its own, say after a ride lands)
+		// takes the crosshair away: put the capture window back on top, and the crosshair back on the cursor.
+		if (capture && have_cursor && focused) {
+			RECT field = Field_Rect(g);
+			if (PtInRect(&field, at)) {
+				HWND under = WindowFromPoint(at);
+				if (under != Capture && !Ours(under)) SetWindowPos(Capture, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+				else if (under == Capture && Crosshair != NULL && GetCursor() != Crosshair) SetCursor(Crosshair);
+			}
+		}
 		// Buttons count only over the capture window: never over the sidebar, menus or other programs.
 		if (capture && have_cursor && WindowFromPoint(at) == Capture) {
 			bool swap = GetSystemMetrics(SM_SWAPBUTTON) != 0;
@@ -664,6 +721,7 @@ static DWORD WINAPI Thread(LPVOID module)
 			if (Held('T')) in.Keys |= OPS_KEY_SUPPORT;
 			if (Held('H')) in.Keys |= OPS_KEY_HITLIST;
 			if (Held('C')) in.Keys |= OPS_KEY_PRONE;
+			if (Held('F')) in.Keys |= OPS_KEY_FLARE;
 			for (int d = 1; d <= 8; d++) if (Held('0' + d)) in.Digits |= 1 << d;
 		}
 		// While firing, tap the game with a click at the cursor every 100 ms: the game works out where on the map that
@@ -693,11 +751,12 @@ static DWORD WINAPI Thread(LPVOID module)
 		Place(Bar, live && usable, usable ? Bar_Rect(g) : g, focused);
 		Place(Hint, live && usable && v.Prompt[0], usable ? Hint_Rect(g) : g, focused);
 		Place(Goals, live && usable && v.ObjectiveCount > 0, usable ? Goals_Rect(g, v.ObjectiveCount) : g, focused);
+		Place(Compass, live && usable && v.Heading >= 0 && !menu, usable ? Compass_Rect(g) : g, focused);
 		Place(Choice, menu && usable, usable ? Choice_Rect(g, v) : g, focused);
 		if (memcmp(&drawn, &v, sizeof(v)) != 0) {
 			drawn = v;
 			InvalidateRect(Panel, NULL, FALSE); InvalidateRect(Bar, NULL, FALSE);
-			InvalidateRect(Hint, NULL, FALSE); InvalidateRect(Goals, NULL, FALSE); InvalidateRect(Choice, NULL, FALSE);
+			InvalidateRect(Hint, NULL, FALSE); InvalidateRect(Goals, NULL, FALSE); InvalidateRect(Choice, NULL, FALSE); InvalidateRect(Compass, NULL, FALSE);
 		}
 		MsgWaitForMultipleObjects(0, NULL, FALSE, 10, QS_ALLINPUT);
 	}
