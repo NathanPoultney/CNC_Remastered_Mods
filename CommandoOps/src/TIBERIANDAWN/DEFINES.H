@@ -799,6 +799,7 @@ typedef enum BulletType : char {
 #endif //PETROGLYPH_EXAMPLE_MOD
 
 	BULLET_TRACER,		// OPS: the Commando's visible rounds
+	BULLET_HERO_GRENADE,	// OPS: the Commando's grenade, which lands where it is thrown
 
 	BULLET_COUNT,
 	BULLET_FIRST=0

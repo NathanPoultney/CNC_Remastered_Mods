@@ -1,15 +1,20 @@
 /*
-** OpsHud.dll -- overlay for Commando Ops, adapted from the Tiberium Bloom overlay.
+** OpsHud.dll -- overlay for Mercenary: Playground of Tiberium (Commando Ops), adapted from the Tiberium Bloom overlay.
 **
-** Reads W A S D, Shift, the left mouse button and the cursor while the game window is in front, for TiberianDawn.dll
-** to drive the Commando with. Draws one click-through status panel in the bottom-left corner of the game window. It
-** never reads the game's memory. With the game in front the panel is topmost; otherwise it hides where another
-** program covers the game.
+** Three windows over the game window, all owned by this thread:
+**   Capture  a nearly invisible window over the battlefield. It takes the mouse from the game, so holding a button
+**            never starts a selection box, and it shows our own crosshair instead of the game's cursors. Mouse
+**            wheel turns are passed on to the game. F7 or Esc hands the mouse back to the game; F7 or a movement
+**            key takes it again. It also steps aside whenever the game stops sending updates (paused, menus).
+**   Panel    click-through status panel in the bottom-left corner.
+**   Bar      click-through hotbar along the bottom: weapon and reload, grenades, cash.
+** Reads W A S D, Shift, G and the mouse buttons while the game window is in front. It never reads the game's memory.
 **
 ** Once loaded it stays loaded: TiberianDawn.dll can come and go between matches without this thread losing its code.
 */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include "ops_api.h"
@@ -20,10 +25,14 @@ static OpsInput Latest;				// guarded by Lock
 static DWORD LastUpdate;
 static bool Ended;
 static volatile LONG Running;
-static HWND Panel, Game;
+static HWND Panel, Bar, Capture, Game;
+static HCURSOR Crosshair;
 static const COLORREF KEY = RGB(1, 0, 1);
 static const COLORREF BACK = RGB(12, 16, 12), TRIM = RGB(70, 120, 60), TEXT = RGB(214, 226, 204), DIM = RGB(140, 156, 132);
-static const COLORREF GOOD = RGB(90, 210, 80), WARN = RGB(232, 190, 60), BAD = RGB(226, 70, 52);
+static const COLORREF GOOD = RGB(90, 210, 80), WARN = RGB(232, 190, 60), BAD = RGB(226, 70, 52), SLOT = RGB(24, 30, 24);
+
+// The battlefield: left of the sidebar, below the top strip of buttons.
+static const int FIELD_RIGHT = 78, FIELD_TOP = 6;		// percent of the window
 
 static void Fill(HDC dc, int x, int y, int w, int h, COLORREF c)
 {
@@ -33,14 +42,14 @@ static void Fill(HDC dc, int x, int y, int w, int h, COLORREF c)
 	DeleteObject(b);
 }
 
-static void Text(HDC dc, const char * s, int x, int y, int w, int h, int size, COLORREF c, int weight = FW_SEMIBOLD)
+static void Text(HDC dc, const char * s, int x, int y, int w, int h, int size, COLORREF c, int weight = FW_SEMIBOLD, UINT align = DT_LEFT)
 {
 	HFONT f = CreateFontA(-size, 0, 0, 0, weight, 0, 0, 0, ANSI_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Segoe UI");
 	HGDIOBJ old = SelectObject(dc, f);
 	SetBkMode(dc, TRANSPARENT);
 	SetTextColor(dc, c);
 	RECT r = {x, y, x + w, y + h};
-	DrawTextA(dc, s, -1, &r, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+	DrawTextA(dc, s, -1, &r, align | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 	SelectObject(dc, old);
 	DeleteObject(f);
 }
@@ -62,23 +71,40 @@ static bool Game_Rect(RECT & r)
 	return r.right > r.left && r.bottom > r.top;
 }
 
+static int Unit(const RECT & g) { return max(8, (int)(g.bottom - g.top) / 100); }
+
 static RECT Panel_Rect(const RECT & g)
 {
-	int u = max(8, (int)(g.bottom - g.top) / 100);
-	int w = 34 * u, h = 19 * u;
+	int u = Unit(g);
+	int w = 34 * u, h = 15 * u;
 	RECT r = {g.left + u, g.bottom - h - u, g.left + u + w, g.bottom - u};
 	return r;
 }
 
-static void Draw(HDC dc, int w, int h, const OpsView & v)
+static RECT Bar_Rect(const RECT & g)
 {
-	int u = max(8, h / 19);
+	int u = Unit(g);
+	int w = 3 * 16 * u + 4 * u, h = 9 * u;
+	int cx = (g.left + g.right) / 2;
+	RECT r = {cx - w / 2, g.bottom - h - u, cx - w / 2 + w, g.bottom - u};
+	return r;
+}
+
+static RECT Field_Rect(const RECT & g)
+{
+	int w = g.right - g.left, h = g.bottom - g.top;
+	RECT r = {g.left, g.top + h * FIELD_TOP / 100, g.left + w * FIELD_RIGHT / 100, g.bottom};
+	return r;
+}
+
+/* ---------------------------------------------------------------- drawing */
+static void Draw_Panel(HDC dc, int w, int h, const OpsView & v)
+{
+	int u = max(8, h / 15);
 	Fill(dc, 0, 0, w, h, BACK);
 	Fill(dc, 0, 0, w, max(2, u / 4), TRIM);
-	Text(dc, "COMMANDO", u, u / 2, w / 2, 2 * u, 3 * u / 2, TEXT, FW_BOLD);
-	char kills[32];
-	sprintf(kills, "%d kills", v.Kills);
-	Text(dc, kills, w / 2, u / 2, w / 2 - u, 2 * u, 3 * u / 2, DIM);
+	Text(dc, "MERCENARY", u, u / 2, w / 2, 2 * u, 3 * u / 2, TEXT, FW_BOLD);
+	Text(dc, v.Weapon, w / 2, u / 2, w / 2 - u, 2 * u, 3 * u / 2, DIM, FW_SEMIBOLD, DT_RIGHT);
 	// Health bar
 	int bx = u, by = 5 * u / 2, bw = w - 2 * u, bh = 3 * u / 2;
 	Fill(dc, bx, by, bw, bh, RGB(40, 44, 40));
@@ -90,8 +116,42 @@ static void Draw(HDC dc, int w, int h, const OpsView & v)
 		sprintf(hp, "%d / %d", v.Health, v.MaxHealth);
 		Text(dc, hp, bx + u / 2, by, bw, bh, u, RGB(10, 10, 10), FW_BOLD);
 	}
-	Text(dc, v.Weapon, u, 9 * u / 2, w - 2 * u, 2 * u, 3 * u / 2, TEXT);
-	for (int i = 0; i < v.LineCount && i < 6; i++) Text(dc, v.Lines[i], u, 13 * u / 2 + i * 2 * u, w - 2 * u, 2 * u, u * 6 / 5, DIM, FW_NORMAL);
+	for (int i = 0; i < v.LineCount && i < 6; i++) Text(dc, v.Lines[i], u, 9 * u / 2 + i * 2 * u, w - 2 * u, 2 * u, u * 6 / 5, DIM, FW_NORMAL);
+}
+
+// One hotbar slot: key hint, name, a big value, and a bar along the bottom (reload, or ammunition left).
+static void Slot(HDC dc, int x, int y, int w, int h, int u, const char * key, const char * name, const char * value, COLORREF value_colour, int bar, int bar_of, COLORREF bar_colour, bool dim)
+{
+	Fill(dc, x, y, w, h, SLOT);
+	Fill(dc, x, y, w, max(2, u / 5), dim ? RGB(60, 60, 60) : TRIM);
+	Text(dc, key, x + u / 2, y + u / 2, w - u, 3 * u / 2, u, DIM, FW_BOLD);
+	Text(dc, name, x + u / 2, y + 2 * u, w - u, 2 * u, 3 * u / 2, dim ? DIM : TEXT, FW_SEMIBOLD);
+	Text(dc, value, x + u / 2, y + 2 * u, w - u, 2 * u, 3 * u / 2, value_colour, FW_BOLD, DT_RIGHT);
+	if (bar_of > 0) {
+		int bx = x + u / 2, by = y + h - 2 * u, bw = w - u, bh = u;
+		Fill(dc, bx, by, bw, bh, RGB(40, 44, 40));
+		Fill(dc, bx, by, bw * max(0, min(bar, bar_of)) / bar_of, bh, bar_colour);
+	}
+}
+
+static void Draw_Bar(HDC dc, int w, int h, const OpsView & v)
+{
+	int u = max(8, h / 9);
+	int sw = 16 * u, gap = u, x = 0;
+	char value[32];
+	// Weapon: the bar fills as it reloads
+	Slot(dc, x, 0, sw, h, u, "LEFT MOUSE", v.Weapon, v.Reload > 0 ? "..." : "READY", v.Reload > 0 ? WARN : GOOD, 100 - v.Reload, 100, v.Reload > 0 ? WARN : GOOD, false);
+	x += sw + gap;
+	// Grenades: count, and a bar for the wait between throws
+	sprintf(value, "x%d", v.Grenades);
+	bool none = v.Grenades <= 0;
+	Slot(dc, x, 0, sw, h, u, "RIGHT MOUSE / G", "Grenades", value, none ? BAD : TEXT, none ? 0 : 100 - v.GrenadeReload, 100, v.GrenadeReload > 0 ? WARN : GOOD, none);
+	x += sw + gap;
+	// Cash and kills
+	sprintf(value, "$%d", v.Cash);
+	char kills[32];
+	sprintf(kills, "%d KILLS", v.Kills);
+	Slot(dc, x, 0, sw, h, u, kills, "Cash", value, GOOD, 0, 0, 0, false);
 }
 
 static void Paint(HWND wnd)
@@ -106,7 +166,8 @@ static void Paint(HWND wnd)
 		HBITMAP bmp = CreateCompatibleBitmap(dc, c.right, c.bottom);
 		HGDIOBJ old = SelectObject(mem, bmp);
 		Fill(mem, 0, 0, c.right, c.bottom, KEY);
-		Draw(mem, c.right, c.bottom, v);
+		if (wnd == Bar) Draw_Bar(mem, c.right, c.bottom, v);
+		else if (wnd == Panel) Draw_Panel(mem, c.right, c.bottom, v);
 		BitBlt(dc, 0, 0, c.right, c.bottom, mem, 0, 0, SRCCOPY);
 		SelectObject(mem, old);
 		DeleteObject(bmp);
@@ -115,12 +176,81 @@ static void Paint(HWND wnd)
 	EndPaint(wnd, &ps);
 }
 
+/* ---------------------------------------------------------------- crosshair */
+static HCURSOR Make_Crosshair(int size)
+{
+	BITMAPV5HEADER bi;
+	memset(&bi, 0, sizeof(bi));
+	bi.bV5Size = sizeof(bi);
+	bi.bV5Width = size;
+	bi.bV5Height = -size;				// top-down
+	bi.bV5Planes = 1;
+	bi.bV5BitCount = 32;
+	bi.bV5Compression = BI_BITFIELDS;
+	bi.bV5RedMask = 0x00FF0000;
+	bi.bV5GreenMask = 0x0000FF00;
+	bi.bV5BlueMask = 0x000000FF;
+	bi.bV5AlphaMask = 0xFF000000;
+	void * bits = NULL;
+	HDC screen = GetDC(NULL);
+	HBITMAP colour = CreateDIBSection(screen, (BITMAPINFO *)&bi, DIB_RGB_COLORS, &bits, NULL, 0);
+	ReleaseDC(NULL, screen);
+	if (colour == NULL) return LoadCursor(NULL, IDC_CROSS);
+	DWORD * px = (DWORD *)bits;
+	memset(px, 0, size * size * 4);
+	int c = size / 2, gap = size / 8, arm = size / 2 - 1, thick = max(1, size / 32);
+	const DWORD WHITE = 0xFFFFFFFF, EDGE = 0xFF101010, RED = 0xFFE04030;
+	// Dark outline first, then the white arms over it, then the red ring and dot.
+	for (int pass = 0; pass < 2; pass++) {
+		int t = pass == 0 ? thick + 1 : thick;
+		DWORD colour_now = pass == 0 ? EDGE : WHITE;
+		for (int d = gap - (pass == 0 ? 1 : 0); d <= arm - (pass == 0 ? 0 : 1); d++) {
+			for (int k = -t; k <= t; k++) {
+				int pts[4][2] = {{c + d, c + k}, {c - d, c + k}, {c + k, c + d}, {c + k, c - d}};
+				for (int i = 0; i < 4; i++) {
+					int x = pts[i][0], y = pts[i][1];
+					if (x >= 0 && y >= 0 && x < size && y < size) px[y * size + x] = colour_now;
+				}
+			}
+		}
+	}
+	double ring = size * 0.30;
+	for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) {
+		double d = sqrt((double)(x - c) * (x - c) + (double)(y - c) * (y - c));
+		if (fabs(d - ring) <= thick * 0.75) px[y * size + x] = RED;
+		if (d <= thick + 0.5) px[y * size + x] = RED;
+	}
+	HBITMAP mask = CreateBitmap(size, size, 1, 1, NULL);
+	ICONINFO ii;
+	ii.fIcon = FALSE;
+	ii.xHotspot = c;
+	ii.yHotspot = c;
+	ii.hbmMask = mask;
+	ii.hbmColor = colour;
+	HCURSOR cur = (HCURSOR)CreateIconIndirect(&ii);
+	DeleteObject(mask);
+	DeleteObject(colour);
+	return cur != NULL ? cur : LoadCursor(NULL, IDC_CROSS);
+}
+
+/* ---------------------------------------------------------------- windows */
 static LRESULT CALLBACK Proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
 	switch (msg) {
 		case WM_PAINT: Paint(wnd); return 0;
-		case WM_ERASEBKGND: return 1;
+		case WM_ERASEBKGND: if (wnd == Capture) break; return 1;
 		case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+		case WM_SETCURSOR:
+			if (wnd == Capture) { SetCursor(Crosshair); return TRUE; }
+			break;
+		case WM_MOUSEWHEEL:
+		case WM_MOUSEHWHEEL:
+			if (Game != NULL) PostMessageA(Game, msg, wp, lp);		// zoom stays with the game
+			return 0;
+		case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_LBUTTONDBLCLK:
+		case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_RBUTTONDBLCLK:
+		case WM_MBUTTONDOWN: case WM_MBUTTONUP:
+			return 0;										// the mod reads the buttons itself; the game never sees them
 	}
 	return DefWindowProcA(wnd, msg, wp, lp);
 }
@@ -146,12 +276,14 @@ static BOOL CALLBACK Find_Game(HWND wnd, LPARAM out)
 
 static bool Is_Topmost(HWND wnd) { return (GetWindowLongA(wnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; }
 
+static bool Ours(HWND w) { return w == Panel || w == Bar || w == Capture; }
+
 static bool Covered(const RECT & r)
 {
 	DWORD game_pid = 0;
 	GetWindowThreadProcessId(Game, &game_pid);
 	for (HWND w = GetWindow(Game, GW_HWNDPREV); w != NULL; w = GetWindow(w, GW_HWNDPREV)) {
-		if (w == Panel || !IsWindowVisible(w) || IsIconic(w)) continue;
+		if (Ours(w) || !IsWindowVisible(w) || IsIconic(w)) continue;
 		if (GetWindowLongA(w, GWL_EXSTYLE) & WS_EX_TRANSPARENT) continue;
 		DWORD pid = 0;
 		GetWindowThreadProcessId(w, &pid);
@@ -162,21 +294,31 @@ static bool Covered(const RECT & r)
 	return false;
 }
 
-static void Place(bool show, const RECT & r, bool focused)
+static void Place(HWND wnd, bool show, const RECT & r, bool focused)
 {
 	if (show && !focused && Covered(r)) show = false;
-	if (!show) { if (IsWindowVisible(Panel)) ShowWindow(Panel, SW_HIDE); return; }
+	if (!show) { if (IsWindowVisible(wnd)) ShowWindow(wnd, SW_HIDE); return; }
 	RECT now;
-	GetWindowRect(Panel, &now);
-	if (!IsWindowVisible(Panel) || !EqualRect(&now, &r)) {
-		SetWindowPos(Panel, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-		InvalidateRect(Panel, NULL, FALSE);
-	} else if (!Is_Topmost(Panel)) {
-		SetWindowPos(Panel, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+	GetWindowRect(wnd, &now);
+	if (!IsWindowVisible(wnd) || !EqualRect(&now, &r)) {
+		SetWindowPos(wnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+		InvalidateRect(wnd, NULL, FALSE);
+	} else if (!Is_Topmost(wnd)) {
+		SetWindowPos(wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 	}
 }
 
 static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+
+static HWND Make_Window(HINSTANCE inst, bool click_through)
+{
+	DWORD ex = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | (click_through ? WS_EX_TRANSPARENT : 0);
+	HWND w = CreateWindowExA(ex, "OpsHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, inst, NULL);
+	if (w == NULL) return NULL;
+	if (click_through) SetLayeredWindowAttributes(w, KEY, 230, LWA_COLORKEY | LWA_ALPHA);
+	else SetLayeredWindowAttributes(w, 0, 1, LWA_ALPHA);		// alpha 1: unseen, but it still gets the mouse
+	return w;
+}
 
 static DWORD WINAPI Thread(LPVOID module)
 {
@@ -189,10 +331,13 @@ static DWORD WINAPI Thread(LPVOID module)
 	wc.lpfnWndProc = Proc;
 	wc.hInstance = (HINSTANCE)module;
 	wc.lpszClassName = "OpsHud";
+	wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
 	RegisterClassA(&wc);
-	Panel = CreateWindowExA(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, "OpsHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, wc.hInstance, NULL);
-	if (Panel == NULL) { InterlockedExchange(&Running, 0); return 0; }
-	SetLayeredWindowAttributes(Panel, KEY, 230, LWA_COLORKEY | LWA_ALPHA);
+	Capture = Make_Window(wc.hInstance, false);
+	Panel = Make_Window(wc.hInstance, true);
+	Bar = Make_Window(wc.hInstance, true);
+	if (Capture == NULL || Panel == NULL || Bar == NULL) { InterlockedExchange(&Running, 0); return 0; }
+	int cursor_size = 32;
 
 	OpsView drawn;
 	memset(&drawn, 0, sizeof(drawn));
@@ -200,6 +345,7 @@ static DWORD WINAPI Thread(LPVOID module)
 	bool was[OPS_TOGGLES] = {false, false, false};
 	int toggles[OPS_TOGGLES] = {0, 0, 0};
 	static const int toggle_key[OPS_TOGGLES] = {VK_F5, VK_F6, VK_F7};
+	bool mouse_free = false, esc_was = false;
 	for (;;) {
 		MSG msg;
 		while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageA(&msg); }
@@ -216,43 +362,84 @@ static DWORD WINAPI Thread(LPVOID module)
 			DWORD a = 0, b = 0;
 			GetWindowThreadProcessId(front, &a);
 			GetWindowThreadProcessId(Game, &b);
-			focused = a == b;
+			focused = a == b || Ours(front);
 		}
 		RECT g;
 		bool usable = Game_Rect(g);
+		if (usable) {
+			int want = (g.bottom - g.top) >= 1800 ? 64 : ((g.bottom - g.top) >= 1200 ? 48 : 32);
+			if (Crosshair == NULL || want != cursor_size) {
+				HCURSOR old = Crosshair;
+				cursor_size = want;
+				Crosshair = Make_Crosshair(cursor_size);
+				if (old != NULL && old != Crosshair) DestroyCursor(old);
+			}
+		}
+
+		EnterCriticalSection(&Lock);
+		bool live = !Ended && LastUpdate != 0 && now - LastUpdate < 2500;
+		bool flowing = !Ended && LastUpdate != 0 && now - LastUpdate < 400;		// not paused
+		OpsView v = View;
+		LeaveCriticalSection(&Lock);
+
 		OpsInput in;
 		memset(&in, 0, sizeof(in));
 		in.Size = sizeof(in);
 		in.Focused = focused && usable;
+		POINT at = {0, 0};
+		bool have_cursor = usable && GetCursorPos(&at) != 0;
 		if (usable) {
 			in.Width = g.right - g.left;
 			in.Height = g.bottom - g.top;
-			POINT at;
-			if (GetCursorPos(&at)) { in.CursorX = at.x - g.left; in.CursorY = at.y - g.top; }
+			if (have_cursor) { in.CursorX = at.x - g.left; in.CursorY = at.y - g.top; }
+			double dx = in.CursorX - in.Width / 2.0, dy = in.CursorY - in.Height / 2.0;
+			in.AimDistance = in.Height > 0 ? (int)(sqrt(dx * dx + dy * dy) * 256.0 / (in.Height / 2.0)) : 0;
 		}
+
+		// Toggles. F7 hands the mouse over; Esc (the game's menu) gives it to the game; moving takes it back.
+		for (int i = 0; i < OPS_TOGGLES; i++) {
+			bool d = in.Focused && Down(toggle_key[i]);
+			if (d && !was[i]) {
+				toggles[i]++;
+				if (i == OPS_TOGGLE_MOUSE) mouse_free = !mouse_free;
+			}
+			was[i] = d;
+			in.Toggles[i] = toggles[i];
+		}
+		bool esc = in.Focused && Down(VK_ESCAPE);
+		if (esc && !esc_was && !mouse_free) { mouse_free = true; toggles[OPS_TOGGLE_MOUSE]++; in.Toggles[OPS_TOGGLE_MOUSE] = toggles[OPS_TOGGLE_MOUSE]; }
+		esc_was = esc;
+
 		if (in.Focused) {
 			if (Down('W')) in.Keys |= OPS_KEY_UP;
 			if (Down('A')) in.Keys |= OPS_KEY_LEFT;
 			if (Down('S')) in.Keys |= OPS_KEY_DOWN;
 			if (Down('D')) in.Keys |= OPS_KEY_RIGHT;
 			if (Down(VK_SHIFT)) in.Keys |= OPS_KEY_RUN;
-			// The left button fires only over the battlefield, not over the sidebar on the right.
-			bool over_map = in.CursorX >= 0 && in.CursorY >= 0 && in.CursorX < in.Width * 78 / 100 && in.CursorY < in.Height;
-			if (over_map && Down(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON)) in.Keys |= OPS_KEY_FIRE;
+			if (mouse_free && flowing && (in.Keys & (OPS_KEY_UP | OPS_KEY_LEFT | OPS_KEY_DOWN | OPS_KEY_RIGHT))) {
+				mouse_free = false;
+				toggles[OPS_TOGGLE_MOUSE]++;
+				in.Toggles[OPS_TOGGLE_MOUSE] = toggles[OPS_TOGGLE_MOUSE];
+			}
 		}
-		for (int i = 0; i < OPS_TOGGLES; i++) {
-			bool d = in.Focused && Down(toggle_key[i]);
-			if (d && !was[i]) toggles[i]++;
-			was[i] = d;
-			in.Toggles[i] = toggles[i];
+		in.MouseFree = mouse_free;
+
+		bool capture = live && flowing && usable && in.Focused && !mouse_free;
+		Place(Capture, capture, usable ? Field_Rect(g) : g, focused);
+		// Buttons count only over the capture window: never over the sidebar, menus or other programs.
+		if (capture && have_cursor && WindowFromPoint(at) == Capture) {
+			bool swap = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+			if (Down(swap ? VK_RBUTTON : VK_LBUTTON)) in.Keys |= OPS_KEY_FIRE;
+			if (Down(swap ? VK_LBUTTON : VK_RBUTTON)) in.Keys |= OPS_KEY_GRENADE;
 		}
+		if (in.Focused && !mouse_free && Down('G')) in.Keys |= OPS_KEY_GRENADE;
+
 		EnterCriticalSection(&Lock);
 		Latest = in;
-		bool live = !Ended && LastUpdate != 0 && now - LastUpdate < 2500;
-		OpsView v = View;
 		LeaveCriticalSection(&Lock);
-		Place(live && usable, usable ? Panel_Rect(g) : g, focused);
-		if (memcmp(&drawn, &v, sizeof(v)) != 0) { drawn = v; InvalidateRect(Panel, NULL, FALSE); }
+		Place(Panel, live && usable, usable ? Panel_Rect(g) : g, focused);
+		Place(Bar, live && usable, usable ? Bar_Rect(g) : g, focused);
+		if (memcmp(&drawn, &v, sizeof(v)) != 0) { drawn = v; InvalidateRect(Panel, NULL, FALSE); InvalidateRect(Bar, NULL, FALSE); }
 		Sleep(10);
 	}
 }

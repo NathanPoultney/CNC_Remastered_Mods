@@ -10,9 +10,10 @@ enum {
 	OPS_KEY_UP = 1, OPS_KEY_LEFT = 2, OPS_KEY_DOWN = 4, OPS_KEY_RIGHT = 8,
 	OPS_KEY_RUN = 16,			// Shift
 	OPS_KEY_FIRE = 32,			// left mouse button held over the battlefield
+	OPS_KEY_GRENADE = 64,		// right mouse button over the battlefield, or G
 };
 
-enum { OPS_TOGGLE_CAMERA, OPS_TOGGLE_SIGHT, OPS_TOGGLE_CALIBRATE, OPS_TOGGLES };	// F5, F6, F7
+enum { OPS_TOGGLE_CAMERA, OPS_TOGGLE_SIGHT, OPS_TOGGLE_MOUSE, OPS_TOGGLES };	// F5, F6, F7
 
 struct OpsInput {
 	int Size;					// sizeof(OpsInput)
@@ -21,6 +22,8 @@ struct OpsInput {
 	int CursorX, CursorY;		// cursor in the game window's client area, pixels
 	int Width, Height;			// the client area
 	int Toggles[OPS_TOGGLES];	// presses so far of each toggle key
+	int MouseFree;				// F7: the mouse is the game's again (menus, the sidebar)
+	int AimDistance;			// cursor distance from the window centre, 1/256ths of half the window height
 };
 
 struct OpsView {
@@ -30,6 +33,10 @@ struct OpsView {
 	int Kills;
 	int LineCount;
 	char Lines[6][96];			// status and test readouts
+	// The hotbar along the bottom
+	int Cash;
+	int Grenades, MaxGrenades;
+	int Reload, GrenadeReload;	// percent of the wait still to go: 0 is ready
 };
 #pragma pack(pop)
 

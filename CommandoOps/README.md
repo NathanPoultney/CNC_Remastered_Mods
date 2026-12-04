@@ -1,27 +1,37 @@
-# Commando Ops (working title)
+# Mercenary: Playground of Tiberium
 
 An action RPG for Tiberian Dawn Remastered: you are the Commando on a big map you do not own, hunting down the other
-side's officers. This folder holds only the **controls test** so far: does shooter-style control work in this engine?
+side's officers. The working folder is still called CommandoOps. This folder holds only the **controls test** so far:
+does shooter-style control work in this engine?
 
 ## The controls test
 
 | Input | What it does |
 |---|---|
 | W A S D | Move. Shift runs. Walls and buildings stop you; you slide along them. |
-| Left mouse button (hold) | Fire tracer rounds toward the cursor. Walls, buildings and trees stop shots. |
+| Left mouse button (hold) | Fire the pistol toward the cursor, one shot every 2 seconds. Tracer rounds fly until they hit something. |
+| Right mouse button or G | Throw a grenade toward the cursor. It arcs over walls; the further the cursor from the centre, the further it goes. |
 | F5 | Camera follows the Commando / camera free |
-| F6 | Sight: fog (seen ground stays mapped), dark (out of sight goes black), off (the game's own) |
-| F7 | Forget the aim calibration |
+| F6 | Sight: line of sight (out of sight goes dark), explored ground stays open, off (the game's own) |
+| F7 | Hand the mouse to the game (sidebar, menus) and back. Esc hands it over too; W A S D takes it back. |
 
-The game never tells a mod where the cursor is. The overlay reads the cursor's screen position, and the mod assumes
-the camera is centred on the Commando. Every click (whose map position the game does send) lines the aim up more
-closely, so click around the Commando a few times at the start. The panel in the bottom-left shows how it is doing.
+The overlay takes the mouse over the battlefield, so holding a button never starts a selection box and the cursor is
+always the crosshair. The mouse wheel still zooms. The camera keeps the Commando mid-screen, so the cursor's direction
+from the centre is the aim.
 
-Enemies only fire at you with a clear line of sight. The Commando takes 35% damage and comes back 3 seconds after
-dying. Destroying every enemy does not end the match: quit from the menu.
+The hotbar along the bottom shows the weapon and its reload, grenades left (4, refilled when the Commando comes back)
+and cash. Every enemy killed pays a $100 bounty.
+
+Accuracy falls off with distance: the pistol hits 95% out to the usual infantry range of two cells, down to 55% at its
+full range of nine. Sniper rifles barely fall off, machine guns most. Firing on the move costs 15%. Enemy fire at the
+Commando follows the same rules. Every ranged enemy reaches further than in the original game: infantry 3.5 times,
+vehicles twice and buildings 1.5 times. Enemies only fire with a clear line of sight. The Commando takes 35% damage and
+comes back 3 seconds after dying. Destroying every enemy does not end the match: quit from the menu.
 
 Tuning lives in the map's `[CommandoOps]` section: `Speed`, `RunSpeed` (leptons a frame, 256 to a cell), `Rate`
-(frames between shots), `Damage`, `Range`, `Spread`, `Sight` (cells) and `Armour` (percent of damage taken).
+(frames between shots, 15 a second), `Damage`, `Range`, `Spread`, `HitNear`, `HitFar`, `HitMoving` (percent), `Sight`
+(cells), `Armour` (percent of damage taken), `Grenades`, `GrenadeRange`, `GrenadeDamage`, `GrenadeRate`, `Cash` and
+`Bounty`.
 
 ## Build and test
 
@@ -33,8 +43,8 @@ scripts\test.ps1           builds the test DLL and runs every scenario in tools\
 scripts\deploy.ps1         copies the mod and the test map to Documents\CnCRemastered (close the game first)
 ```
 
-In the game, turn off other Tiberian Dawn code mods (only one runs at a time), turn on Commando Ops, restart, and
-start a Skirmish on **Commando Ops Controls Test** with one AI opponent. Windowed or borderless mode shows the panel.
+In the game, turn off other Tiberian Dawn code mods (only one runs at a time), turn on Mercenary: Playground of Tiberium, restart, and
+start a Skirmish on **Mercenary: Playground of Tiberium - Controls Test** with one AI opponent. Windowed or borderless mode shows the panel.
 
 The source is the Tiberian Dawn source from the Remastered Collection, under GPL version 3 with EA's additional
 terms. New code is in `src/TIBERIANDAWN/OPS` and `src/hud`; every change to the stock files is marked `OPS`.

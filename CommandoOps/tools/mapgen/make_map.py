@@ -44,7 +44,7 @@ def write():
     lines = ['[CommandoOps]', 'Version=1', 'Start=%d' % cell(*START),
              'Enemies=' + ','.join('%s:%d' % (n, cell(x, y)) for n, x, y in enemies),
              'Buildings=' + ','.join('%s:%d' % (n, cell(x, y)) for n, x, y in buildings), '',
-             '[Basic]', 'Name=Commando Ops Controls Test', 'Author=Dr Sharkie', 'CarryOverCap=-1', 'CarryOverMoney=0',
+             '[Basic]', 'Name=Mercenary: Playground of Tiberium - Controls Test', 'Author=Dr Sharkie', 'CarryOverCap=-1', 'CarryOverMoney=0',
              'Theme=No Theme', 'Percent=100', 'Player=GoodGuy', 'BuildLevel=1', 'SoloMission=False', '',
              '[Map]', 'X=%d' % X0, 'Y=%d' % Y0, 'Width=%d' % W, 'Height=%d' % H, 'Theater=temperate', '',
              '[Waypoints]'] + ['%d=%d' % (i, c) for i, c in enumerate(starts)] + ['', '[Base]', 'Count=0', '']

@@ -523,10 +523,34 @@ static BulletTypeClass const ClassTracer(
 		false,					// Good against aircraft?
 	0,								// ARMING:		Time to arm projectile after launch.
 	0,								// RANGE:		Inherent override range factor.
-	MPH_LIGHT_SPEED,			// SPEED:		Miles per hour.
+	(MPHType)200,				// SPEED:		fast, but not light speed: those rounds land at once and are never drawn
 	0,								// ROT:			Rate of turn (degrees per tick).
 	WARHEAD_SA,					// WARHEAD:		If fires weapon, warhead type
 	ANIM_PIFF					// Explosion to use upon impact.
+);
+
+// OPS: the Commando's grenade: the grenadier's, but it lands where it is thrown (the mod adds its own small scatter).
+static BulletTypeClass const ClassHeroGrenade(
+	BULLET_HERO_GRENADE,
+	"BOMB",						// NAME:			Text name of this unit type.
+		true,						// Flies over tall walls?
+		false,					// Homes in on target?
+		true,						// Projectile arcs to the target?
+		false,					// Is this a dropping bomb-like object?
+		false,					// Is this projectile invisible?
+		false,					// Will it blow up even if it gets just NEAR to target?
+		false,					// Does it have flickering flame animation?
+		false,					// Can it run out of fuel?
+		true,						// Is there no visual difference between projectile facings?
+		false,					// Is projectile inherently inaccurate?
+		true,						// Translucent colors are used?
+		false,					// Good against aircraft?
+	0,								// ARMING:		Time to arm projectile after launch.
+	0,								// RANGE:		Inherent override range factor.
+	MPH_MEDIUM_SLOW,			// SPEED:		Miles per hour.
+	0,								// ROT:			Rate of turn (degrees per tick).
+	WARHEAD_HE,					// WARHEAD:		If fires weapon, warhead type
+	ANIM_VEH_HIT2				// Explosion to use upon impact.
 );
 
 
@@ -558,6 +582,7 @@ BulletTypeClass const * const BulletTypeClass::Pointers[BULLET_COUNT] = {
 	&NukeLob,			// BULLET_NUKE_LOB
 #endif //PETROGLYPH_EXAMPLE_MOD
 	&ClassTracer,		// BULLET_TRACER
+	&ClassHeroGrenade,	// BULLET_HERO_GRENADE
 
 };
 

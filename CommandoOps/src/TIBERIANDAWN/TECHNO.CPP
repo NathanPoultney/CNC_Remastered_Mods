@@ -2294,6 +2294,7 @@ BulletClass * TechnoClass::Fire_At(TARGET target, int which)
 	}
 	WeaponTypeClass const *weapon = (which == 0) ? &Weapons[tclass.Primary] : &Weapons[tclass.Secondary];
 	BulletTypeClass const &btype = BulletTypeClass::As_Reference(weapon->Fires);
+	target = Ops::Aim(this, target, (which == 0) ? tclass.Primary : tclass.Secondary);		// OPS: misses
 
 	/*
 	**	Perform a quick legality check to see if firing can occur.
@@ -2846,7 +2847,7 @@ int TechnoClass::Weapon_Range(int which) const
 		if (weapon == WEAPON_NIKE && GameToPlay == GAME_NORMAL) {
 			return(Weapons[weapon].Range*2);
 		}
-		return(Weapons[weapon].Range);
+		return(Ops::Weapon_Range(this, Weapons[weapon].Range));		// OPS: longer ranges
 	}
 	return(0);
 }
