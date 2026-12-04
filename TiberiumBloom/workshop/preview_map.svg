@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 920" width="920" height="920">
+  <defs>
+    <radialGradient id="g" cx="50%" cy="46%" r="70%"><stop offset="0" stop-color="#10401a"/><stop offset=".55" stop-color="#081d0d"/><stop offset="1" stop-color="#040a05"/></radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#7dff5a" stop-opacity=".55"/><stop offset="1" stop-color="#7dff5a" stop-opacity="0"/></radialGradient>
+    <linearGradient id="c1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4ff9a"/><stop offset=".45" stop-color="#4fd13a"/><stop offset="1" stop-color="#0f5a18"/></linearGradient>
+    <linearGradient id="c2" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a8f57a"/><stop offset=".5" stop-color="#2f9e2a"/><stop offset="1" stop-color="#0a3d10"/></linearGradient>
+    <linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe2a0"/><stop offset="1" stop-color="#d99a35"/></linearGradient>
+    <pattern id="h" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="28" height="28" fill="#0b1409"/><rect width="14" height="28" fill="#b98a24"/></pattern>
+  </defs>
+  <rect width="920" height="920" fill="url(#g)"/>
+  <g transform="translate(-276 40) scale(1.6)">
+  <g fill="none" stroke="#7dff5a" stroke-opacity=".28" stroke-width="2">
+  <circle cx="460" cy="190" r="80"/><circle cx="460" cy="190" r="150"/><circle cx="460" cy="190" r="225"/><circle cx="460" cy="190" r="310"/>
+  <path d="M460-120V480M120 190H800" stroke-opacity=".18"/></g>
+  <ellipse cx="460" cy="230" rx="230" ry="120" fill="url(#glow)"/>
+  <ellipse cx="460" cy="282" rx="190" ry="26" fill="#020602" fill-opacity=".8"/>
+  <path d="M291 300 L288 250 L309 300 L296 304.5 Z" fill="url(#c2)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M300 300 L288 250" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M323 312 L340 278 L337 312 L333.333 315.5 Z" fill="url(#c1)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M330 312 L340 278" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M603 304 L626 248 L621 304 L616.667 308.5 Z" fill="url(#c2)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M612 304 L626 248" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M634 316 L632 286 L646 316 L637.333 319 Z" fill="url(#c1)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M640 316 L632 286" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M244 318 L256 292 L256 318 L252 321 Z" fill="url(#c1)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M250 318 L256 292" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M684 318 L684 290 L696 318 L688 321 Z" fill="url(#c2)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M690 318 L684 290" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M355 318 L356 296 L365 318 L358.667 320.5 Z" fill="url(#c1)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M360 318 L356 296" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M565 320 L576 296 L575 320 L572 322.5 Z" fill="url(#c2)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M570 320 L576 296" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M437 270 L460 60 L483 270 L460 281.5 Z" fill="url(#c1)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M460 270 L460 60" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M401 272 L360 112 L439 272 L400 281.5 Z" fill="url(#c2)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M420 272 L360 112" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M483 272 L568 102 L521 272 L524 281.5 Z" fill="url(#c2)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M502 272 L568 102" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M373 276 L293 176 L403 276 L356.333 283.5 Z" fill="url(#c1)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M388 276 L293 176" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M521 276 L636 166 L551 276 L569.333 283.5 Z" fill="url(#c1)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M536 276 L636 166" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M424 280 L420 160 L456 280 L433.333 288 Z" fill="url(#c2)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M440 280 L420 160" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  <path d="M466 280 L506 150 L498 280 L490 288 Z" fill="url(#c1)" stroke="#e6ffc8" stroke-opacity=".5" stroke-width="2"/><path d="M482 280 L506 150" stroke="#f4ffe0" stroke-opacity=".55" stroke-width="2"/>
+  </g>
+  <rect y="680" width="920" height="200" fill="#040a05" fill-opacity=".9"/>
+  <text x="460" y="786" text-anchor="middle" font-family="Rajdhani,'Arial Narrow',Impact,sans-serif" font-size="84" font-weight="700" letter-spacing="10" fill="url(#t)" textLength="820" lengthAdjust="spacingAndGlyphs">TIBERIUM BLOOM</text>
+  <text x="460" y="848" text-anchor="middle" font-family="Rajdhani,'Arial Narrow',Impact,sans-serif" font-size="40" letter-spacing="8" fill="#d8ecc0">THE MAP</text>
+  <rect y="890" width="920" height="30" fill="url(#h)"/>
+</svg>

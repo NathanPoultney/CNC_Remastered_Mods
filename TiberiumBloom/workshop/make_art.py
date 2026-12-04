@@ -1,4 +1,4 @@
-"""python workshop/make_art.py [site_svg]: write workshop/preview.svg (920x920, the Workshop preview) and, given a path,
+"""python workshop/make_art.py [site_svg]: write workshop/preview.svg and preview_map.svg (920x920, the Workshop previews of the mod and the map) and, given a path,
 the 920x430 banner for the website. Our own artwork: no EA art or logos."""
 import pathlib, sys
 
@@ -45,7 +45,7 @@ def banner():
 </svg>
 ''' % (DEFS, scene())
 
-def preview():
+def preview(subtitle='SURVIVAL ROGUELIKE'):
     return '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 920" width="920" height="920">
   %s
   <rect width="920" height="920" fill="url(#g)"/>
@@ -54,11 +54,12 @@ def preview():
   </g>
   <rect y="680" width="920" height="200" fill="#040a05" fill-opacity=".9"/>
   <text x="460" y="786" text-anchor="middle" font-family="Rajdhani,'Arial Narrow',Impact,sans-serif" font-size="84" font-weight="700" letter-spacing="10" fill="url(#t)" textLength="820" lengthAdjust="spacingAndGlyphs">TIBERIUM BLOOM</text>
-  <text x="460" y="848" text-anchor="middle" font-family="Rajdhani,'Arial Narrow',Impact,sans-serif" font-size="40" letter-spacing="8" fill="#d8ecc0">SURVIVAL ROGUELIKE</text>
+  <text x="460" y="848" text-anchor="middle" font-family="Rajdhani,'Arial Narrow',Impact,sans-serif" font-size="40" letter-spacing="8" fill="#d8ecc0">%s</text>
   <rect y="890" width="920" height="30" fill="url(#h)"/>
 </svg>
-''' % (DEFS, scene())
+''' % (DEFS, scene(), subtitle)
 
 (here / 'preview.svg').write_text(preview(), encoding='utf-8')
+(here / 'preview_map.svg').write_text(preview('THE MAP'), encoding='utf-8')
 if len(sys.argv) > 1: pathlib.Path(sys.argv[1]).write_text(banner(), encoding='utf-8')
 print('ok')
