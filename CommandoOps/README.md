@@ -15,6 +15,9 @@ does shooter-style control work in this engine?
 | F6 | Sight: line of sight (out of sight goes dark), explored ground stays open, off (the game's own) |
 | F7 | Hand the mouse to the game (sidebar, menus) and back. Esc hands it over too; W A S D takes it back. |
 
+W A S D and G are also the game's own hotkeys (Stop, Guard and others). While the Commando has the mouse, the overlay
+keeps those keys from the game; with Ctrl or Alt held, or after F7, they reach the game as normal.
+
 The overlay takes the mouse over the battlefield, so holding a button never starts a selection box and the cursor is
 always the crosshair. The mouse wheel still zooms. While a fire button is held, the overlay taps the game with quick
 clicks at the cursor; the game reports where on the map each lands, and the mod aims there (and swallows the click). If

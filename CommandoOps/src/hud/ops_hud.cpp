@@ -8,7 +8,8 @@
 **            key takes it again. It also steps aside whenever the game stops sending updates (paused, menus).
 **   Panel    click-through status panel in the bottom-left corner.
 **   Bar      click-through hotbar along the bottom: weapon and reload, grenades, cash.
-** Reads W A S D, Shift, G and the mouse buttons while the game window is in front. It never reads the game's memory.
+** Reads W A S D, Shift, G and the mouse buttons while the game window is in front, and keeps W A S D G from the game
+** (they are its hotkeys too) while the Commando has the mouse. It never reads the game's memory.
 **
 ** Once loaded it stays loaded: TiberianDawn.dll can come and go between matches without this thread losing its code.
 */
@@ -310,6 +311,55 @@ static void Place(HWND wnd, bool show, const RECT & r, bool focused)
 
 static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
+/*
+** The Commando's keys (W A S D G) are also the game's own hotkeys (Stop, Guard and others), which beep with nothing
+** selected. While the Commando has the mouse and the game is in front, a keyboard hook takes those keys before the
+** game sees them. Since a key taken that way never reaches GetAsyncKeyState, the hook keeps its own record of them.
+** A key whose press went to the game also gets its release, so the game never thinks a key is stuck.
+*/
+static HHOOK KeyHook;
+static volatile LONG TakeKeys;					// set by the thread loop: the Commando has the mouse
+static volatile LONG HookDown[256];			// keys held, as the hook saw them
+static bool Taken[256];						// that key's press was kept from the game
+
+static bool Commando_Key(DWORD vk) { return vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == 'G'; }
+
+static bool Game_In_Front(void)
+{
+	HWND front = GetForegroundWindow();
+	if (front == NULL || Game == NULL) return false;
+	DWORD a = 0, b = 0;
+	GetWindowThreadProcessId(front, &a);
+	GetWindowThreadProcessId(Game, &b);
+	return a == b;
+}
+
+static LRESULT CALLBACK Key_Hook(int code, WPARAM wp, LPARAM lp)
+{
+	if (code == HC_ACTION) {
+		KBDLLHOOKSTRUCT const * k = (KBDLLHOOKSTRUCT const *)lp;
+		DWORD vk = k->vkCode & 0xFF;
+		bool down = wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN;
+		if (Commando_Key(vk)) {
+			InterlockedExchange(&HookDown[vk], down ? 1 : 0);
+			bool take;
+			if (down) {
+				take = TakeKeys && Game_In_Front() && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000);
+				if (take) Taken[vk] = true;
+				else if (Taken[vk]) take = true;			// auto-repeat of a key already taken
+			} else {
+				take = Taken[vk];
+				Taken[vk] = false;
+			}
+			if (take) return 1;
+		}
+	}
+	return CallNextHookEx(KeyHook, code, wp, lp);
+}
+
+// A Commando key held: the hook's record when the hook is running, otherwise the system's.
+static bool Held(int vk) { return KeyHook != NULL ? (HookDown[vk & 0xFF] != 0 || Down(vk)) : Down(vk); }
+
 static HWND Make_Window(HINSTANCE inst, bool click_through)
 {
 	DWORD ex = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | (click_through ? WS_EX_TRANSPARENT : 0);
@@ -338,6 +388,7 @@ static DWORD WINAPI Thread(LPVOID module)
 	Bar = Make_Window(wc.hInstance, true);
 	if (Capture == NULL || Panel == NULL || Bar == NULL) { InterlockedExchange(&Running, 0); return 0; }
 	int cursor_size = 32;
+	KeyHook = SetWindowsHookExA(WH_KEYBOARD_LL, Key_Hook, (HINSTANCE)module, 0);	// NULL: keys simply also reach the game
 
 	OpsView drawn;
 	memset(&drawn, 0, sizeof(drawn));
@@ -412,10 +463,10 @@ static DWORD WINAPI Thread(LPVOID module)
 		esc_was = esc;
 
 		if (in.Focused) {
-			if (Down('W')) in.Keys |= OPS_KEY_UP;
-			if (Down('A')) in.Keys |= OPS_KEY_LEFT;
-			if (Down('S')) in.Keys |= OPS_KEY_DOWN;
-			if (Down('D')) in.Keys |= OPS_KEY_RIGHT;
+			if (Held('W')) in.Keys |= OPS_KEY_UP;
+			if (Held('A')) in.Keys |= OPS_KEY_LEFT;
+			if (Held('S')) in.Keys |= OPS_KEY_DOWN;
+			if (Held('D')) in.Keys |= OPS_KEY_RIGHT;
 			if (Down(VK_SHIFT)) in.Keys |= OPS_KEY_RUN;
 			if (mouse_free && flowing && (in.Keys & (OPS_KEY_UP | OPS_KEY_LEFT | OPS_KEY_DOWN | OPS_KEY_RIGHT))) {
 				mouse_free = false;
@@ -426,6 +477,7 @@ static DWORD WINAPI Thread(LPVOID module)
 		in.MouseFree = mouse_free;
 
 		bool capture = live && flowing && usable && in.Focused && !mouse_free;
+		InterlockedExchange(&TakeKeys, capture ? 1 : 0);
 		Place(Capture, capture, usable ? Field_Rect(g) : g, focused);
 		// Buttons count only over the capture window: never over the sidebar, menus or other programs.
 		if (capture && have_cursor && WindowFromPoint(at) == Capture) {
@@ -433,7 +485,7 @@ static DWORD WINAPI Thread(LPVOID module)
 			if (Down(swap ? VK_RBUTTON : VK_LBUTTON)) in.Keys |= OPS_KEY_FIRE;
 			if (Down(swap ? VK_LBUTTON : VK_RBUTTON)) in.Keys |= OPS_KEY_GRENADE;
 		}
-		if (in.Focused && !mouse_free && Down('G')) in.Keys |= OPS_KEY_GRENADE;
+		if (in.Focused && !mouse_free && Held('G')) in.Keys |= OPS_KEY_GRENADE;
 		// While firing, tap the game with a click at the cursor every 100 ms: the game works out where on the map that
 		// is and tells the mod, which swallows the click. No button is held in the game, so no selection box.
 		if (capture && have_cursor && (in.Keys & (OPS_KEY_FIRE | OPS_KEY_GRENADE)) && now - last_click >= 100) {
@@ -452,7 +504,7 @@ static DWORD WINAPI Thread(LPVOID module)
 		Place(Panel, live && usable, usable ? Panel_Rect(g) : g, focused);
 		Place(Bar, live && usable, usable ? Bar_Rect(g) : g, focused);
 		if (memcmp(&drawn, &v, sizeof(v)) != 0) { drawn = v; InvalidateRect(Panel, NULL, FALSE); InvalidateRect(Bar, NULL, FALSE); }
-		Sleep(10);
+		MsgWaitForMultipleObjects(0, NULL, FALSE, 10, QS_ALLINPUT);
 	}
 }
 
