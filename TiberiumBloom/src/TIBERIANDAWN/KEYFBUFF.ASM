@@ -2792,7 +2792,7 @@ BF_Ghost:
 	; get length of the 32 groups of instructions
 
 	lea	ecx, [offset ghost_reference]
-	sub	ecx, [offset ghost_line]
+	sub	ecx, offset ghost_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
@@ -2861,7 +2861,7 @@ BF_Ghost_Trans:
 	; get length of the 32 groups of instructions
 
 	lea	ecx , [ offset ghost_t_reference ]
-	sub	ecx, [ offset ghost_t_line ]
+	sub	ecx, offset ghost_t_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
@@ -2936,7 +2936,7 @@ BF_Fading:
 	; get length of the 32 groups of instructions
 
 	lea	ecx , [ offset fading_reference ]
-	sub	ecx, [ offset fading_line ]
+	sub	ecx, offset fading_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
@@ -3004,7 +3004,7 @@ BF_Fading_Trans:
 	; get length of the 32 groups of instructions
 
 	lea	ecx , [ offset fading_t_reference ]
-	sub	ecx, [ offset fading_t_line ]
+	sub	ecx, offset fading_t_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
@@ -3078,7 +3078,7 @@ BF_Ghost_Fading:
 	; get length of the 32 groups of instructions
 
 	lea	ecx , [ offset ghost_f_reference ]
-	sub	ecx, [ offset ghost_f_line ]
+	sub	ecx, offset ghost_f_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
@@ -3164,7 +3164,7 @@ BF_Ghost_Fading_Trans:
 	; get length of the 32 groups of instructions
 
 	lea	ecx , [ offset ghost_f_t_reference ]
-	sub	ecx, [ offset ghost_f_t_line ]
+	sub	ecx, offset ghost_f_t_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
@@ -3256,7 +3256,7 @@ BF_Predator:
 	; get length of the 32 groups of instructions
 
 	lea	ecx , [ offset predator_reference ]
-	sub	ecx, [offset predator_line ]
+	sub	ecx, offset predator_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
@@ -3339,7 +3339,7 @@ BF_Predator_Trans:
 	; get length of the 32 groups of instructions
 
 	lea	ecx , [ offset predator_t_reference ]
-	sub	ecx, [ offset predator_t_line ]
+	sub	ecx, offset predator_t_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
@@ -3421,7 +3421,7 @@ BF_Predator_Ghost:
 	; get length of the 32 groups of instructions
 
 	lea	ecx , [ offset predator_g_reference ]
-	sub	ecx, [ offset predator_g_line ]
+	sub	ecx, offset predator_g_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
@@ -3512,7 +3512,7 @@ BF_Predator_Ghost_Trans:
 	; get length of the 32 groups of instructions
 
 	lea	ecx , [ offset predator_g_t_reference ]
-	sub	ecx, [ offset predator_g_t_line ]
+	sub	ecx, offset predator_g_t_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
@@ -3609,7 +3609,7 @@ BF_Predator_Fading:
 	; get length of the 32 groups of instructions
 
 	lea	ecx , [ offset predator_f_reference ]
-	sub	ecx, [ offset predator_f_line ]
+	sub	ecx, offset predator_f_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
@@ -3699,7 +3699,7 @@ BF_Predator_Fading_Trans:
 	; get length of the 32 groups of instructions
 
 	lea	ecx , [ offset predator_f_t_reference ]
-	sub	ecx, [ offset predator_f_t_line ]
+	sub	ecx, offset predator_f_t_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
@@ -3795,7 +3795,7 @@ BF_Predator_Ghost_Fading:
 	; get length of the 32 groups of instructions
 
 	lea	ecx , [ offset predator_g_f_reference ]
-	sub	ecx, [ offset predator_g_f_line ]
+	sub	ecx, offset predator_g_f_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
@@ -3903,7 +3903,7 @@ BF_Predator_Ghost_Fading_Trans:
 	; get length of the 32 groups of instructions
 
 	lea	ecx , [ offset predator_g_f_t_reference ]
-	sub	ecx, [ offset predator_g_f_t_line ]
+	sub	ecx, offset predator_g_f_t_line
 
 	shr	ebx , 5				; width / 32
 	shr	ecx , 5				; length of instructions / 32
