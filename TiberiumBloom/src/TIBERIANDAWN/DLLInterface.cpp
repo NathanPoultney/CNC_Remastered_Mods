@@ -1237,6 +1237,9 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Start_Instance_Variation(int s
 	GlyphXClientSidebarWidthInLeptons = 0;
 
 	Seed = timeGetTime();
+#ifdef BLOOM_TEST
+	if (const char *fixed_seed = getenv("BLOOM_SEED")) Seed = atoi(fixed_seed);		// repeatable test runs
+#endif
 
 	if (!Start_Scenario(ScenarioName)) {
 		return(false);
@@ -1315,6 +1318,9 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Start_Custom_Instance(const ch
 	snprintf(bin_file_name, MAX_FILE_PATH, "%s%s.BIN", directory_path, scenario_name);
 
 	Seed = timeGetTime();
+#ifdef BLOOM_TEST
+	if (const char *fixed_seed = getenv("BLOOM_SEED")) Seed = atoi(fixed_seed);		// repeatable test runs
+#endif
 
 	Clear_Scenario();
 

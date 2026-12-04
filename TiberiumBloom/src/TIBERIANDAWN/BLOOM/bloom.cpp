@@ -263,13 +263,11 @@ void AI(void)
 	}
 }
 
-// Dense fields pulse: the drawn frame rises and falls in a slow wave that runs across the map.
+// What the game draws for a Tiberium cell. Left as the stock frame: a glow sprite is planned instead.
 int Tiberium_Shape(int cell, int shape)
 {
-	if (!Enabled || shape < 4) return shape;
-	int phase = (int)(Frame + Cell_X(cell) * 3 + Cell_Y(cell) * 2) % 24;
-	int lift = phase < 12 ? phase / 6 : (23 - phase) / 6;		// 0, 1, 1, 0
-	return min(shape + lift, 11);
+	(void)cell;
+	return shape;
 }
 
 }	// namespace Bloom
@@ -344,14 +342,6 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 		for (int i = 0; i < Units.Count(); i++) { UnitClass * u = Units.Ptr(i); n += *u == UNIT_VICE && (u->Mission == MISSION_HUNT || u->Mission == MISSION_ATTACK); }
 		_snprintf(out, size, "%d", n);
 		return n >= a;
-	}
-	if (!strcmp(cmd, "expect_pulse")) {		// a dense cell draws differently at two moments
-		int changed = 0;
-		for (int i = 0; i < 24; i++) changed += Tiberium_Shape(XY_Cell(30, 30), 8) != Tiberium_Shape(XY_Cell(30, 30), 8) ? 0 : 1;
-		int lo = 99, hi = -1;
-		for (long f = 0; f < 24; f++) { long saved = Frame; Frame = f; int s = Tiberium_Shape(XY_Cell(30, 30), 8); Frame = saved; lo = min(lo, s); hi = max(hi, s); }
-		_snprintf(out, size, "%d..%d", lo, hi);
-		return hi > lo && hi <= 11 && Tiberium_Shape(XY_Cell(30, 30), 2) == 2;
 	}
 	if (!strcmp(cmd, "expect_jp_enemy")) {
 		HouseClass * jp = HouseClass::As_Pointer(HOUSE_JP);

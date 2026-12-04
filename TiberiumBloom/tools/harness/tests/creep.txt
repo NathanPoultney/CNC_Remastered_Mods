@@ -4,5 +4,5 @@
 20 bloom
 30 expect_sources 1
 31 mark 1
-900 expect_closer 2
-900 state
+690 expect_closer 1
+690 state

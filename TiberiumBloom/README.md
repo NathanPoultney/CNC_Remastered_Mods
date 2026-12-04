@@ -59,15 +59,15 @@ A Market panel on a hotkey, in the same overlay as the cards. Players who never 
 
 ### Look
 The renderer and its shaders are not part of EA's open source release, so there is no post-processing. The DLL does choose the picture and frame for every Tiberium cell and can create the game's own effects, so the plan is:
-- Fields that pulse by cycling the stock Tiberium frames in a slow wave
+- A soft green glow under dense fields that slowly brightens and fades: a new see-through sprite of our own, drawn by the game under the crystals. Tiberium textures stay unchanged. Needs testing in the game, as the game may not accept new sprites from a mod.
 - The game's light and particle effects over dense fields and at blossom trees before they burst
 - Colours per mutation on Visceroids and effects
 
-No textures are replaced.
+Cycling the Tiberium growth frames was tried and dropped: it looked like crystals popping in and out, not a glow.
 
 ### Phases
 1. Tiberian Dawn source building unchanged, with the test harness. **Build done**: the DLL has the game's 43 exports.
-2. Spread, hazards and Visceroids with no upgrades, to find out whether fighting the map is fun. Try the pulsing fields here. **In progress.**
+2. Spread, hazards and Visceroids with no upgrades, to find out whether fighting the map is fun. Try the glow sprite here. **In progress.**
 3. XP, cards, Commander and panel.
 4. Economy: purity, contracts, silos, clearing bounties and investments.
 5. Stock market.
@@ -75,7 +75,7 @@ No textures are replaced.
 
 ### Progress
 - Phase 1 done: the DLL builds with the game's 43 exports and no build paths inside, and the test harness runs it headless.
-- Phase 2 in progress: blooms from blossom trees, spread that creeps toward your buildings, Visceroids from dense fields, and pulsing fields all work in the harness. Not yet tried in the game.
+- Phase 2 in progress: blooms from blossom trees, spread that creeps toward your buildings, and Visceroids from dense fields work in the harness. Not yet tried in the game. Test runs are not fully repeatable yet: deploying the MCV sometimes fails, even with a fixed seed.
 
 ## Build
 
