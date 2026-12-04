@@ -103,16 +103,11 @@ A MARKET bar under the panel; click it to open or close the market. Players who 
 | Blossom Futures (speculative) | Each bloom; big random swings |
 
 ### Look
-The renderer and its shaders are not part of EA's open source release, so there is no post-processing. The DLL does choose the picture and frame for every Tiberium cell and can create the game's own effects, so the plan is:
-- A soft green glow under dense fields that slowly brightens and fades: a new see-through sprite of our own, drawn by the game under the crystals. Tiberium textures stay unchanged. Needs testing in the game, as the game may not accept new sprites from a mod.
-- The game's light and particle effects over dense fields and at blossom trees before they burst
-- Colours per mutation on Visceroids and effects
-
-Cycling the Tiberium growth frames was tried and dropped: it looked like crystals popping in and out, not a glow.
+Tiberium is drawn exactly as in the stock game. The renderer and its shaders are not part of EA's open source release, so there is no post-processing. A glow sprite under dense fields and cycling the growth frames were both considered and dropped.
 
 ### Phases
 1. Tiberian Dawn source building unchanged, with the test harness. **Done.**
-2. Spread, hazards and Visceroids. **Done**, apart from the glow sprite.
+2. Spread, hazards and Visceroids. **Done.**
 3. XP, cards, Commander and panel. **Done.**
 4. Economy: difficulty and economy choice, Complex Economy, walls, contracts, clearing bounties and investments. **Done.**
 5. Stock market. **Done.**
@@ -125,7 +120,7 @@ Cycling the Tiberium growth frames was tried and dropped: it looked like crystal
 - The overlay is a copy of Antpocalypse's with Tiberian Dawn colours (dark field-green metal, Tiberium-green trim, amber headings) and a clickable shop for the selected refinery or silo.
 - Card pictures are Tiberian Dawn build icons cut from your install by `scripts/make_icons.py` when the mod is installed.
 - Also working: mutations, clearing bounties, contracts, bonds and the Research Lab, the stock market, the five side missions, rare-only drafts, the run summary with best scores per difficulty (and per day for Daily Runs) in `%APPDATA%\TiberiumBloom\profile.ini`, and the run carried inside saved games.
-- Not yet: the glow sprite, tuning from play.
+- Not yet: tuning from play.
 
 ## Build
 

@@ -2121,7 +2121,7 @@ void AI(void)
 	}
 }
 
-// What the game draws for a Tiberium cell. Left as the stock frame: a glow sprite is planned instead.
+// What the game draws for a Tiberium cell: always the stock frame.
 int Tiberium_Shape(int cell, int shape)
 {
 	(void)cell;
