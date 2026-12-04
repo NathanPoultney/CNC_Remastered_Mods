@@ -1,0 +1,5 @@
+# args: --ai 1 --frames 400
+# Standing in the open without firing, five cells from the soldier on (30,40): he opens up from further
+# than in the original game, and some of their shots miss.
+5 teleport 25 40
+390 expect_enemy_misses 3 1

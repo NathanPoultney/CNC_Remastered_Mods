@@ -35,7 +35,31 @@ static struct Tuning {
 	int GrenadeRange;			// leptons, with the cursor at the window's edge
 	int GrenadeDamage, GrenadeRate;
 	int Cash, Bounty;			// starting cash; paid per enemy killed
+	int CameraBox, CameraEvery;	// smooth camera: leptons the Commando may stray from its centre; frames between moves
 } Tune;
+
+/*
+** The Commando's guns. Each hits at its best ('Near' percent) out to 'NearRange', then a little less with every step
+** further, down to 'Far' percent at full 'Range'. Firing on the move costs 'Moving' percent. Rate is frames between
+** shots (15 a second). The pistol's numbers can be tuned from the map ([CommandoOps] Rate, Damage, Range, HitNear,
+** HitFar, HitMoving).
+*/
+struct Gun {
+	char const * Name;
+	int Rate, Damage, Range, NearRange;
+	int Near, Far, Moving;
+	VocType Sound;
+};
+enum { GUN_PISTOL, GUN_SMG, GUN_RIFLE, GUN_SNIPER, GUN_COUNT };
+static Gun Guns[GUN_COUNT] = {
+	//	name				rate	damage	range	near	near%	far%	moving	sound
+	{"Pistol",			15,		30,		0x0900,	0x0200,	95,		55,		15,		VOC_RIFLE},
+	{"SMG",				4,		12,		0x0700,	0x0180,	80,		30,		8,		VOC_MGUN11},
+	{"Assault rifle",	8,		25,		0x0A00,	0x0300,	92,		60,		20,		VOC_MGUN2},
+	{"Sniper rifle",	30,		110,	0x0C00,	0x0500,	98,		88,		45,		VOC_SNIPER},
+};
+static int CurGun = GUN_PISTOL;
+static Gun const & Held_Gun(void) { return Guns[CurGun]; }
 
 static bool Enabled, Started;
 static InfantryClass * Hero;
@@ -50,7 +74,11 @@ static unsigned long RollState = 1;
 static OpsInput Input;
 static int SeenToggles[OPS_TOGGLES];
 static bool ToggleSynced;
-static bool Follow = true;
+enum { CAMERA_TIGHT, CAMERA_SMOOTH, CAMERA_FREE, CAMERA_MODES };
+static char const * const CameraName[CAMERA_MODES] = {"follows tightly", "follows smoothly", "free"};
+static int CameraMode = CAMERA_SMOOTH;
+static COORDINATE CameraAt;			// smooth mode: where the camera was last put
+static long CameraSent;
 static int SightMode = SIGHT_LOS;
 static long NextShot, LastShot = -1000;
 static int Kills, Shots, Hits, Misses, Clicks;
@@ -104,6 +132,9 @@ void Read_Scenario(char const * ini_buffer)
 	ClickAt = 0;
 	ClickFrame = -1000;
 	ClicksSeen = false;
+	CameraAt = 0;
+	CameraSent = 0;
+	CurGun = GUN_PISTOL;
 	LastCamera = 0;
 	RollState = timeGetTime() | 1;
 #ifdef OPS_TEST
@@ -117,13 +148,19 @@ void Read_Scenario(char const * ini_buffer)
 	if (Enabled) {
 		Tune.Speed = Ini_Int(ini_buffer, "Speed", 22);
 		Tune.RunSpeed = Ini_Int(ini_buffer, "RunSpeed", 34);
-		Tune.Rate = Ini_Int(ini_buffer, "Rate", 2 * Second);
+		Tune.Rate = Ini_Int(ini_buffer, "Rate", Second);
 		Tune.Damage = Ini_Int(ini_buffer, "Damage", 30);
 		Tune.Range = Ini_Int(ini_buffer, "Range", 0x0900);
-		Tune.Spread = Ini_Int(ini_buffer, "Spread", 1);
+		Tune.Spread = Ini_Int(ini_buffer, "Spread", 0);
 		Tune.HitNear = Ini_Int(ini_buffer, "HitNear", 95);
 		Tune.HitFar = Ini_Int(ini_buffer, "HitFar", 55);
 		Tune.HitMoving = Ini_Int(ini_buffer, "HitMoving", 15);
+		Guns[GUN_PISTOL].Rate = Tune.Rate;
+		Guns[GUN_PISTOL].Damage = Tune.Damage;
+		Guns[GUN_PISTOL].Range = Tune.Range;
+		Guns[GUN_PISTOL].Near = Tune.HitNear;
+		Guns[GUN_PISTOL].Far = Tune.HitFar;
+		Guns[GUN_PISTOL].Moving = Tune.HitMoving;
 		Tune.Sight = Ini_Int(ini_buffer, "Sight", 8);
 		Tune.Armour = Ini_Int(ini_buffer, "Armour", 35);
 		Tune.Grenades = Ini_Int(ini_buffer, "Grenades", 4);
@@ -132,6 +169,8 @@ void Read_Scenario(char const * ini_buffer)
 		Tune.GrenadeRate = Ini_Int(ini_buffer, "GrenadeRate", 3 * Second / 2);
 		Tune.Cash = Ini_Int(ini_buffer, "Cash", 0);
 		Tune.Bounty = Ini_Int(ini_buffer, "Bounty", 100);
+		Tune.CameraBox = Ini_Int(ini_buffer, "CameraBox", 0x0180);
+		Tune.CameraEvery = Ini_Int(ini_buffer, "CameraEvery", 3);
 		StartCell = (CELL)Ini_Int(ini_buffer, "Start", 0);
 		WWGetPrivateProfileString("CommandoOps", "Enemies", "", EnemyList, sizeof(EnemyList), (char *)ini_buffer);
 		WWGetPrivateProfileString("CommandoOps", "Buildings", "", BuildingList, sizeof(BuildingList), (char *)ini_buffer);
@@ -293,6 +332,7 @@ static void Spawn_Hero(HouseClass * player)
 	h->Assign_Mission(MISSION_SLEEP);			// it never acts on its own: this file moves it and fires for it
 	h->Commence();
 	LastCamera = 0;
+	CameraAt = 0;
 }
 
 static bool Try_Step(int mx, int my)
@@ -352,6 +392,7 @@ static bool Aim_Point(COORDINATE & at)
 #endif
 }
 
+
 /*
 ** Accuracy. Every weapon hits at its best ('near' percent) out to the range it had in the original game, then a little
 ** less with every step further, down to 'far' percent at the longer range it has here. Sniper rifles barely fall off;
@@ -382,13 +423,15 @@ static int Accuracy_At(Accuracy a, int near_range, int full_range, int dist, boo
 	return max(5, chance);
 }
 
-// The Commando's pistol: 95% out to the usual infantry range of two cells, tunable from the map.
+// The gun in the Commando's hands at this distance.
 static int Hit_Chance(int dist)
 {
-	Accuracy a;
-	a.Near = Tune.HitNear;
-	a.Far = Tune.HitFar;
-	return Accuracy_At(a, 0x0200, Tune.Range, dist, Moving);
+	Gun const & g = Held_Gun();
+	int near_range = max(g.NearRange, 0x0100);
+	int chance = g.Near;
+	if (dist > near_range && g.Range > near_range) chance -= (g.Near - g.Far) * (min(dist, g.Range) - near_range) / (g.Range - near_range);
+	if (Moving) chance -= g.Moving;
+	return max(5, chance);
 }
 
 
@@ -438,26 +481,53 @@ static TARGET Trace(COORDINATE from, COORDINATE to)
 		if (b != NULL) return b->As_Target();
 		if (Blocks(c)) return ::As_Target(c);
 	}
-	return ::As_Target(Coord_Cell(to));
+	// Nothing hit: end on the cell near full range whose centre lies closest to the line, so the tracer (which flies
+	// to a cell's centre) is drawn along the line that was aimed.
+	CELL best = Coord_Cell(to);
+	int best_off = 0x7FFF;
+	double len = sqrt((double)dx * dx + (double)dy * dy);
+	for (int i = steps; i >= steps * 3 / 4 && len > 0; i--) {
+		COORDINATE p = XY_Coord(Coord_X(from) + dx * i / steps, Coord_Y(from) + dy * i / steps);
+		CELL c = Coord_Cell(p);
+		if (!Map.In_Radar(c)) continue;
+		COORDINATE cc = Cell_Coord(c);
+		int off = (int)fabs(((double)(Coord_X(cc) - Coord_X(from)) * dy - (double)(Coord_Y(cc) - Coord_Y(from)) * dx) / len);
+		if (off < best_off) { best_off = off; best = c; }
+	}
+	return ::As_Target(best);
+}
+
+// A point 'length' leptons from 'from' along the exact line through 'at' (not rounded to the 256 game facings).
+static COORDINATE Along(COORDINATE from, COORDINATE at, int length, int turn)
+{
+	double dx = Coord_X(at) - Coord_X(from), dy = Coord_Y(at) - Coord_Y(from);
+	double len = sqrt(dx * dx + dy * dy);
+	if (len < 1) { dx = 0; dy = -1; len = 1; }
+	if (turn != 0) {									// spread, in 1/256ths of a circle
+		double a = turn * 3.14159265358979 / 128.0, c = cos(a), s = sin(a);
+		double rx = dx * c - dy * s, ry = dx * s + dy * c;
+		dx = rx; dy = ry;
+	}
+	return XY_Coord(Coord_X(from) + (int)(dx * length / len), Coord_Y(from) + (int)(dy * length / len));
 }
 
 static void Fire(COORDINATE at)
 {
 	COORDINATE from = Hero->Center_Coord();
-	DirType dir = Direction256(from, at);
-	dir = (DirType)((int)dir + Roll(-Tune.Spread, Tune.Spread));
-	COORDINATE end = Coord_Move(from, dir, Tune.Range);			// the round flies until it hits something
+	Gun const & g = Held_Gun();
+	COORDINATE end = Along(from, at, g.Range, Tune.Spread ? Roll(-Tune.Spread, Tune.Spread) : 0);	// flies until it hits something
+	DirType dir = Direction256(from, end);
 	TARGET hit = Trace(from, end);
 	AimDir = dir;
 	BulletClass * bullet = new BulletClass(BULLET_TRACER);
 	if (bullet == NULL) return;
 	bullet->Assign_Target(hit);
 	bullet->Payback = Hero;
-	bullet->Strength = (short)Tune.Damage;
+	bullet->Strength = (short)g.Damage;
 	if (!bullet->Unlimbo(Coord_Move(from, dir, 0x0040), dir)) { delete bullet; return; }
 	bullet->Payback = Hero;
-	bullet->Strength = (short)Tune.Damage;
-	Sound_Effect(VOC_RIFLE, from);
+	bullet->Strength = (short)g.Damage;
+	Sound_Effect(g.Sound, from);
 	Shots++;
 	if (Is_Target_Infantry(hit) || Is_Target_Unit(hit) || Is_Target_Building(hit)) Hits++;
 	LastShot = Frame;
@@ -513,7 +583,7 @@ bool Mouse(int input_event, COORDINATE where)
 		case INPUT_REQUEST_COMMAND_AT_POSITION:
 			Clicks++;
 			if (where != 0) { ClickAt = where; ClickFrame = Frame; ClicksSeen = true; }
-			if (Hero_Alive() && where != 0 && !Hud_Running() && Frame >= NextShot) { Fire(where); NextShot = Frame + Tune.Rate; }	// no overlay: fire where clicked
+			if (Hero_Alive() && where != 0 && !Hud_Running() && Frame >= NextShot) { Fire(where); NextShot = Frame + Held_Gun().Rate; }	// no overlay: fire where clicked
 			return true;
 		case INPUT_REQUEST_MOUSE_RIGHT_DOWN:
 		case INPUT_REQUEST_MOUSE_RIGHT_CLICK:
@@ -534,6 +604,13 @@ static void Update_Sight(HouseClass * player)
 	int hx = Cell_X(Coord_Cell(eye)), hy = Cell_Y(Coord_Cell(eye));
 	int r = Tune.Sight;
 	int x0 = Map.MapCellX - 1, y0 = Map.MapCellY - 1, x1 = Map.MapCellX + Map.MapCellWidth, y1 = Map.MapCellY + Map.MapCellHeight;
+	static unsigned char Before[MAP_CELL_TOTAL];		// mapped + 2 * visible, to repaint what changed
+	for (int y = y0; y <= y1; y++) {
+		for (int x = x0; x <= x1; x++) {
+			CellClass & cell = Map[XY_Cell(x, y)];
+			Before[XY_Cell(x, y)] = (cell.Is_Mapped(player) ? 1 : 0) | (cell.Is_Visible(player) ? 2 : 0);
+		}
+	}
 	for (int y = y0; y <= y1; y++) {
 		for (int x = x0; x <= x1; x++) {
 			CellClass & cell = Map[XY_Cell(x, y)];
@@ -569,6 +646,19 @@ static void Update_Sight(HouseClass * player)
 			}
 			bool visible = cell.Is_Mapped(player) || (edge && Map.Cell_Shadow(XY_Cell(x, y), player) >= 0);
 			if (cell.Is_Visible(player) != visible) cell.Set_Visible(player, visible);
+		}
+	}
+	// The classic graphics only repaint cells flagged as changed. A cell's shroud edge depends on its neighbours, so
+	// flag those too.
+	for (int y = y0; y <= y1; y++) {
+		for (int x = x0; x <= x1; x++) {
+			CellClass & cell = Map[XY_Cell(x, y)];
+			unsigned char now = (cell.Is_Mapped(player) ? 1 : 0) | (cell.Is_Visible(player) ? 2 : 0);
+			if (now == Before[XY_Cell(x, y)]) continue;
+			for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+				int nx = x + i, ny = y + j;
+				if (nx >= 0 && ny >= 0 && nx < MAP_CELL_W && ny < MAP_CELL_H) Map[XY_Cell(nx, ny)].Redraw_Objects(true);
+			}
 		}
 	}
 }
@@ -660,8 +750,10 @@ static void Toggles(void)
 		char text[96];
 		switch (i) {
 			case OPS_TOGGLE_CAMERA:
-				Follow = !Follow;
-				Tell(Follow ? "Camera follows the Commando." : "Camera free.", 3);
+				CameraMode = (CameraMode + 1) % CAMERA_MODES;
+				sprintf(text, "Camera %s.", CameraName[CameraMode]);
+				Tell(text, 3);
+				CameraAt = 0;
 				break;
 			case OPS_TOGGLE_SIGHT:
 				SightMode = (SightMode + 1) % SIGHT_MODES;
@@ -690,6 +782,50 @@ static bool Aim(COORDINATE & at, bool & exact)
 	return Aim_Point(at);
 }
 
+/*
+** The game moves its camera only when told, and only once a game frame (15 a second), so following every step looks
+** jittery. Smooth mode lets the Commando move about a box in the middle of the screen with the camera still, and only
+** when he leaves it moves the camera, a few frames' walk ahead of him, at most 5 times a second.
+*/
+static void Camera(HouseClass * player)
+{
+	if (CameraMode == CAMERA_FREE) return;
+	COORDINATE c = Hero->Center_Coord();
+	if (CameraMode == CAMERA_TIGHT) {
+		if (c != LastCamera) { Ops_Center_Camera(player, c); LastCamera = c; }
+		return;
+	}
+	if (CameraAt == 0) { CameraAt = c; Ops_Center_Camera(player, c); CameraSent = Frame; return; }
+	int box = Tune.CameraBox;
+	int dx = Coord_X(c) - Coord_X(CameraAt), dy = Coord_Y(c) - Coord_Y(CameraAt);
+	if (abs(dx) <= box && abs(dy) <= box) return;
+	if (Frame - CameraSent < Tune.CameraEvery) return;
+	// Recentre a little past the Commando, in the direction he is going, so the next move is a while off.
+	int lead = box / 2;
+	int lx = dx > box ? lead : (dx < -box ? -lead : 0), ly = dy > box ? lead : (dy < -box ? -lead : 0);
+	CameraAt = XY_Coord(Coord_X(c) + lx, Coord_Y(c) + ly);
+	Ops_Center_Camera(player, CameraAt);
+	CameraSent = Frame;
+}
+
+// 1 2 3 4 pick a gun, Q the next one. A gun switched to is ready after half its own wait, or the wait in hand.
+static int LastKeys;
+static void Switch_Gun(void)
+{
+	int pressed = Input.Keys & ~LastKeys;
+	LastKeys = Input.Keys;
+	int want = CurGun;
+	if (pressed & OPS_KEY_WEAPON1) want = GUN_PISTOL;
+	if (pressed & OPS_KEY_WEAPON2) want = GUN_SMG;
+	if (pressed & OPS_KEY_WEAPON3) want = GUN_RIFLE;
+	if (pressed & OPS_KEY_WEAPON4) want = GUN_SNIPER;
+	if (pressed & OPS_KEY_NEXT_WEAPON) want = (CurGun + 1) % GUN_COUNT;
+	if (want == CurGun) return;
+	CurGun = want;
+	NextShot = max(NextShot, Frame + Guns[CurGun].Rate / 2);
+	Sound_Effect(VOC_BUTTON, Hero->Center_Coord());
+}
+
 static void Pay_Bounties(HouseClass * player)
 {
 	HouseClass * enemy = Enemy();
@@ -711,17 +847,21 @@ static void Hud_Send(HouseClass * player)
 	memset(&v, 0, sizeof(v));
 	v.Size = sizeof(v);
 	if (Hero_Alive()) { v.Health = Hero->Strength; v.MaxHealth = Hero->Class_Of().MaxStrength; }
-	strcpy(v.Weapon, "Pistol");
+	strcpy(v.Weapon, Held_Gun().Name);
+	v.WeaponSlot = CurGun;
+	v.WeaponCount = GUN_COUNT;
 	v.Kills = Kills;
 	v.Cash = player->Available_Money();
 	v.Grenades = Hero_Alive() ? Grenades : 0;
 	v.MaxGrenades = Tune.Grenades;
+	if (Hero_Alive() && Moving && (Input.Keys & OPS_KEY_RUN)) v.Buffs |= OPS_BUFF_SPRINT;
 	long wait = NextShot - Frame;
-	v.Reload = wait > 0 && Tune.Rate > 0 ? (int)(wait * 100 / Tune.Rate) : 0;
+	int rate = Held_Gun().Rate;
+	v.Reload = wait > 0 && rate > 0 ? (int)(min(wait, (long)rate) * 100 / rate) : 0;
 	long gwait = NextGrenade - Frame;
 	v.GrenadeReload = gwait > 0 && Tune.GrenadeRate > 0 ? (int)(gwait * 100 / Tune.GrenadeRate) : 0;
 	sprintf(v.Lines[v.LineCount++], "Shots %d  hits %d  missed %d", Shots, Hits, Misses);
-	sprintf(v.Lines[v.LineCount++], "Camera %s  sight: %s", Follow ? "follows" : "free", SightName[SightMode]);
+	sprintf(v.Lines[v.LineCount++], "Camera %s  sight: %s", CameraName[CameraMode], SightName[SightMode]);
 	if (MouseFree) sprintf(v.Lines[v.LineCount++], "Mouse is the game's: F7 to take it back");
 	sprintf(v.Lines[v.LineCount++], ClicksSeen ? "Aim: exact" : "Aim: from the window centre");
 	if (!Hero_Alive() && RespawnAt) sprintf(v.Lines[v.LineCount++], "Back in %ld s", (RespawnAt - Frame) / Second + 1);
@@ -746,21 +886,19 @@ void AI(void)
 	}
 	Move_Hero();
 	if (!Hero_Alive()) return;
+	Switch_Gun();
 
 	COORDINATE at;
 	bool exact;
 	if ((Input.Keys & OPS_KEY_FIRE) != 0 && Frame >= NextShot && Aim(at, exact)) {
 		Fire(at);
-		NextShot = Frame + Tune.Rate;
+		NextShot = Frame + Held_Gun().Rate;
 	}
 	if ((Input.Keys & OPS_KEY_GRENADE) != 0 && Grenades > 0 && Frame >= NextGrenade && Aim(at, exact)) {
 		Throw(at, exact);
 		NextGrenade = Frame + Tune.GrenadeRate;
 	}
-	if (Follow) {
-		COORDINATE c = Hero->Center_Coord();
-		if (c != LastCamera) { Ops_Center_Camera(player, c); LastCamera = c; }
-	}
+	Camera(player);
 	Update_Sight(player);
 	Hud_Send(player);
 }
@@ -818,6 +956,28 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		_snprintf(out, size, "edges=%d bad=%d", edges, bad);
 		return edges > 0 && bad == 0;
 	}
+	if (!strcmp(cmd, "expect_weapon")) { _snprintf(out, size, "%s", Guns[CurGun].Name); return CurGun == a; }
+	if (!strcmp(cmd, "enemies")) {				// each enemy soldier: cell, mission, whether he has a target, line to the hero
+		char * w = out;
+		for (int i = 0; i < Infantry.Count() && w - out < size - 64; i++) {
+			InfantryClass * t = Infantry.Ptr(i);
+			if (t == Hero || t->House->IsHuman) continue;
+			CELL c = Coord_Cell(t->Coord);
+			w += sprintf(w, "[%d,%d m%d t%d clear%d] ", Cell_X(c), Cell_Y(c), (int)t->Mission, t->TarCom != TARGET_NONE, Hero_Alive() ? (int)Clear_Line(t->Center_Coord(), Hero->Center_Coord()) : -1);
+		}
+		return 1;
+	}
+	if (!strcmp(cmd, "weapon")) { if (a < 0 || a >= GUN_COUNT) return 0; CurGun = a; _snprintf(out, size, "%s", Guns[a].Name); return 1; }
+	if (!strcmp(cmd, "gun_chance")) {			// gun_chance GUN DISTANCE: percent standing still
+		if (a < 0 || a >= GUN_COUNT) return 0;
+		int keep = CurGun; bool moving = Moving;
+		CurGun = a; Moving = false;
+		int c = Hit_Chance(b);
+		CurGun = keep; Moving = moving;
+		_snprintf(out, size, "%s %d%%", Guns[a].Name, c);
+		return c;
+	}
+	if (!strcmp(cmd, "expect_rolled")) { _snprintf(out, size, "hits=%d misses=%d", Hits, Misses); return Hits + Misses >= a; }
 	if (!strcmp(cmd, "click")) { return Mouse(INPUT_REQUEST_MOUSE_LEFT_CLICK, Cell_Coord(XY_Cell(a, b))) ? 1 : 0; }	// click X Y: the game reports a click on that cell
 	if (!strcmp(cmd, "probe")) {				// probe DX DY: the direction a shot toward that offset from the Commando takes
 		if (!Hero_Alive()) return 0;

@@ -11,6 +11,11 @@ enum {
 	OPS_KEY_RUN = 16,			// Shift
 	OPS_KEY_FIRE = 32,			// left mouse button held over the battlefield
 	OPS_KEY_GRENADE = 64,		// right mouse button over the battlefield, or G
+	OPS_KEY_WEAPON1 = 128,		// 1 2 3 4: pick a weapon
+	OPS_KEY_WEAPON2 = 256,
+	OPS_KEY_WEAPON3 = 512,
+	OPS_KEY_WEAPON4 = 1024,
+	OPS_KEY_NEXT_WEAPON = 2048,	// Q: the next weapon
 };
 
 enum { OPS_TOGGLE_CAMERA, OPS_TOGGLE_SIGHT, OPS_TOGGLE_MOUSE, OPS_TOGGLES };	// F5, F6, F7
@@ -37,7 +42,10 @@ struct OpsView {
 	int Cash;
 	int Grenades, MaxGrenades;
 	int Reload, GrenadeReload;	// percent of the wait still to go: 0 is ready
+	int Buffs;					// OPS_BUFF_ bits, shown as badges above the hotbar
+	int WeaponSlot, WeaponCount;	// which weapon is in hand, of how many
 };
+enum { OPS_BUFF_SPRINT = 1 };
 #pragma pack(pop)
 
 typedef int (__cdecl * Ops_Start_Proc)(void);

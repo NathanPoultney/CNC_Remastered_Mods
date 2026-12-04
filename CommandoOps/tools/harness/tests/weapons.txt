@@ -1,0 +1,19 @@
+# args: --ai 1 --frames 160
+# Four guns, each with its own rate, reach and accuracy. 1 2 3 4 pick one (keys 128 256 512 1024), Q the next (2048).
+5 gun_chance 0 512
+5 gun_chance 1 512
+5 gun_chance 2 512
+5 gun_chance 3 512
+5 gun_chance 0 2048
+5 gun_chance 1 1700
+5 gun_chance 2 2048
+5 gun_chance 3 3000
+5 teleport 24 40
+6 aim 1536 0
+10 keys 256
+12 keys 288
+72 keys 0
+73 expect_shots 12 0
+80 keys 2048
+82 keys 0
+83 expect_weapon 2

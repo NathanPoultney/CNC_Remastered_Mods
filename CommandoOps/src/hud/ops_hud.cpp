@@ -82,10 +82,12 @@ static RECT Panel_Rect(const RECT & g)
 	return r;
 }
 
+static const int BADGE_ROW = 4;		// units above the slots for buff badges
+
 static RECT Bar_Rect(const RECT & g)
 {
 	int u = Unit(g);
-	int w = 3 * 16 * u + 4 * u, h = 9 * u;
+	int w = 3 * 16 * u + 4 * u, h = 9 * u + BADGE_ROW * u;
 	int cx = (g.left + g.right) / 2;
 	RECT r = {cx - w / 2, g.bottom - h - u, cx - w / 2 + w, g.bottom - u};
 	return r;
@@ -135,24 +137,43 @@ static void Slot(HDC dc, int x, int y, int w, int h, int u, const char * key, co
 	}
 }
 
+// A small badge: a coloured chip with a word, for a buff that is on.
+static int Badge(HDC dc, int x, int y, int u, const char * label, COLORREF colour)
+{
+	int w = 9 * u, h = 3 * u;
+	Fill(dc, x, y, w, h, SLOT);
+	Fill(dc, x, y, max(3, u / 2), h, colour);
+	Fill(dc, x, y + h - max(2, u / 5), w, max(2, u / 5), colour);
+	Text(dc, label, x + u, y + u / 2, w - 3 * u / 2, 2 * u, 3 * u / 2, colour, FW_BOLD);
+	return w + u / 2;
+}
+
 static void Draw_Bar(HDC dc, int w, int h, const OpsView & v)
 {
-	int u = max(8, h / 9);
+	int u = max(8, h / (9 + BADGE_ROW));
 	int sw = 16 * u, gap = u, x = 0;
 	char value[32];
+	// Buff badges along the top, over the first slot
+	int bx = 0;
+	if (v.Buffs & OPS_BUFF_SPRINT) bx += Badge(dc, bx, 0, u, ">> SPRINT", RGB(90, 190, 240));
+	(void)bx;
+	int top = BADGE_ROW * u;
+	h -= top;
 	// Weapon: the bar fills as it reloads
-	Slot(dc, x, 0, sw, h, u, "LEFT MOUSE", v.Weapon, v.Reload > 0 ? "..." : "READY", v.Reload > 0 ? WARN : GOOD, 100 - v.Reload, 100, v.Reload > 0 ? WARN : GOOD, false);
+	char keys[48] = "LEFT MOUSE   ";
+	for (int i = 0; i < v.WeaponCount && i < 4; i++) sprintf(keys + strlen(keys), i == v.WeaponSlot ? "[%d]" : " %d ", i + 1);
+	Slot(dc, x, top, sw, h, u, keys, v.Weapon, v.Reload > 0 ? "..." : "READY", v.Reload > 0 ? WARN : GOOD, 100 - v.Reload, 100, v.Reload > 0 ? WARN : GOOD, false);
 	x += sw + gap;
 	// Grenades: count, and a bar for the wait between throws
 	sprintf(value, "x%d", v.Grenades);
 	bool none = v.Grenades <= 0;
-	Slot(dc, x, 0, sw, h, u, "RIGHT MOUSE / G", "Grenades", value, none ? BAD : TEXT, none ? 0 : 100 - v.GrenadeReload, 100, v.GrenadeReload > 0 ? WARN : GOOD, none);
+	Slot(dc, x, top, sw, h, u, "RIGHT MOUSE / G", "Grenades", value, none ? BAD : TEXT, none ? 0 : 100 - v.GrenadeReload, 100, v.GrenadeReload > 0 ? WARN : GOOD, none);
 	x += sw + gap;
 	// Cash and kills
 	sprintf(value, "$%d", v.Cash);
 	char kills[32];
 	sprintf(kills, "%d KILLS", v.Kills);
-	Slot(dc, x, 0, sw, h, u, kills, "Cash", value, GOOD, 0, 0, 0, false);
+	Slot(dc, x, top, sw, h, u, kills, "Cash", value, GOOD, 0, 0, 0, false);
 }
 
 static void Paint(HWND wnd)
@@ -322,7 +343,7 @@ static volatile LONG TakeKeys;					// set by the thread loop: the Commando has t
 static volatile LONG HookDown[256];			// keys held, as the hook saw them
 static bool Taken[256];						// that key's press was kept from the game
 
-static bool Commando_Key(DWORD vk) { return vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == 'G'; }
+static bool Commando_Key(DWORD vk) { return vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == 'G' || vk == 'Q' || (vk >= '1' && vk <= '4'); }
 
 static bool Game_In_Front(void)
 {
@@ -485,13 +506,26 @@ static DWORD WINAPI Thread(LPVOID module)
 			if (Down(swap ? VK_RBUTTON : VK_LBUTTON)) in.Keys |= OPS_KEY_FIRE;
 			if (Down(swap ? VK_LBUTTON : VK_RBUTTON)) in.Keys |= OPS_KEY_GRENADE;
 		}
-		if (in.Focused && !mouse_free && Held('G')) in.Keys |= OPS_KEY_GRENADE;
+		if (in.Focused && !mouse_free) {
+			if (Held('G')) in.Keys |= OPS_KEY_GRENADE;
+			if (Held('1')) in.Keys |= OPS_KEY_WEAPON1;
+			if (Held('2')) in.Keys |= OPS_KEY_WEAPON2;
+			if (Held('3')) in.Keys |= OPS_KEY_WEAPON3;
+			if (Held('4')) in.Keys |= OPS_KEY_WEAPON4;
+			if (Held('Q')) in.Keys |= OPS_KEY_NEXT_WEAPON;
+		}
 		// While firing, tap the game with a click at the cursor every 100 ms: the game works out where on the map that
 		// is and tells the mod, which swallows the click. No button is held in the game, so no selection box.
 		if (capture && have_cursor && (in.Keys & (OPS_KEY_FIRE | OPS_KEY_GRENADE)) && now - last_click >= 100) {
 			last_click = now;
+			// The game window may scale for the screen's DPI differently from this thread: read the cursor in its terms.
 			POINT c = at;
+			typedef void * (WINAPI * GetWinDpi)(HWND);
+			static GetWinDpi win_dpi = (GetWinDpi)GetProcAddress(GetModuleHandleA("user32.dll"), "GetWindowDpiAwarenessContext");
+			void * old = (set != NULL && win_dpi != NULL) ? set(win_dpi(Game)) : NULL;
+			GetCursorPos(&c);
 			ScreenToClient(Game, &c);
+			if (old != NULL) set(old);
 			LPARAM pos = MAKELPARAM(c.x, c.y);
 			PostMessageA(Game, WM_MOUSEMOVE, 0, pos);
 			PostMessageA(Game, WM_LBUTTONDOWN, MK_LBUTTON, pos);

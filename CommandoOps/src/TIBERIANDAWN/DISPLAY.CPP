@@ -76,6 +76,7 @@
  *   DisplayClass::Prev_Object -- Searches for the previous object on the map.                 *
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 #include	"function.h"
+#include	"OPS/ops.h"		// OPS
 
 /*
 **	These layer control elements are used to group the displayable objects
@@ -2489,6 +2490,9 @@ void DisplayClass::Redraw_Shadow(void)
 								if (shadow >= 0) {
 									CC_Draw_Shape(ShadowShapes, shadow, xpixel, ypixel, WINDOW_TACTICAL, SHAPE_GHOST, NULL, ShadowTrans);
 								}
+							} else if (Ops::Active()) {
+								// OPS: ground can go out of sight again, so hidden cells are painted black (over anyone in them)
+								LogicPage->Fill_Rect(TacPixelX+xpixel, TacPixelY+ypixel, TacPixelX+xpixel+ICON_PIXEL_W-1, TacPixelY+ypixel+ICON_PIXEL_H-1, BLACK);
 							}
 						}
 					}

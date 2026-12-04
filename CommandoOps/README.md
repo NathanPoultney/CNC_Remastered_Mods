@@ -9,13 +9,14 @@ does shooter-style control work in this engine?
 | Input | What it does |
 |---|---|
 | W A S D | Move. Shift runs. Walls and buildings stop you; you slide along them. |
-| Left mouse button (hold) | Fire the pistol toward the cursor, one shot every 2 seconds. Tracer rounds fly until they hit something. |
+| Left mouse button (hold) | Fire toward the cursor. Tracer rounds fly until they hit something. |
+| 1 2 3 4, Q | Pistol, SMG, assault rifle, sniper rifle; Q picks the next one |
 | Right mouse button or G | Throw a grenade toward the cursor. It arcs over walls; the further the cursor from the centre, the further it goes. |
-| F5 | Camera follows the Commando / camera free |
+| F5 | Camera: follows smoothly (moves only when he nears the screen's edge), follows tightly, free |
 | F6 | Sight: line of sight (out of sight goes dark), explored ground stays open, off (the game's own) |
 | F7 | Hand the mouse to the game (sidebar, menus) and back. Esc hands it over too; W A S D takes it back. |
 
-W A S D and G are also the game's own hotkeys (Stop, Guard and others). While the Commando has the mouse, the overlay
+W A S D, G, Q and 1-4 are also the game's own hotkeys (Stop, Guard and others). While the Commando has the mouse, the overlay
 keeps those keys from the game; with Ctrl or Alt held, or after F7, they reach the game as normal.
 
 The overlay takes the mouse over the battlefield, so holding a button never starts a selection box and the cursor is
@@ -37,6 +38,15 @@ Tuning lives in the map's `[CommandoOps]` section: `Speed`, `RunSpeed` (leptons 
 (frames between shots, 15 a second), `Damage`, `Range`, `Spread`, `HitNear`, `HitFar`, `HitMoving` (percent), `Sight`
 (cells), `Armour` (percent of damage taken), `Grenades`, `GrenadeRange`, `GrenadeDamage`, `GrenadeRate`, `Cash` and
 `Bounty`.
+
+| Gun | Shots a second | Damage | Best accuracy, out to | Worst, at full range | Moving costs |
+|---|---|---|---|---|---|
+| Pistol | 1 | 30 | 95%, 2 cells | 55%, 9 cells | 15% |
+| SMG | 3.75 | 12 | 80%, 1.5 cells | 30%, 7 cells | 8% |
+| Assault rifle | 1.9 | 25 | 92%, 3 cells | 60%, 10 cells | 20% |
+| Sniper rifle | 0.5 | 110 | 98%, 5 cells | 88%, 12 cells | 45% |
+
+The test map is the largest the game allows (62 by 62 cells inside the border), with the arena in the middle.
 
 ## Build and test
 

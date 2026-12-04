@@ -1,10 +1,9 @@
 # args: --ai 1 --frames 120
 # Exact aim: the game reports a click on the soldier at (30,40) while the aim offset points the other way; the shot
-# still goes to the click.
+# still goes to the click and passes the soldier, who gets a hit roll.
 5 teleport 24 40
 6 aim -1536 0
 10 click 30 40
 10 keys 32
 12 keys 0
-13 expect_shots 1 1
-13 expect_misses 0
+13 expect_rolled 1

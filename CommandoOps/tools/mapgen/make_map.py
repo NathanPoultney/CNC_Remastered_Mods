@@ -1,6 +1,6 @@
 """python tools/mapgen/make_map.py: generate the Commando Ops controls test map.
 
-A small temperate arena: the Commando starts on the west side. East of him is a sandbag line with two soldiers behind it,
+A temperate arena in the middle of the largest map the game allows: the Commando starts on the west side. East of him is a sandbag line with two soldiers behind it,
 a walled compound with a gap in its west wall, a barracks and three guards inside, a few soldiers in the open to the
 south, and trees to the north for cover. Writes build/map/CommandoOps.ini, .bin, .tga and .json. Nothing is copied
 from the game: every value is generated here.
@@ -9,7 +9,7 @@ import json, pathlib, struct
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 NAME = 'CommandoOps'
-X0, Y0, W, H = 10, 12, 44, 38
+X0, Y0, W, H = 1, 1, 62, 62		# the largest Tiberian Dawn map: 64 x 64 cells less a one-cell border
 HOUSES = ['GoodGuy', 'BadGuy', 'Neutral', 'Special', 'Multi1', 'Multi2', 'Multi3', 'Multi4', 'Multi5', 'Multi6']
 
 def cell(x, y): return y * 64 + x
@@ -31,6 +31,11 @@ def layout():
     for x in range(18, 23): overlay[cell(x, 36)] = 'sbag'
     for x, y, t in ((14, 16, 'tc01'), (20, 15, 'tc02'), (27, 17, 'tc03'), (31, 14, 't01'), (12, 22, 't02'), (22, 21, 't05'),
                     (29, 20, 't06'), (40, 16, 'tc04'), (47, 18, 't07'), (17, 41, 't08'), (30, 44, 'tc05'), (48, 40, 't10')):
+        terrain[cell(x, y)] = t
+    # The open ground around the arena, out to the map's edge: scattered trees and a few copses.
+    for x, y, t in ((4, 5, 't01'), (9, 9, 'tc01'), (5, 18, 't02'), (3, 30, 'tc02'), (6, 44, 't05'), (4, 56, 'tc03'),
+                    (14, 58, 't06'), (26, 54, 't07'), (38, 57, 'tc04'), (50, 55, 't08'), (58, 50, 'tc05'), (56, 36, 't10'),
+                    (59, 24, 't01'), (55, 10, 'tc01'), (44, 5, 't02'), (32, 4, 'tc02'), (20, 6, 't05'), (52, 28, 't06')):
         terrain[cell(x, y)] = t
     enemies = [('E1', 27, 27), ('E1', 27, 31),							# behind the sandbags
                ('E1', 38, 30), ('E1', 41, 25), ('E3', 42, 32),			# inside the compound
