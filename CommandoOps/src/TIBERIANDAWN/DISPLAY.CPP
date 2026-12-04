@@ -2887,7 +2887,7 @@ CELL DisplayClass::Calculated_Cell(SourceType dir, HousesType house)
 		**	The selected edge cell must be unoccupied and if this is for
 		**	the player, then it must be on an accessible map cell.
 		*/
-		cell &= 0x0FFF;
+		cell &= (MAP_CELL_TOTAL - 1);		// OPS: any map size
 		if (cell && (*this)[cell].Cell_Techno()) {
 			cell = 0;
 		}

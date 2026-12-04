@@ -1,0 +1,13 @@
+# args: --ai 1 --frames 1500
+# The -Mega build on the 128 by 128 test map: the Commando starts in the middle, can be put in the far corner, walks,
+# and the soldiers out there fight back.
+5 expect_alive 1
+5 hero
+6 teleport 116 116
+7 hero
+8 keys 1
+40 keys 0
+41 hero
+42 teleport 96 96
+43 hero
+1490 expect_running

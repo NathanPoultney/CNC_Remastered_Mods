@@ -1540,7 +1540,7 @@ bool TechnoClass::Evaluate_Cell(ThreatType method, int mask, CELL cell, int rang
 	/*
 	**	If the cell is not on the legal map, then always ignore it.
 	*/
-	if (cell & 0xF000) return(false);
+	if ((unsigned)cell >= MAP_CELL_TOTAL) return(false);		// OPS: any map size
 	if (!Map.In_Radar(cell)) return(false);
 
 	/*

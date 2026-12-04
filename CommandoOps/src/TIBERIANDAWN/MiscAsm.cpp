@@ -872,6 +872,12 @@ okmax:
 
 
 
+#ifdef OPS_MEGA		// OPS: cell math for any map width
+CELL __cdecl Coord_Cell(COORDINATE coord)
+{
+	return (CELL)(((((unsigned long)coord) >> 24) << MAP_CELL_MAX_X_BITS) | ((((unsigned long)coord) >> 8) & 0xFF));
+}
+#else
 CELL __cdecl Coord_Cell(COORDINATE coord)
 {
 	__asm {
@@ -884,6 +890,7 @@ CELL __cdecl Coord_Cell(COORDINATE coord)
 	}
 
 }
+#endif
 
 
 

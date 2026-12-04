@@ -266,8 +266,13 @@ typedef enum DiffType : unsigned char {
 //	of two. This is accomplished by setting the width by the number of
 //	bits it occupies. The number of meta-cells will be a subset of the
 //	cell width.
+#ifdef OPS_MEGA		// OPS: 128 by 128 maps
+#define	MAP_CELL_MAX_X_BITS		7
+#define	MAP_CELL_MAX_Y_BITS		7
+#else
 #define	MAP_CELL_MAX_X_BITS		6
 #define	MAP_CELL_MAX_Y_BITS		6
+#endif
 #define	MAP_CELL_X_MASK			(~(~0 << MAP_CELL_MAX_X_BITS))
 //#define	MAP_CELL_Y_MASK			((~(~0 << MAP_CELL_MAX_Y_BITS)) << MAP_CELL_MAX_Y_BITS)
 
@@ -1651,7 +1656,11 @@ typedef enum RadioMessageType : unsigned char {
 typedef unsigned long	COORDINATE;
 typedef signed short		CELL;
 
+#ifdef OPS_MEGA
+typedef unsigned int	TARGET;		// OPS: room for 16384 cells (int, not long: COORDINATE is the long)
+#else
 typedef unsigned short	TARGET;
+#endif
 #define	TARGET_NONE 	((TARGET)0)
 
 

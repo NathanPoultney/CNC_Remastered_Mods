@@ -103,7 +103,7 @@ int CellClass::Validate(void) const
 	int num;
 
 	num = Cell_Number();
-	if (num < 0 || num > 4095) {
+	if (num < 0 || num > MAP_CELL_TOTAL - 1) {		// OPS: any map size
 		Validate_Error("CELL");
 		return (0);
 	}

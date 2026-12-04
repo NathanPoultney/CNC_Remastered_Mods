@@ -57,7 +57,11 @@ typedef enum KindType : unsigned char {
 } KindType;
 
 
+#ifdef OPS_MEGA
+#define	TARGET_MANTISSA			24				// OPS: room for 16384 cells
+#else
 #define	TARGET_MANTISSA			12				// Bits of value precision.
+#endif
 #define	TARGET_MANTISSA_MASK		(~((~0)<<TARGET_MANTISSA))
 #define	TARGET_EXPONENT			((sizeof(TARGET)*8)-TARGET_MANTISSA)
 #define	TARGET_EXPONENT_MASK		(~(((unsigned)(~0))>>TARGET_EXPONENT))
