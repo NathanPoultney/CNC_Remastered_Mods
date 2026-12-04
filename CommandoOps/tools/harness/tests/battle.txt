@@ -1,0 +1,6 @@
+# args: @map=Mercenary --ai 1 --frames 400
+# A firefight next to the Nod outpost draws its garrison in.
+4 side 1
+5 clash 70 44
+390 expect_war 0 1
+390 expect_running

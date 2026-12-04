@@ -421,6 +421,7 @@ static void World_AI(HouseClass * player)
 		return;
 	}
 	Patrols();
+	War_AI();
 	Officers_And_Jobs(player);
 	Alerts_AI();
 	Standing_AI(player);
@@ -452,6 +453,7 @@ static void Reset_World(void)
 	Won = false;
 	for (int s = 0; s < 2; s++) for (int i = 0; i < MAX_PATROL; i++) Patrol[s][i] = TARGET_NONE;
 	NextPatrol = NextPing = 0;
+	War_Reset();
 	memset(Offers, 0, sizeof(Offers));
 	memset(Jobs, 0, sizeof(Jobs));
 	memset(Stock, 0, sizeof(Stock));

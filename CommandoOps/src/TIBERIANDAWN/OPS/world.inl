@@ -490,6 +490,8 @@ static void Place_World(void)
 	if (nod) nod->Credits = 0;
 }
 
+static void War_Start(void);			// war.inl
+
 static void Choose_Side(HousesType side)
 {
 	HouseClass * player = Player();
@@ -503,6 +505,7 @@ static void Choose_Side(HousesType side)
 	Owned = 1 << GUN_PISTOL;					// the rest are bought
 	CurGun = GUN_PISTOL;
 	Make_Officers();
+	War_Start();
 	for (int k = 0; k < MAX_OFFERS; k++) Roll_Offer(Offers[k]);
 	NextPatrol = Frame + 20 * Second;
 	NextPing = Frame + 20 * Second;

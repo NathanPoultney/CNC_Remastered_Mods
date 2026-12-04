@@ -1,0 +1,9 @@
+# args: @map=Mercenary --ai 1 --frames 300
+# With the Commando far away, the Nod outpost gets back the soldiers it lost, one at a time.
+4 side 1
+5 war_timers 30
+6 expect_holder 14 2
+7 thin_area 14 3
+8 expect_holder 14 2
+200 expect_war 1 3
+290 expect_holder 14 2

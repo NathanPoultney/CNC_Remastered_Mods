@@ -13,6 +13,13 @@ outpost and a firebase for each side. A river runs across the map from west to e
 south; it can only be crossed on foot or in a vehicle at its three bridges, with roads leading off both ends. GDI and Nod fight
 each other; patrols leave both bases every 45 seconds.
 
+**The war goes on without you.** Soldiers on the move stop to fight enemies they run into, and every shot between GDI
+and Nod draws idle soldiers of both sides from nearby into the fight, so a skirmish can grow into a battle. Each place
+keeps the garrison it started with: while you are far away (24 cells or more) it gets one soldier back every 40
+seconds. A place whose garrison and buildings are all gone is lost to its side. Every minute each side sends a squad
+from the nearest place it holds to take a lost place; the first to get there with no enemy about takes it, and then
+rebuilds its towers one at a time. Bases and villages never change hands.
+
 At the start a menu asks which side you fight for (1 GDI, 2 Nod). You arrive in that base with a pistol and $2000. The
 other side has seven officers spread over the map (ordinary soldiers with a red flag over them), each with bodyguards and sometimes a vehicle, and a general in their
 base. Names and ranks are new every match. Kill all of them to win.
@@ -116,8 +123,8 @@ Tuning lives in the map's `[CommandoOps]` section: `Speed`, `RunSpeed` (leptons 
 
 The test map is 62 by 62 cells inside the border, with the arena in the middle; it is stored on the same 128-cell grid.
 
-Extra tuning for the war map (`[CommandoOps]`): `Officers`, `PatrolEvery` (frames), `PatrolCap`, `SlowMo` (how many
-times slower), `BuildingBounty`. Its places are listed in `[OpsAreas]` and everything on it in `[OpsObjects]`, both
+Extra tuning for the war map (`[CommandoOps]`): `Officers`, `PatrolEvery` (frames), `PatrolCap`, `RefillEvery` and `RetakeEvery`
+(frames), `SlowMo` (how many times slower), `BuildingBounty`. Its places are listed in `[OpsAreas]` and everything on it in `[OpsObjects]`, both
 written by `tools\mapgen\make_war_map.py`.
 
 The river, bridges and roads come from `tools\mapgen\war_terrain.json`. To lay them again (after moving places on the

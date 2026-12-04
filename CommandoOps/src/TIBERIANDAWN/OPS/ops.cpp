@@ -44,6 +44,7 @@ static struct Tuning {
 	int Officers;				// the war: enemy officers to kill, besides their general
 	int PatrolEvery, PatrolCap;	// frames between patrols leaving each base; most patrol soldiers out per side
 	int SlowMo;					// slow motion runs the game this many times slower
+	int RefillEvery, RetakeEvery;	// the war: frames between garrisons getting a soldier back; between squads sent to take cleared places
 } Tune;
 
 /*
@@ -207,6 +208,8 @@ void Read_Scenario(char const * ini_buffer)
 		Tune.PatrolEvery = Ini_Int(ini_buffer, "PatrolEvery", 45 * Second);
 		Tune.PatrolCap = Ini_Int(ini_buffer, "PatrolCap", 16);
 		Tune.SlowMo = Ini_Int(ini_buffer, "SlowMo", 3);
+		Tune.RefillEvery = max(Second, Ini_Int(ini_buffer, "RefillEvery", 40 * Second));
+		Tune.RetakeEvery = max(Second, Ini_Int(ini_buffer, "RetakeEvery", 60 * Second));
 		Read_World(ini_buffer);
 		WWGetPrivateProfileString("CommandoOps", "Enemies", "", EnemyList, sizeof(EnemyList), (char *)ini_buffer);
 		WWGetPrivateProfileString("CommandoOps", "Buildings", "", BuildingList, sizeof(BuildingList), (char *)ini_buffer);
@@ -501,9 +504,12 @@ static int Hit_Chance(int dist)
 }
 
 
+static void War_Shot(TechnoClass const * shooter, TARGET target);
+
 // Enemy fire at the Commando can miss as well: the round lands a cell or so off.
 TARGET Aim(TechnoClass const * shooter, TARGET target, WeaponType weapon)
 {
+	War_Shot(shooter, target);								// GDI and Nod shooting at each other draws others in
 	if (!Enabled || shooter == NULL || weapon == WEAPON_NONE || HeroTarget == TARGET_NONE || target != HeroTarget) return target;
 	ObjectClass * hero = As_Object(target);
 	if (hero == NULL) return target;
@@ -818,6 +824,7 @@ static void Start(void)
 /* ---------------------------------------------------------------- the war: places, officers, rides, air support, shops */
 #include "world.inl"
 #include "react.inl"
+#include "war.inl"
 #include "vehicle.inl"
 #include "support.inl"
 #include "menu.inl"
@@ -1198,6 +1205,55 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 			}
 		}
 		return 0;
+	}
+	if (!strcmp(cmd, "war_timers")) {			// war_timers F: garrisons refill and squads go out every F frames
+		Tune.RefillEvery = Tune.RetakeEvery = max(1, a);
+		NextRefill = NextRetake = Frame + Tune.RefillEvery;
+		return 1;
+	}
+	if (!strcmp(cmd, "clash")) {				// clash X Y: three GDI soldiers west of X,Y and three Nod east of it walk at each other
+		for (int i = 0; i < 6; i++) {
+			HousesType h = i < 3 ? HOUSE_GOOD : HOUSE_BAD;
+			int from = i < 3 ? a - 6 : a + 6, to = i < 3 ? a + 6 : a - 6;
+			TechnoClass * t = Put(h, "E1", XY_Cell(from, b + i % 3), MISSION_GUARD);
+			ClashUnits[i] = t ? t->As_Target() : TARGET_NONE;
+			if (t) Order_Move((FootClass *)t, XY_Cell(to, b + i % 3));
+		}
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_clash_dead")) {	// expect_clash_dead N: at least N of the clash soldiers are dead
+		int dead[2] = {0, 0};
+		for (int i = 0; i < 6; i++) if (Alive(ClashUnits[i]) == NULL) dead[i / 3]++;
+		_snprintf(out, size, "gdi_dead=%d nod_dead=%d", dead[0], dead[1]);
+		return dead[0] + dead[1] >= a;
+	}
+	if (!strcmp(cmd, "clear_area") || !strcmp(cmd, "thin_area")) {	// clear_area I: everyone at place I dies; thin_area I N: N of its garrison
+		if (a < 1 || a > AreaCount) return 0;
+		int area = a - 1, n = 0, d;
+		if (!strcmp(cmd, "thin_area")) {
+			for (int i = 0; i < MAX_HELD && n < b; i++) { TechnoClass * t = Alive(Holds[area].Guards[i]); if (t) { d = 10000; t->Take_Damage(d, 0, WARHEAD_HE, NULL); n++; } }
+		} else {
+			for (int i = 0; i < Infantry.Count() + Units.Count() + Buildings.Count(); i++) {
+				TechnoClass * t = i < Infantry.Count() ? (TechnoClass *)Infantry.Ptr(i) : (i < Infantry.Count() + Units.Count() ? (TechnoClass *)Units.Ptr(i - Infantry.Count()) : (TechnoClass *)Buildings.Ptr(i - Infantry.Count() - Units.Count()));
+				if (!t->IsActive || t->IsInLimbo || t->Strength <= 0 || !Warring(t->House->Class->House) || !Near_Area(area, t->Center_Coord(), HOLD_RADIUS)) continue;
+				d = 30000; t->Take_Damage(d, 0, WARHEAD_HE, NULL); n++;
+				i = -1;							// the lists shift as things die: start over
+			}
+		}
+		_snprintf(out, size, "%s killed=%d", Areas[area].Name, n);
+		return n > 0;
+	}
+	if (!strcmp(cmd, "expect_holder")) {		// expect_holder I H: place I is held by H (0 nobody, 1 GDI, 2 Nod)
+		if (a < 1 || a > AreaCount) return 0;
+		HousesType h = Holds[a - 1].Holder;
+		int got = h == HOUSE_GOOD ? 1 : (h == HOUSE_BAD ? 2 : 0);
+		_snprintf(out, size, "%s holder=%d guards=%d of %d", Areas[a - 1].Name, got, Guards_Alive(Holds[a - 1]), Holds[a - 1].Size);
+		return got == b;
+	}
+	if (!strcmp(cmd, "expect_war")) {			// expect_war K N: count K (0 drawn in, 1 refilled, 2 taken, 3 rebuilt, 4 cleared) is at least N
+		int v[5] = {Drawn, Refilled, Captures, Rebuilt, Cleared};
+		_snprintf(out, size, "drawn=%d refilled=%d taken=%d rebuilt=%d cleared=%d", Drawn, Refilled, Captures, Rebuilt, Cleared);
+		return a >= 0 && a < 5 && v[a] >= b;
 	}
 	if (!strcmp(cmd, "put")) {					// put WHO*1000+TYPE X*100+Y: WHO 0 ours, 1 the foe, 2 civilian; TYPE a unit, or 500+ an aircraft
 		HouseClass * p = Player();

@@ -1,0 +1,6 @@
+# args: @map=Mercenary --ai 1 --frames 600
+# A GDI squad and a Nod squad walking at each other in the open stop and fight it out.
+4 side 1
+5 clash 80 75
+590 expect_clash_dead 3
+590 expect_running

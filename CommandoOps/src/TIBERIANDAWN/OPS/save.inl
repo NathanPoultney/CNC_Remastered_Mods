@@ -3,7 +3,7 @@
 ** namespace Ops. Objects are kept as TARGETs, which stay the same across a save and load; the Commando's pointer is
 ** found again from his TARGET.
 */
-enum { SAVE_MAGIC = 0x3153504F, SAVE_VERSION = 2 };		// "OPS1"
+enum { SAVE_MAGIC = 0x3153504F, SAVE_VERSION = 3 };		// "OPS1"
 
 struct SaveItem { void * At; int Size; };
 #define SAVE_ITEM(x) { (void *)&(x), (int)sizeof(x) }
@@ -24,6 +24,8 @@ static SaveItem const SaveItems[] = {
 	SAVE_ITEM(Alerts), SAVE_ITEM(NextGunNoise), SAVE_ITEM(NextReinforce), SAVE_ITEM(Standing), SAVE_ITEM(Outcast),
 	SAVE_ITEM(SeenSide), SAVE_ITEM(SeenSideBuildings), SAVE_ITEM(SeenCivilians), SAVE_ITEM(SeenFoe),
 	SAVE_ITEM(CiviliansKilled), SAVE_ITEM(Wanted), SAVE_ITEM(NextWanted), SAVE_ITEM(WantedPaid),
+	// war.inl
+	SAVE_ITEM(Holds), SAVE_ITEM(Retakes), SAVE_ITEM(NextRefill), SAVE_ITEM(NextHoldCheck), SAVE_ITEM(NextRetake),
 	// vehicle.inl, support.inl, menu.inl
 	SAVE_ITEM(RideLast), SAVE_ITEM(Landing), SAVE_ITEM(Stock), SAVE_ITEM(Blasts), SAVE_ITEM(BlastCount),
 	SAVE_ITEM(Strikes), SAVE_ITEM(Drop), SAVE_ITEM(EndShown),
