@@ -1244,6 +1244,7 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 		if (yard == NULL) return 0;
 		CELL at = Coord_Cell(yard->Center_Coord());
 		int n = 0;
+		Clear_Around(at, a - 1);			// only Tiberium that gets past the walls counts
 		for (int y = -a; y <= a; y++) for (int x = -a; x <= a; x++) {
 			if (abs(x) != a && abs(y) != a) continue;
 			CELL c = XY_Cell(Cell_X(at) + x, Cell_Y(at) + y);
