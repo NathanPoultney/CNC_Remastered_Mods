@@ -71,6 +71,7 @@ static void Save_Extra(unsigned char * & at);
 static bool Load_Extra(unsigned char const * & at);
 
 static void Reset_Progress(void);
+void Match_Ended(bool ended);
 
 void Read_Scenario(char const * ini_buffer)
 {
@@ -84,6 +85,7 @@ void Read_Scenario(char const * ini_buffer)
 	char value[16] = "";
 	if (ini_buffer != NULL) WWGetPrivateProfileString("TiberiumBloom", "Version", "", value, sizeof(value), (char *)ini_buffer);
 	Enabled = GameToPlay == GAME_GLYPHX_MULTIPLAYER && value[0] != 0;
+	Match_Ended(false);
 }
 
 void Save_State(unsigned char * buffer, int size)
@@ -98,6 +100,7 @@ void Load_State(unsigned char const * buffer, int size)
 	if (size < (int)sizeof(StateHeader)) return;
 	if (!Load_Extra(buffer)) return;
 	Enabled = true;
+	Match_Ended(false);
 }
 
 static HouseClass * Player(void)
@@ -1452,6 +1455,7 @@ static void Fill_Yard_Shop(HudView & v)
 static Hud_Update_Proc HudUpdate;
 static Hud_Poll_Proc HudPoll;
 static Hud_Alive_Proc HudAlive;
+static Hud_End_Proc HudEnd;
 static bool HudTried;
 #ifdef BLOOM_TEST
 static bool TestHud;
@@ -1477,9 +1481,16 @@ static void Hud_Load(void)
 	HudUpdate = (Hud_Update_Proc)GetProcAddress(hud, "Hud_Update");
 	HudPoll = (Hud_Poll_Proc)GetProcAddress(hud, "Hud_Poll");
 	HudAlive = (Hud_Alive_Proc)GetProcAddress(hud, "Hud_Alive");
+	HudEnd = (Hud_End_Proc)GetProcAddress(hud, "Hud_End");
 	strcpy(leaf + 1, "HUD");
 	if (start == NULL || HudUpdate == NULL || HudPoll == NULL || HudAlive == NULL || !start(path)) HudAlive = NULL;
 #endif
+}
+
+// The match is over (ended = true) or a new one is starting: the overlay hides at once instead of waiting for silence.
+void Match_Ended(bool ended)
+{
+	if (HudEnd != NULL) HudEnd(ended ? 1 : 0);
 }
 
 static bool Hud_Driving(void)

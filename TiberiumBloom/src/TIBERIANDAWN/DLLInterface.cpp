@@ -1597,6 +1597,7 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Advance_Instance(uint64 player
 
 		GlyphX_Debug_Print("PlayerWins = true");
 
+		Bloom::Match_Ended(true);		// BLOOM: hide the overlay with the match
 		if (GameToPlay == GAME_GLYPHX_MULTIPLAYER) {
 			DLLExportClass::On_Multiplayer_Game_Over();
 		} else {
@@ -1615,6 +1616,7 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Advance_Instance(uint64 player
 
 		//Do_Lose(); //Old C&C code
 		GlyphX_Debug_Print("PlayerLoses = true");
+		Bloom::Match_Ended(true);		// BLOOM: hide the overlay with the match
 		if (GameToPlay == GAME_GLYPHX_MULTIPLAYER) {
 			DLLExportClass::On_Multiplayer_Game_Over();
 		} else {

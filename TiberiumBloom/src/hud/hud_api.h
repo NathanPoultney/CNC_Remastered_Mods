@@ -83,6 +83,7 @@ enum { HUD_REROLL = 100, HUD_BANISH = 200, HUD_SHOP = 300, HUD_MARKET = 400, HUD
 typedef int (__cdecl * Hud_Start_Proc)(const char * art_dir);
 typedef void (__cdecl * Hud_Update_Proc)(const HudView * view);
 typedef int (__cdecl * Hud_Poll_Proc)(int serial);			// picked card index for that offer, or -1
+typedef void (__cdecl * Hud_End_Proc)(int ended);			// 1: the match is over, hide now; 0: a new match is starting
 typedef int (__cdecl * Hud_Alive_Proc)(void);				// overlay running and game window found
 
 #endif

@@ -22,6 +22,7 @@ static HudView View;				// guarded by Lock
 static DWORD LastUpdate;
 static int PickSerial, PickIndex = -1;
 static bool PowerPressed;
+static bool Ended;			// told the match is over: stay hidden until a new one starts
 static volatile LONG Running;
 static HWND Strip, Panel, Tip, Banner, Shop, Market, Game;
 static int ShopHover = -1, MarketHover = -1, ShopPicked = -1;		// ShopPicked: the HUD_ code of a shop or market click
@@ -839,8 +840,8 @@ static DWORD WINAPI Thread(LPVOID module)
 		}
 		HudView v = Snapshot();
 		EnterCriticalSection(&Lock);
-		bool talking = LastUpdate != 0 && now - LastUpdate < 1500;
-		bool silent = LastUpdate == 0 || now - LastUpdate > 6000;		// long enough that the match really is over
+		bool talking = !Ended && LastUpdate != 0 && now - LastUpdate < 1500;
+		bool silent = Ended || LastUpdate == 0 || now - LastUpdate > 2500;		// quitting to the menu sends no word, so give up soon
 		LeaveCriticalSection(&Lock);
 		// Compare processes, not windows: the game owns more than one. No foreground window at all is a passing state.
 		HWND front = GetForegroundWindow();
@@ -853,7 +854,7 @@ static DWORD WINAPI Thread(LPVOID module)
 		}
 		// The simulation stops both when the match is over and when the game loses focus. Only the first hides the overlay.
 		if (talking) live = true;
-		else if (focused && silent) live = false;
+		else if (Ended || (focused && silent)) live = false;
 
 		RECT g;
 		bool usable = Game_Rect(g);
@@ -992,6 +993,14 @@ extern "C" __declspec(dllexport) int __cdecl Hud_Poll(int serial)
 	PickIndex = -1;
 	LeaveCriticalSection(&Lock);
 	return pick;
+}
+
+extern "C" __declspec(dllexport) void __cdecl Hud_End(int ended)
+{
+	EnterCriticalSection(&Lock);
+	Ended = ended != 0;
+	if (Ended) LastUpdate = 0;
+	LeaveCriticalSection(&Lock);
 }
 
 extern "C" __declspec(dllexport) int __cdecl Hud_Alive(void)

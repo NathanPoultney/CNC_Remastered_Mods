@@ -17,6 +17,7 @@ void On_Harvest(class TechnoClass * harvester, int density, int amount);	// Comp
 int Refinery_Bail(class BuildingClass * refinery, class TechnoClass * harvester, int bail);
 void Overflow(class HouseClass * house, long lost);
 int Scale_Damage(class TechnoClass const * target, int damage);
+void Match_Ended(bool ended);						// tells the overlay to hide now, or that a new match is starting
 bool Run_Over(void);								// the player is beaten; true holds the match open for the summary
 void Save_State(unsigned char * buffer, int size);	// the run, inside the save game's spare room
 void Load_State(unsigned char const * buffer, int size);
