@@ -30,6 +30,16 @@ In development: nothing is playable yet.
 Singleplayer only.
 
 ### Start of a run
+Play as GDI or Nod, picked in the lobby. The MCV becomes a small base for that side:
+
+| | GDI | Nod |
+|---|---|---|
+| Buildings | Construction Yard, 2 Power Plants, Barracks, Refinery and Harvester | Construction Yard, 2 Power Plants, Hand of Nod, Refinery and Harvester |
+| Defences | 2 Guard Towers | 2 Turrets |
+| Units | 4 Minigunners, a Medium Tank | 3 Minigunners, 2 Flamethrowers, a Light Tank |
+
+The AI opponent the Skirmish lobby asks for is removed at the start.
+
 After the difficulty screen (Recruit, Veteran, Nightmare), players pick an economy:
 
 | Choice | What it is |

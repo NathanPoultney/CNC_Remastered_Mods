@@ -959,6 +959,62 @@ bool Pause_Tick(void)
 	return false;
 }
 
+/*
+** ---------------------------------------------------------------- starting base
+**
+** The MCV the match hands out becomes a small base that fits the side picked in the lobby.
+*/
+static BuildingClass * Put_Building(StructType type, HousesType owner, CELL around, int dx, int dy)
+{
+	CELL want = XY_Cell(Cell_X(around) + dx, Cell_Y(around) + dy);
+	for (int r = 0; r < 8; r++) for (int oy = -r; oy <= r; oy++) for (int ox = -r; ox <= r; ox++) {
+		if (max(abs(ox), abs(oy)) != r) continue;
+		int x = Cell_X(want) + ox, y = Cell_Y(want) + oy;
+		if (x < Map.MapCellX || y < Map.MapCellY || x >= Map.MapCellX + Map.MapCellWidth - 2 || y >= Map.MapCellY + Map.MapCellHeight - 2) continue;
+		BuildingClass * b = new BuildingClass(type, owner);
+		if (b == NULL) return NULL;
+		if (b->Unlimbo(Cell_Coord(XY_Cell(x, y)))) return b;
+		delete b;
+	}
+	return NULL;
+}
+
+static void Put_Unit(TechnoClass * t, CELL around)
+{
+	if (t != NULL && !Scan_Place_Object(t, around)) delete t;
+}
+
+static void Starting_Base(HouseClass * h)
+{
+	UnitClass * mcv = NULL;
+	for (int i = 0; i < Units.Count(); i++) if (Units.Ptr(i)->House == h && *Units.Ptr(i) == UNIT_MCV) mcv = Units.Ptr(i);
+	if (mcv == NULL) return;
+	CELL at = Coord_Cell(mcv->Center_Coord());
+	HousesType owner = h->Class->House;
+	bool nod = h->ActLike == HOUSE_BAD;
+	delete mcv;
+
+	BuildingClass * yard = Put_Building(STRUCT_CONST, owner, at, -1, -1);
+	if (yard == NULL) return;
+	CELL c = Coord_Cell(yard->Coord);					// top-left cell of the yard
+	Put_Building(STRUCT_POWER, owner, c, -3, 0);
+	Put_Building(STRUCT_POWER, owner, c, -3, 3);
+	Put_Building(nod ? STRUCT_HAND : STRUCT_BARRACKS, owner, c, 4, 0);
+	BuildingClass * refinery = Put_Building(STRUCT_REFINERY, owner, c, 0, 4);
+	// Defences on the corners, a little way out.
+	StructType tower = nod ? STRUCT_TURRET : STRUCT_GTOWER;
+	Put_Building(tower, owner, c, 6, -3);
+	Put_Building(tower, owner, c, -5, 6);
+	if (refinery != NULL) Put_Unit(new UnitClass(UNIT_HARVESTER, owner), Coord_Cell(refinery->Center_Coord()));
+	Put_Unit(new UnitClass(nod ? UNIT_LTANK : UNIT_MTANK, owner), XY_Cell(Cell_X(c) + 2, Cell_Y(c) - 2));
+	for (int i = 0; i < 5; i++) {
+		InfantryType kind = (nod && i >= 3) ? INFANTRY_E4 : INFANTRY_E1;
+		if (!nod && i == 4) break;
+		Put_Unit(new InfantryClass(kind, owner), XY_Cell(Cell_X(c) + 3, Cell_Y(c) + 3));
+	}
+	h->IsRecalcNeeded = true;
+}
+
 static void Start(void)
 {
 	Run.Started = true;
@@ -983,6 +1039,8 @@ static void Start(void)
 		ai->IsDefeated = true;
 		AIRemoved++;
 	}
+	HouseClass * player = Player();
+	if (player != NULL) Starting_Base(player);
 	if (Hud_Driving()) Offer_Choices(OFFER_DIFFICULTY);
 	else Setup_Done();						// no overlay: Veteran, Original Economy
 }
@@ -1225,6 +1283,20 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 		for (int i = 0; i < Infantry.Count(); i++) left += !Infantry.Ptr(i)->House->IsHuman && Infantry.Ptr(i)->House->Class->House != HOUSE_NEUTRAL;
 		_snprintf(out, size, "removed=%d left=%d", AIRemoved, left);
 		return AIRemoved >= a && left == 0;
+	}
+	if (!strcmp(cmd, "expect_base")) {			// a: 0 GDI, 1 Nod
+		HouseClass * h = Player();
+		if (h == NULL) return 0;
+		int count[STRUCT_COUNT] = {0}, harvesters = 0, tanks = 0, gunners = 0, flamers = 0, mcv = 0;
+		for (int i = 0; i < Buildings.Count(); i++) if (Buildings.Ptr(i)->House == h) count[*Buildings.Ptr(i)]++;
+		for (int i = 0; i < Units.Count(); i++) if (Units.Ptr(i)->House == h) { UnitType u = *Units.Ptr(i); harvesters += u == UNIT_HARVESTER; tanks += u == UNIT_MTANK || u == UNIT_LTANK; mcv += u == UNIT_MCV; }
+		for (int i = 0; i < Infantry.Count(); i++) if (Infantry.Ptr(i)->House == h) { gunners += *Infantry.Ptr(i) == INFANTRY_E1; flamers += *Infantry.Ptr(i) == INFANTRY_E4; }
+		bool nod = a != 0;
+		_snprintf(out, size, "side=%s yard=%d power=%d barracks=%d hand=%d refinery=%d towers=%d turrets=%d harvesters=%d tanks=%d e1=%d e4=%d mcv=%d",
+			h->ActLike == HOUSE_BAD ? "Nod" : "GDI", count[STRUCT_CONST], count[STRUCT_POWER], count[STRUCT_BARRACKS], count[STRUCT_HAND], count[STRUCT_REFINERY],
+			count[STRUCT_GTOWER], count[STRUCT_TURRET], harvesters, tanks, gunners, flamers, mcv);
+		return (h->ActLike == HOUSE_BAD) == nod && count[STRUCT_CONST] == 1 && count[STRUCT_POWER] == 2 && count[STRUCT_REFINERY] == 1 && harvesters >= 1 && tanks == 1 && mcv == 0
+			&& (nod ? count[STRUCT_HAND] == 1 && count[STRUCT_TURRET] == 2 && gunners >= 3 && flamers == 2 : count[STRUCT_BARRACKS] == 1 && count[STRUCT_GTOWER] == 2 && gunners >= 4);
 	}
 	if (!strcmp(cmd, "expect_active")) return Enabled == (a != 0);
 	if (!strcmp(cmd, "bloom")) { Run.PhaseEnd = Frame; if (Run.Phase == PHASE_BLOOM) Run.Phase = PHASE_CALM; return 1; }
