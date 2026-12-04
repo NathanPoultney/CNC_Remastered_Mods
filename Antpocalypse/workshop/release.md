@@ -3,7 +3,7 @@
 A wave survival roguelike inspired by Vampire Survivors, for Red Alert in the Command & Conquer Remastered Collection. One zip with the mod and its map.
 
 ### Install
-1. Close the game and download `Antpocalypse-1.1.zip` below.
+1. Close the game and download `Antpocalypse-{VERSION}.zip` below.
 2. Copy its `Mods` and `Local_Custom_Maps` folders into `Documents\CnCRemastered`.
 3. In Red Alert, open **Options > Mods**, press Refresh, turn Antpocalypse on and restart the game.
 4. Use windowed or borderless mode, then start a Skirmish on the Antpocalypse custom map.

@@ -3,7 +3,7 @@
 A singleplayer survival roguelike for Tiberian Dawn in the Command & Conquer Remastered Collection, where the Tiberium is the enemy. One zip with the mod and its map.
 
 ### Install
-1. Close the game and download `TiberiumBloom-1.0.zip` below.
+1. Close the game and download `TiberiumBloom-{VERSION}.zip` below.
 2. Copy its `Mods` and `Local_Custom_Maps` folders into `Documents\CnCRemastered`.
 3. In Tiberian Dawn, open **Options > Mods**, press Refresh, turn Tiberium Bloom on and restart the game.
 4. Use windowed or borderless mode, then start a Skirmish as GDI or Nod on the Tiberium Bloom custom map.
