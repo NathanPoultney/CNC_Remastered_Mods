@@ -8,7 +8,7 @@ foreach ($t in Get-ChildItem "$root\tools\harness\tests\*.txt" | Sort-Object Nam
     # First line of each scenario: "# args: <harness arguments>"
     $extra = ((Get-Content $t.FullName -TotalCount 1) -replace '^# args:\s*', '') -split '\s+' | Where-Object { $_ }
     # @real in the header runs the scenario on the generated map instead of the stand-in
-    $on = if ($extra -contains '@real') { @('-Dir', '../map/', '-Map', 'BLOOM') } else { @('-Map', 'TEST') }
+    $on = if ($extra -contains '@real') { @('-Dir', '../map/', '-Map', 'TiberiumBloom') } else { @('-Map', 'TEST') }
     $extra = @($extra | Where-Object { $_ -ne '@real' })
     $o = pwsh -NoProfile -File "$PSScriptRoot\run.ps1" -Dll ../Release-Test/TiberianDawn.dll @on --script ("../../tools/harness/tests/" + $t.Name) @extra 2>&1
     $ok = $LASTEXITCODE -eq 0

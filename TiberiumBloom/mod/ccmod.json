@@ -1,6 +1,6 @@
 {
   "name": "Tiberium Bloom (test build)",
-  "description": "A singleplayer survival roguelike where the Tiberium is the enemy. Test build: needs the Tiberium Bloom test map. Other maps play as normal.",
+  "description": "A singleplayer survival roguelike where the Tiberium is the enemy. Test build: needs the Tiberium Bloom map. Other maps play as normal.",
   "author": "Dr Sharkie",
   "load_order": 1,
   "version_low": 0,

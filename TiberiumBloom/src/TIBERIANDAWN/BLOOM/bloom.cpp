@@ -44,6 +44,15 @@ static struct State {
 } Run;
 
 static bool Enabled;
+static unsigned long RollState = 1;
+
+// Inclusive. Separate from the game's own random numbers, so a Daily Run's blooms and cards depend only on the date.
+static int Roll(int lo, int hi)
+{
+	RollState ^= RollState << 13; RollState ^= RollState >> 17; RollState ^= RollState << 5;
+	return hi <= lo ? lo : lo + (int)(RollState % (unsigned long)(hi - lo + 1));
+}
+static void Seed_Rolls(unsigned long seed) { RollState = seed * 2654435761UL + 0x9E3779B9UL; if (RollState == 0) RollState = 1; Roll(0, 1); }
 static int AIRemoved;			// opponents the lobby added, sent home
 #ifdef BLOOM_TEST
 static bool God;				// test builds: the player's things never fall below full health
@@ -58,6 +67,11 @@ void Read_Scenario(char const * ini_buffer)
 {
 	memset(&Run, 0, sizeof(Run));
 	Reset_Progress();
+	unsigned long seed = timeGetTime();
+#ifdef BLOOM_TEST
+	if (const char * fixed = getenv("BLOOM_SEED")) seed = strtoul(fixed, NULL, 10);
+#endif
+	Seed_Rolls(seed);
 	char value[16] = "";
 	if (ini_buffer != NULL) WWGetPrivateProfileString("TiberiumBloom", "Version", "", value, sizeof(value), (char *)ini_buffer);
 	Enabled = GameToPlay == GAME_GLYPHX_MULTIPLAYER && value[0] != 0;
@@ -107,8 +121,8 @@ static int Cells_Apart(CELL a, CELL b) { return Distance(Cell_Coord(a), Cell_Coo
 
 static CELL Random_Near(CELL center, int reach)
 {
-	int x = Cell_X(center) + Random_Pick(-reach, reach);
-	int y = Cell_Y(center) + Random_Pick(-reach, reach);
+	int x = Cell_X(center) + Roll(-reach, reach);
+	int y = Cell_Y(center) + Roll(-reach, reach);
 	if (x < Map.MapCellX || y < Map.MapCellY || x >= Map.MapCellX + Map.MapCellWidth || y >= Map.MapCellY + Map.MapCellHeight) return 0;
 	return XY_Cell(x, y);
 }
@@ -124,7 +138,7 @@ static bool Can_Take_Tiberium(CellClass * cell)
 
 static void Place_Tiberium(CellClass * cell, int density)
 {
-	new OverlayClass((OverlayType)Random_Pick(OVERLAY_TIBERIUM1, OVERLAY_TIBERIUM12), cell->Cell_Number());
+	new OverlayClass((OverlayType)Roll(OVERLAY_TIBERIUM1, OVERLAY_TIBERIUM12), cell->Cell_Number());
 	cell->OverlayData = density;
 	cell->Redraw_Objects();
 	Run.Spread++;
@@ -144,15 +158,15 @@ static void Spread_From(CELL source, CELL target)
 	for (int tries = 0; tries < 24; tries++) {
 		CELL c = Random_Near(source, SOURCE_REACH);
 		if (c == 0 || (!Is_Tiberium(c) && !Is_Blossom(c)) || !Has_Room(c)) continue;
-		int d = target != 0 ? Cells_Apart(c, target) : Random_Pick(0, 100);
-		if (Random_Pick(0, 9) < 3) d = Random_Pick(0, 1000);				// some growth goes its own way
+		int d = target != 0 ? Cells_Apart(c, target) : Roll(0, 100);
+		if (Roll(0, 9) < 3) d = Roll(0, 1000);				// some growth goes its own way
 		if (d < bestdist) { bestdist = d; best = c; }
 	}
 	if (best == 0) best = source;
 	CellClass * from = &Map[best];
 	CellClass * pick = NULL, * wall = NULL;
 	int pickdist = 0x7FFFFFFF, walldist = 0x7FFFFFFF;
-	FacingType offset = (FacingType)Random_Pick(FACING_N, FACING_NW);
+	FacingType offset = (FacingType)Roll(FACING_N, FACING_NW);
 	for (FacingType f = FACING_N; f < FACING_COUNT; f++) {
 		CellClass * n = from->Adjacent_Cell((FacingType)((f + offset) & 7));
 		if (n == NULL) continue;
@@ -172,7 +186,7 @@ static void Spread_From(CELL source, CELL target)
 			Tell("The Tiberium is eating through your walls.", 6);
 		}
 	} else if (pick != NULL) {
-		Place_Tiberium(pick, Random_Pick(1, 3));
+		Place_Tiberium(pick, Roll(1, 3));
 	}
 	// The field thickens as it spreads.
 	for (int i = 0; i < 3; i++) {
@@ -242,11 +256,14 @@ static int Source_Count(void)
 	return min(1 + Run.Bloom / 3, (int)MAX_SOURCES);
 }
 
+static void Scale_Visceroids(void);
+
 static void Begin_Bloom(void)
 {
 	Run.Bloom++;
 	Run.Phase = PHASE_BLOOM;
 	Run.WallWarned = false;
+	Scale_Visceroids();
 	Run.PhaseEnd = Frame + (BLOOM_SECONDS + 5 * min(Run.Bloom, 8)) * Second;
 	Run.SourceCount = 0;
 	CELL trees[64];
@@ -256,7 +273,7 @@ static void Begin_Bloom(void)
 		if (t->IsActive && !t->IsInLimbo && t->Class->IsTiberiumSpawn) trees[count++] = Coord_Cell(t->Center_Coord());
 	}
 	for (int i = 0; i < Source_Count() && count > 0; i++) {
-		int pick = Random_Pick(0, count - 1);
+		int pick = Roll(0, count - 1);
 		Run.Sources[Run.SourceCount++] = trees[pick];
 		trees[pick] = trees[--count];
 	}
@@ -308,7 +325,7 @@ enum { REROLL_COST = 300, BANISH_COST = 750, VISCEROID_XP = 20, HERO_RESPAWN = 6
 
 static struct Progress {
 	int Level, XP, Queued;
-	int Offer[3], OfferCount, OfferSerial, Rerolls, DraftNumber;
+	int Offer[4], OfferCount, OfferSerial, Rerolls, DraftNumber;
 	int Stacks[CARD_COUNT];
 	bool Banished[CARD_COUNT];
 	TARGET Hero;
@@ -316,6 +333,9 @@ static struct Progress {
 	long TiberiumSeen;
 	long Kills, Cleared;
 	int OfferKind, Setup, Difficulty;		// Setup: 0 choosing difficulty, 1 economy, 2 playing
+	float BaseArmor, BaseFire;				// the Visceroids' multipliers after difficulty
+	unsigned long DailySeed;				// today's date for a Daily Run, else 0
+	long SetupSince;						// when the run began waiting for the overlay
 	bool Complex;							// Complex Economy
 	Tracked Track[MAX_TRACKED];
 	long CapacityBonus, Spilled;
@@ -368,7 +388,7 @@ static bool Roll_Slot(int slot)
 		total += weights[c];
 	}
 	if (total == 0) return false;
-	int roll = Random_Pick(0, total - 1), c = 0;
+	int roll = Roll(0, total - 1), c = 0;
 	while (roll >= weights[c]) roll -= weights[c++];
 	Pro.Offer[slot] = c;
 	if (slot >= Pro.OfferCount) Pro.OfferCount = slot + 1;
@@ -546,10 +566,11 @@ static void Tick_Progress(void)
 enum Offer { OFFER_UPGRADE, OFFER_DIFFICULTY, OFFER_ECONOMY };
 enum Difficulty { RECRUIT, VETERAN, NIGHTMARE };
 
-static CardDef const Choices[5] = {
+static CardDef const Choices[6] = {
 	{"B_RECRUIT", "Recruit", "Slower blooms, fewer Visceroids", "Tiberium spreads more slowly, fewer Visceroids hatch and they are weaker. 80% XP.", COMMON, 0},
 	{"B_VETERAN", "Veteran", "The standard fight", "Blooms and Visceroids as intended.", COMMON, 0},
 	{"B_NIGHTMARE", "Nightmare", "Faster blooms, more Visceroids", "Tiberium spreads faster, more Visceroids hatch and they hit harder. 130% XP.", COMMON, 0},
+	{"B_DAILY", "Daily Run", "Same blooms and cards for everyone today", "Veteran difficulty with blooms and upgrade cards set by today's date, so everyone plays the same run.", RARE, 0},
 	{"B_ORIGINAL", "Original Economy", "Classic refineries and silos", "Refineries and silos work as they always have. Economy upgrade cards and the stock market are still available.", COMMON, 0},
 	{"B_COMPLEX", "Complex Economy", "Purity, heat and building upgrades", "Loads are graded by purity, refineries overheat, refineries and silos take upgrades, linked silos hold more, and overflow spills back onto the ground. Economy cards and the stock market are still available.", COMMON, 0},
 };
@@ -561,8 +582,8 @@ static int Difficulty_Now(void) { return Pro.Difficulty; }
 static void Offer_Choices(int kind)
 {
 	Pro.OfferKind = kind;
-	Pro.OfferCount = kind == OFFER_DIFFICULTY ? 3 : 2;
-	for (int i = 0; i < Pro.OfferCount; i++) Pro.Offer[i] = (kind == OFFER_DIFFICULTY ? 0 : 3) + i;
+	Pro.OfferCount = kind == OFFER_DIFFICULTY ? 4 : 2;
+	for (int i = 0; i < Pro.OfferCount; i++) Pro.Offer[i] = (kind == OFFER_DIFFICULTY ? 0 : 4) + i;
 	Pro.OfferSerial++;
 }
 
@@ -574,15 +595,31 @@ static void Apply_Difficulty(int d)
 		jp->ArmorBias *= d == RECRUIT ? 1.3f : 0.8f;			// higher takes more damage
 		jp->FirepowerBias *= d == RECRUIT ? 0.8f : 1.25f;
 	}
+	if (jp != NULL) { Pro.BaseArmor = jp->ArmorBias; Pro.BaseFire = jp->FirepowerBias; }
+}
+
+// Visceroids start weak and toughen with each bloom, on top of the difficulty.
+static void Scale_Visceroids(void)
+{
+	HouseClass * jp = HouseClass::As_Pointer(HOUSE_JP);
+	if (jp == NULL || Pro.BaseArmor == 0) return;
+	int b = Run.Bloom;
+	static float const early_armor[5] = {2.2f, 2.2f, 1.8f, 1.5f, 1.25f};		// damage taken, blooms 0-4
+	float armor = b < 5 ? early_armor[b] : (b < 8 ? 1.0f : max(0.5f, 1.0f - 0.04f * (b - 7)));
+	float fire = b < 5 ? 0.5f + 0.125f * max(0, b - 1) : 1.0f + 0.05f * (b - 5);
+	jp->ArmorBias = Pro.BaseArmor * armor;
+	jp->FirepowerBias = Pro.BaseFire * fire;
 }
 
 static void Setup_Done(void)
 {
 	Pro.Setup = 2;
+	if (Pro.BaseArmor == 0) Apply_Difficulty(Pro.Difficulty);
+	Scale_Visceroids();
 	Run.PhaseEnd = Frame + FIRST_CALM_SECONDS * Second;
 	char text[128];
 	sprintf(text, "%s, %s. The blossom trees are stirring: the first bloom comes in %d seconds.",
-		Choices[Pro.Difficulty].Name, Pro.Complex ? "Complex Economy" : "Original Economy", (int)FIRST_CALM_SECONDS);
+		Pro.DailySeed ? "Daily Run" : Choices[Pro.Difficulty].Name, Pro.Complex ? "Complex Economy" : "Original Economy", (int)FIRST_CALM_SECONDS);
 	Tell(text, 10);
 }
 
@@ -593,11 +630,19 @@ static void Pick_Choice(int slot)
 	Pro.OfferCount = 0;
 	Pro.OfferSerial++;
 	if (Pro.OfferKind == OFFER_DIFFICULTY) {
+		if (id == 3) {
+			// Today's date in UTC, so the run is the same everywhere.
+			SYSTEMTIME now;
+			GetSystemTime(&now);
+			Pro.DailySeed = now.wYear * 10000UL + now.wMonth * 100UL + now.wDay;
+			Seed_Rolls(Pro.DailySeed);
+			id = VETERAN;
+		}
 		Apply_Difficulty(id);
 		Offer_Choices(OFFER_ECONOMY);
 		return;
 	}
-	Pro.Complex = id == 4;
+	Pro.Complex = id == 5;
 	Pro.OfferKind = OFFER_UPGRADE;
 	Setup_Done();
 }
@@ -820,6 +865,7 @@ static Hud_Alive_Proc HudAlive;
 static bool HudTried;
 #ifdef BLOOM_TEST
 static bool TestHud;
+static bool TestWait;			// scenarios that check the wait for the overlay
 static int TestPick = -1;
 #endif
 
@@ -941,7 +987,7 @@ bool Pause_Tick(void)
 	Hud_Send();
 	if (!Hud_Driving()) {
 		// No overlay: the first card is taken so the run never stalls.
-		if (Pro.OfferCount > 0) { if (Pro.OfferKind == OFFER_UPGRADE) Pick(0); else Pick_Choice(Pro.OfferKind == OFFER_DIFFICULTY ? 1 : 0); }
+		if (Pro.OfferCount > 0 && Pro.OfferKind == OFFER_UPGRADE) Pick(0);
 		return false;
 	}
 	if (Pro.OfferCount > 0) {
@@ -989,7 +1035,8 @@ static void Starting_Base(HouseClass * h)
 	UnitClass * mcv = NULL;
 	for (int i = 0; i < Units.Count(); i++) if (Units.Ptr(i)->House == h && *Units.Ptr(i) == UNIT_MCV) mcv = Units.Ptr(i);
 	if (mcv == NULL) return;
-	CELL at = Coord_Cell(mcv->Center_Coord());
+	// Always the middle of the map, wherever the lobby put the player: the blooms come from all round it.
+	CELL at = XY_Cell(Map.MapCellX + Map.MapCellWidth / 2, Map.MapCellY + Map.MapCellHeight / 2);
 	HousesType owner = h->Class->House;
 	bool nod = h->ActLike == HOUSE_BAD;
 	// Whatever the lobby's starting units setting handed out goes too: everyone starts with the same base.
@@ -1018,6 +1065,17 @@ static void Starting_Base(HouseClass * h)
 	h->IsRecalcNeeded = true;
 }
 
+// The overlay usually appears a few seconds into the match. Without it after 20 seconds: Veteran, Original Economy.
+static void Tick_Setup(void)
+{
+	if (Pro.OfferCount > 0) return;
+#ifdef BLOOM_TEST
+	if (!TestHud && !TestWait) { Setup_Done(); return; }		// most scenarios start playing at once
+#endif
+	if (Hud_Driving()) Offer_Choices(OFFER_DIFFICULTY);
+	else if (Frame - Pro.SetupSince > 20 * Second) Setup_Done();
+}
+
 static void Start(void)
 {
 	Run.Started = true;
@@ -1044,8 +1102,7 @@ static void Start(void)
 	}
 	HouseClass * player = Player();
 	if (player != NULL) Starting_Base(player);
-	if (Hud_Driving()) Offer_Choices(OFFER_DIFFICULTY);
-	else Setup_Done();						// no overlay: Veteran, Original Economy
+	Pro.SetupSince = Frame;					// the start screens wait for the overlay; see Tick_Setup
 }
 
 void AI(void)
@@ -1060,7 +1117,7 @@ void AI(void)
 #endif
 	if (!Run.Started) { Start(); return; }
 
-	if (Pro.Setup < 2) return;
+	if (Pro.Setup < 2) { Tick_Setup(); return; }
 	Tick_Progress();
 	Tick_Economy();
 	if (Run.Phase == PHASE_CALM) {
@@ -1144,6 +1201,24 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 	}
 	if (!strcmp(cmd, "hud")) { TestHud = a != 0; return 1; }
 	if (!strcmp(cmd, "expect_setup")) { _snprintf(out, size, "setup=%d kind=%d offer=%d", Pro.Setup, Pro.OfferKind, Pro.OfferCount); return Pro.Setup == a && (Pro.Setup == 2 || Pro.OfferKind == b); }
+	if (!strcmp(cmd, "waitsetup")) { TestWait = a != 0; return 1; }
+	if (!strcmp(cmd, "expect_vice_scale")) {		// a: damage taken x100, b: damage dealt x100, relative to the difficulty
+		HouseClass * jp = HouseClass::As_Pointer(HOUSE_JP);
+		if (jp == NULL || Pro.BaseArmor == 0) return 0;
+		int ar = (int)(jp->ArmorBias / Pro.BaseArmor * 100 + 0.5f), fi = (int)(jp->FirepowerBias / Pro.BaseFire * 100 + 0.5f);
+		_snprintf(out, size, "bloom=%d taken=%d dealt=%d", Run.Bloom, ar, fi);
+		return ar == a && fi == b;
+	}
+	if (!strcmp(cmd, "expect_centred")) {		// the Construction Yard is within a cells of the middle of the map
+		BuildingClass * yard = Yard();
+		if (yard == NULL) return 0;
+		CELL mid = XY_Cell(Map.MapCellX + Map.MapCellWidth / 2, Map.MapCellY + Map.MapCellHeight / 2);
+		int d = Cells_Apart(Coord_Cell(yard->Center_Coord()), mid);
+		_snprintf(out, size, "%d cells from the middle", d);
+		return d <= a;
+	}
+	if (!strcmp(cmd, "expect_daily")) { _snprintf(out, size, "%lu", Pro.DailySeed); return (Pro.DailySeed != 0) == (a != 0); }
+	if (!strcmp(cmd, "roll")) { _snprintf(out, size, "%d", Roll(0, 1000000)); return 1; }
 	if (!strcmp(cmd, "expect_economy")) { _snprintf(out, size, "complex=%d difficulty=%d", Pro.Complex, Pro.Difficulty); return Pro.Complex == (a != 0) && Pro.Difficulty == b; }
 	if (!strcmp(cmd, "complex")) { Pro.Complex = a != 0; return 1; }
 	if (!strcmp(cmd, "skipsetup")) { if (Pro.Setup < 2) { Pro.OfferCount = 0; Pro.OfferKind = OFFER_UPGRADE; Setup_Done(); } return 1; }

@@ -25,12 +25,12 @@ In development: nothing is playable yet.
 | Clearing | Flamethrowers, a Scrubber vehicle and cards that burn or freeze fields |
 | Progression | XP, upgrade cards with reroll and banish, and a Commander with a power, carried over from Antpocalypse |
 | Panel | Bloom countdown and direction, map coverage, current mutation |
-| Map | 62x62, the largest Tiberian Dawn allows, temperate (grassland), from a generator reworked for its tiles |
+| Map | 62x62, the largest Tiberian Dawn allows, temperate (grassland). `tools/mapgen/make_map.py` makes it: a clear middle for the base, 12 blossom trees in a ring with a Tiberium field each, and scattered trees. Rivers and cliffs to come. |
 
 Singleplayer only.
 
 ### Start of a run
-Play as GDI or Nod, picked in the lobby. The MCV becomes a small base for that side:
+Play as GDI or Nod, picked in the lobby. The MCV becomes a small base for that side, always in the middle of the map:
 
 | | GDI | Nod |
 |---|---|---|
@@ -40,14 +40,18 @@ Play as GDI or Nod, picked in the lobby. The MCV becomes a small base for that s
 
 The AI opponent the Skirmish lobby asks for is removed at the start, and so are the units from its starting units setting, so every run starts the same.
 
-After the difficulty screen (Recruit, Veteran, Nightmare), players pick an economy:
+After the difficulty screen (Recruit, Veteran, Nightmare or Daily Run), players pick an economy. The screens wait for the overlay to appear; without it after 20 seconds, a run starts on Veteran with Original Economy.
 
 | Choice | What it is |
 |---|---|
 | Original Economy | Refineries and silos work as they always have. |
 | Complex Economy | Adds the refinery and silo mechanics below. |
 
-Both keep the economy upgrade cards and the stock market. Without the overlay, a run starts on Veteran with Original Economy.
+Both keep the economy upgrade cards and the stock market.
+
+The Daily Run is Veteran with blooms and upgrade cards set by the date, so everyone plays the same run that day. The director has its own random numbers for this, separate from the game's.
+
+Visceroids start weak and toughen with each bloom: in bloom 1 they take 2.2 times the damage and deal half, reaching normal strength by bloom 5, and keep getting tougher after bloom 7.
 
 ### Complex Economy
 | Mechanic | How it works |
@@ -119,7 +123,8 @@ Cycling the Tiberium growth frames was tried and dropped: it looked like crystal
 - Phase 1 done: the DLL builds with the game's 43 exports and no build paths inside, and the test harness runs it headless.
 - Working in the harness: blooms, creeping spread, Visceroids, XP, 14 upgrade cards with reroll and banish, the Commando and Scorch, the panel, the difficulty and economy screens, all of Complex Economy, and walls being eaten and jumped by spores.
 - The overlay is a copy of Antpocalypse's with Tiberian Dawn colours (dark field-green metal, Tiberium-green trim, amber headings) and a clickable shop for the selected refinery or silo.
-- Not yet: the glow sprite, save and load of a run, card pictures, tuning, and anything tried in the game.
+- Card pictures are Tiberian Dawn build icons cut from your install by `scripts/make_icons.py` when the mod is installed.
+- Not yet: the glow sprite, save and load of a run, best scores, tuning.
 
 ## Build
 
@@ -127,7 +132,10 @@ Cycling the Tiberium growth frames was tried and dropped: it looked like crystal
     scripts/build.ps1 -Test    test build
     scripts/build_hud.ps1      overlay (build/Release/BloomHud.dll) and preview tool
     scripts/harness.ps1        test driver
-    scripts/make_testmap.py    test map, from a stock community map in your install
+    scripts/make_testmap.py    harness test map, from a stock community map in your install
+    tools/mapgen/make_map.py   the game map
+    scripts/make_icons.py      card pictures, from your install
+    scripts/deploy.ps1         install the mod and map in the game
     scripts/test.ps1           every scenario
 
 Needs the same tools as Antpocalypse: Visual Studio 2022 with the v142 x86 toolset and Windows SDK 10.0.22621.
