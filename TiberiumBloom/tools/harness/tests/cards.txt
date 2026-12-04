@@ -1,0 +1,13 @@
+# args: --frames 300
+1 god 1
+2 hud 1
+10 addxp 100
+12 expect_level 1
+14 expect_offer 3
+15 expect_paused 1
+20 pick 0
+22 expect_offer 0
+22 expect_picked 1
+30 addxp 1000
+32 expect_level 3
+34 expect_offer 3

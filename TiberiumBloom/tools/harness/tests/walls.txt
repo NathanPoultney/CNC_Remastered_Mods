@@ -1,0 +1,10 @@
+# args: --frames 2400
+1 god 1
+60 wallring 11 0
+61 fieldnear 12
+62 setbloom 3
+63 bloom
+70 expect_sources 1
+71 fieldnear 12
+2000 expect_bites 1
+2000 expect_inside 11 1

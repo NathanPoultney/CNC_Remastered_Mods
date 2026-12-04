@@ -1,0 +1,14 @@
+# args: --frames 400
+# A contract is offered when a bloom ends; a Hunt contract pays when enough Visceroids die.
+0 hud 1
+1 skipsetup
+2 god 1
+2 deploy
+60 bloom
+70 endbloom
+80 expect_contract_offer
+81 pick 3
+90 expect_contract 0 0
+91 contract 3
+92 addkills 20
+120 expect_contract 0 1

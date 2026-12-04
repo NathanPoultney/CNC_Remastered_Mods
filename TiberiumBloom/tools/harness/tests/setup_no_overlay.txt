@@ -1,0 +1,5 @@
+# args: --frames 400
+0 waitsetup 1
+100 expect_setup 0 0
+320 expect_setup 2 0
+320 expect_economy 0 1

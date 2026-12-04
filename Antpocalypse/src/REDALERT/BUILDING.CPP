@@ -110,6 +110,7 @@
 ** New sidebar for GlyphX multiplayer. ST - 8/2/2019 2:35PM
 */
 #include "SidebarGlyphx.h"
+#include "ANTPOC/antpoc.h"
 
 enum SAMState {
 	SAM_READY,					// Launcher can be facing any direction tracking targets.
@@ -3462,6 +3463,7 @@ bool BuildingClass::Can_Demolish_Unit(void) const
 bool BuildingClass::Can_Capture(void) const
 {
 	bool can_capture = Class->IsCaptureable && Mission != MISSION_DECONSTRUCTION;
+	if (Antpoc::Is_Ruin(this)) return(true);		// ANTPOC: every building of the old base can be taken back
 
 	// Only allow capturing of multiplayer-owned structures
 	if (Session.Type != GAME_NORMAL) {

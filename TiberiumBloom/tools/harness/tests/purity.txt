@@ -1,0 +1,4 @@
+# args: --frames 30
+5 expect_purity 0 70
+5 expect_purity 6 100
+5 expect_purity 11 125

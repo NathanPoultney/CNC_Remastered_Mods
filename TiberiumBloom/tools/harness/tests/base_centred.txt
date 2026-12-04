@@ -1,0 +1,2 @@
+# args: --frames 120
+10 expect_centred 3

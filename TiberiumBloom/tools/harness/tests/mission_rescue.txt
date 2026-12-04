@@ -1,0 +1,10 @@
+# args: --frames 300
+# Rescue: reaching the stranded team wins it.
+0 hud 1
+1 skipsetup
+2 god 1
+2 deploy
+60 mission 2
+61 expect_mission 2 1
+91 arrive
+120 expect_mission_result 1 0

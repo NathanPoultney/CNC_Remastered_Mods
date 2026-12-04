@@ -1,0 +1,14 @@
+# args: --frames 1600
+1 god 1
+2 deploy
+2 hud 1
+300 expect_hero 1
+310 readypower
+311 spawnvice 0 2
+320 power
+330 expect_power_used
+400 expect_kills 1
+409 god 0
+410 killhero
+480 expect_hero 0
+1550 expect_hero 1

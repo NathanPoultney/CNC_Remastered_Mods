@@ -2804,6 +2804,14 @@ static void Place_Ruins(void)
 	}
 }
 
+bool Is_Ruin(TechnoClass const * building)
+{
+	if (!Active() || building == NULL) return false;
+	TARGET target = building->As_Target();
+	for (int i = 0; i < MAX_RUINS; i++) if (Run.Ruins[i] == target) return true;
+	return false;
+}
+
 bool Engineer_Entered(TechnoClass * engineer, TechnoClass * building)
 {
 	if (!Active() || building->What_Am_I() != RTTI_BUILDING || building->House->Class->House != HOUSE_NEUTRAL) return false;

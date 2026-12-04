@@ -16,6 +16,7 @@ All new code is in `src/REDALERT/ANTPOC/`. Stock files carry only small calls in
 | Armor scaling | `TECHNO.CPP` `Take_Damage` | `Antpoc::Scale_Damage` |
 | Hero rockets, chain lightning | `TECHNO.CPP` `Fire_At` | `Antpoc::On_Fire` |
 | Engineer captures | `INFANTRY.CPP`, where engineers repair | `Antpoc::Engineer_Entered` |
+| Ruins that are normally not capturable (pillboxes) | `BUILDING.CPP` `Can_Capture`; `INFANTRY.CPP` `What_Action` | `Antpoc::Is_Ruin` |
 | Banked drops | `HOUSE.CPP` `Place_Special_Blast`; `DLLInterface.cpp` special weapon export | `Antpoc::Use_Drop`, `Drop_Banked` |
 | Run summary | `HOUSE.CPP` `MPlayer_Defeated` | `Antpoc::Run_Over` |
 | Dual tech | `HOUSE.CPP` `Can_Build`; `OBJECT.CPP`, `VDATA.CPP` `Who_Can_Build_Me` | `Antpoc::Both_Tech` |

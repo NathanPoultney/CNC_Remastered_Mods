@@ -1,0 +1,15 @@
+# args: --frames 400 @real
+# Every building of the old base, the pillboxes included, can be taken by an Engineer ordered the normal way.
+1 god 1
+10 bombruins
+40 engineer 0 0
+40 engineer 1 0
+40 engineer 2 0
+40 engineer 3 0
+40 engineer 4 0
+40 engineer 5 0
+40 engineer 6 0
+40 engineer 7 0
+40 engineer 8 0
+40 engineer 9 0
+380 expect_ruins 0

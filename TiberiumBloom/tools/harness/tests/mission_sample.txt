@@ -1,0 +1,13 @@
+# args: --frames 400
+# Sample run: an Engineer takes the sample and brings it home for a rare-only draft.
+0 hud 1
+1 skipsetup
+2 god 1
+2 deploy
+60 mission 3
+61 expect_mission 3 1
+91 arrive
+110 expect_mission 3 2
+111 home
+140 expect_mission_result 1 0
+160 expect_rare 1

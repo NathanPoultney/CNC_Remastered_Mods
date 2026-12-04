@@ -2920,6 +2920,7 @@ ActionType InfantryClass::What_Action(ObjectClass const * object) const
 	*/
 	if (*this == INFANTRY_RENOVATOR && object->What_Am_I() == RTTI_BUILDING && House->IsPlayerControl) {
 		BuildingClass const * bldg = (BuildingClass *)object;
+		if (Antpoc::Is_Ruin(bldg)) return(ACTION_GREPAIR);		// ANTPOC: pillboxes are not normally repairable
 		if (bldg->Class->IsRepairable) {
 			if (House->Is_Ally(bldg)) {
 				if (bldg->Health_Ratio() == 1) {

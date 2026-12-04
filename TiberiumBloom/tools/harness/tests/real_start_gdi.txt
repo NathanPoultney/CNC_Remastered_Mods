@@ -1,0 +1,4 @@
+# args: --frames 200 --house 0 --units 5 @real
+10 expect_base 0
+10 expect_centred 3
+150 expect_active 1

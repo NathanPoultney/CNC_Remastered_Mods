@@ -1,0 +1,10 @@
+# args: --frames 120
+10 expect_vice_scale 220 50
+20 bloom
+30 expect_vice_scale 220 50
+40 setbloom 3
+41 bloom
+50 expect_vice_scale 125 88
+60 setbloom 9
+61 bloom
+70 expect_vice_scale 88 125

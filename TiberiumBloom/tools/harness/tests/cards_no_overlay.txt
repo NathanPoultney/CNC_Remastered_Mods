@@ -1,0 +1,5 @@
+# args: --frames 120
+1 god 1
+10 addxp 100
+20 expect_offer 0
+20 expect_picked 1

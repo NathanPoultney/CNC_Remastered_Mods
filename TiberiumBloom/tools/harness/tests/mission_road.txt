@@ -1,0 +1,10 @@
+# args: --frames 300
+# Clear the road: once the lane is clear the convoy arrives.
+0 hud 1
+1 skipsetup
+2 god 1
+2 deploy
+60 mission 5
+61 expect_mission 5 2
+90 clearroad
+120 expect_mission_result 1 0

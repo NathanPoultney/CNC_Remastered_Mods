@@ -1,0 +1,13 @@
+# args: --frames 400
+# Evacuation waits for your units, then the villagers must be brought home.
+0 hud 1
+1 skipsetup
+2 god 1
+2 deploy
+60 mission 1
+61 expect_mission 1 1
+90 expect_mission 1 1
+91 arrive
+110 expect_mission 1 2
+111 home
+140 expect_mission_result 1 0

@@ -1,0 +1,9 @@
+# args: --frames 600
+# The Commando kills a Visceroid in a few shots, not dozens.
+1 god 1
+2 deploy
+2 hud 1
+300 expect_hero 1
+301 expect_kills 0
+302 spawnvice 4
+440 expect_kills 1

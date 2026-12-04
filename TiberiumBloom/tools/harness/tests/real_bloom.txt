@@ -1,0 +1,8 @@
+# args: --frames 3000 @real
+1 god 1
+20 bloom
+30 expect_sources 1
+31 mark 0
+1000 expect_grew 10
+2900 expect_vice_min 1
+2900 state

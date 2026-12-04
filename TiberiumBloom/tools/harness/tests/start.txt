@@ -1,0 +1,5 @@
+# args: --frames 200
+5 expect_active 1
+5 expect_jp_enemy
+150 state
+150 expect_phase 0

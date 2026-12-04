@@ -1,0 +1,8 @@
+# args: --frames 2400
+1 god 1
+2 deploy
+20 bloom
+30 expect_sources 1
+31 mark 1
+690 expect_closer 0
+690 state

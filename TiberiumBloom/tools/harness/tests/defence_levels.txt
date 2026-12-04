@@ -1,0 +1,19 @@
+# args: --frames 300
+# A guard tower starts at level 1, buys level 2 (faster) then level 3 (harder hitting), and no further.
+0 hud 1
+1 skipsetup
+2 god 1
+2 deploy
+60 cash 5000
+61 build 2 4
+62 select
+63 expect_deflevel 1
+64 expect_shop
+70 shop 0
+80 expect_deflevel 2
+81 expect_shop
+90 shop 0
+100 expect_deflevel 3
+101 expect_shop
+110 shop 0
+120 expect_deflevel 3

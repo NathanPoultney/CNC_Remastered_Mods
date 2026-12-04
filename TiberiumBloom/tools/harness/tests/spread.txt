@@ -1,0 +1,12 @@
+# args: --frames 2400
+1 god 1
+2 deploy
+5 state
+20 bloom
+450 expect_yard 1
+30 expect_phase 1
+30 expect_sources 1
+31 mark 0
+32 state
+600 expect_grew 10
+600 state
