@@ -23,6 +23,13 @@ struct HudBuff {
 	int Stacks;
 };
 
+struct HudStock {
+	char Name[20];
+	int Price;				// per share
+	int Change;				// percent since the last bloom began
+	int Held;				// shares
+};
+
 struct HudView {
 	int Size;				// sizeof(HudView), checked by the overlay
 	int Wave, Ants, Level, XP, XPNeeded;
@@ -54,10 +61,16 @@ struct HudView {
 	int ShopCount;
 	char ShopItem[3][80];
 	int ShopCost[3];
+	int MarketCount;		// companies listed; 0 hides the market
+	int MarketOpen;			// 0 shows only the title bar
+	int MarketProfit;		// realised profit and dividends this run
+	int MarketLot, MarketCap, MarketFee;		// shares per trade, most held of one company, fee percent
+	char MarketNews[96];
+	HudStock Stocks[5];
 };
 
 // What Hud_Poll returns besides a card index.
-enum { HUD_REROLL = 100, HUD_BANISH = 200, HUD_SHOP = 300, HUD_CLOSE = 900, HUD_POWER = 901, HUD_POWER_SERIAL = -2 };	// shop clicks come back on the power serial
+enum { HUD_REROLL = 100, HUD_BANISH = 200, HUD_SHOP = 300, HUD_MARKET = 400, HUD_BUY = 410, HUD_SELL = 420, HUD_CLOSE = 900, HUD_POWER = 901, HUD_POWER_SERIAL = -2 };	// shop and market clicks come back on the power serial
 #pragma pack(pop)
 
 typedef int (__cdecl * Hud_Start_Proc)(const char * art_dir);

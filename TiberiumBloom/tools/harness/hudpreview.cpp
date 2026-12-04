@@ -35,6 +35,15 @@ int main(int argc, char ** argv)
 	{ HudView f = v; f.CardCount = 0; f.OfferSerial = 0; strcpy(f.ShopTitle, "REFINERY"); strcpy(f.ShopNote, "Heat 104% HOT   Purity 112%"); f.ShopCount = 2;
 	  strcpy(f.ShopItem[0], "Fitted: Purifier"); strcpy(f.ShopItem[1], "Low-grade loads sell as standard"); f.ShopCost[0] = f.ShopCost[1] = 0;
 	  ok &= render(&f, argv[2], (p + "_fitted.bmp").c_str(), 1920, 1080, -1, -1); }
+	{ HudView m = v; m.CardCount = 0; m.OfferSerial = 0; m.ShopTitle[0] = 0; m.Credits = 2400;
+	  static const char * const names[5] = {"Verdant", "Cinder", "BioShield", "Meridian", "Blossom Fut."};
+	  static const int price[5] = {112, 87, 205, 131, 64}, change[5] = {8, -12, 41, 0, -27}, held[5] = {10, 0, 5, 50, 0};
+	  m.MarketCount = 5; m.MarketOpen = 1; m.MarketProfit = 385; m.MarketLot = 5; m.MarketCap = 50; m.MarketFee = 2;
+	  strcpy(m.MarketNews, "Word is Cinder Corp has won an army contract.");
+	  for (int i = 0; i < 5; i++) { strcpy(m.Stocks[i].Name, names[i]); m.Stocks[i].Price = price[i]; m.Stocks[i].Change = change[i]; m.Stocks[i].Held = held[i]; }
+	  ok &= render(&m, argv[2], (p + "_market.bmp").c_str(), 1920, 1080, HUD_BUY + 1, -1);
+	  m.MarketOpen = 0; strcpy(m.ShopTitle, "SILO"); strcpy(m.ShopNote, "Storage 1000"); m.ShopCount = 0;
+	  ok &= render(&m, argv[2], (p + "_market_closed.bmp").c_str(), 1920, 1080, -1, -1); }
 	v.CardCount = 4; strcpy(v.Title, "CHOOSE A CURSE");
 	Card(v.Cards[3], "AP_CNONE", "No Curse", "decline", "Carry on as normal, with no bonus and no penalty.", 3);
 	ok &= render(&v, argv[2], (p + "_43.bmp").c_str(), 1280, 960, 0, 7);

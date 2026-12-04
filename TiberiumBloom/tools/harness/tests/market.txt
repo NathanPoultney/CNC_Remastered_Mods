@@ -1,0 +1,23 @@
+# args: --frames 900
+# The market opens, buys and sells in lots with a fee, and its prices move but stay sane.
+0 hud 1
+1 skipsetup
+2 god 1
+2 deploy
+60 expect_prices
+61 expect_market_open 0
+62 pick 400
+70 expect_market_open 1
+71 cash 5000
+72 price 2 100
+73 pick 412
+80 expect_held 2 5
+81 pick 412
+90 expect_held 2 10
+91 price 2 300
+92 pick 422
+100 expect_held 2 5
+101 expect_profit 900
+102 pick 421
+110 expect_held 1 0
+880 expect_prices

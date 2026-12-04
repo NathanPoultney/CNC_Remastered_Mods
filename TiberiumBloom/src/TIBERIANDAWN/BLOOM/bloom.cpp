@@ -259,10 +259,14 @@ static int Source_Count(void)
 static void Scale_Visceroids(void);
 static void On_Bloom_Begins(void);
 
+static void Market_Bloom_Begins(void);
+static void Market_Start(void);
+
 static void Begin_Bloom(void)
 {
 	Run.Bloom++;
 	Run.Phase = PHASE_BLOOM;
+	Market_Bloom_Begins();
 	Run.WallWarned = false;
 	Scale_Visceroids();
 	On_Bloom_Begins();
@@ -325,6 +329,9 @@ struct Tracked { TARGET Target; int Heat; bool Hot; int Upgrade; long Weighted, 
 
 enum { REROLL_COST = 300, BANISH_COST = 750, VISCEROID_XP = 20, HERO_RESPAWN = 60, POWER_SECONDS = 45, SCORCH_REACH = 3 };
 
+enum { STOCKS = 5 };
+struct Stock { int Price, Held, Open; long Paid; };		// Open: the price when the last bloom began; Paid: cost of the shares held
+
 static struct Progress {
 	int Level, XP, Queued;
 	int Offer[4], OfferCount, OfferSerial, Rerolls, DraftNumber;
@@ -352,6 +359,12 @@ static struct Progress {
 	int Bonds[MAX_BONDS];					// blooms left to pay on each bond
 	bool Lab;
 	int LastPurity;
+	Stock Stocks[STOCKS];
+	long MarketProfit;
+	bool MarketOpen;
+	int Shock;								// a rumoured crash (-) or boom (+) for company abs(Shock)-1
+	long ShockAt;
+	char News[96];
 } Pro;
 
 static void Reset_Progress(void)
@@ -630,6 +643,7 @@ static void Setup_Done(void)
 {
 	Pro.Setup = 2;
 	Find_Trees();
+	Market_Start();
 	if (Pro.BaseArmor == 0) Apply_Difficulty(Pro.Difficulty);
 	Scale_Visceroids();
 	Run.PhaseEnd = Frame + FIRST_CALM_SECONDS * Second;
@@ -1223,6 +1237,154 @@ static int Direction_8(CELL from, CELL to)
 	return ((int)floor(a + 0.5) + 8) % 8;
 }
 
+/*
+** ---------------------------------------------------------------- the stock market
+**
+** Five invented companies whose prices follow the run. Entirely optional: a side bet for spare credits.
+** It has its own random numbers, so trading never changes the blooms or cards, and a Daily Run's market is the same for everyone.
+*/
+enum { MARKET_LOT = 5, MARKET_CAP = 50, MARKET_FEE = 2, MARKET_TICK = 3, SHOCK_SECONDS = 20 };
+static char const * const StockName[STOCKS] = {"Verdant Extraction", "Cinder Corp", "BioShield Labs", "Meridian Construction", "Blossom Futures"};
+static char const * const StockShort[STOCKS] = {"Verdant", "Cinder", "BioShield", "Meridian", "Blossom Fut."};
+static char const * const BoomRumour[STOCKS] = {
+	"Verdant Extraction is said to have found a rich new field.",
+	"Word is Cinder Corp has won an army contract.",
+	"BioShield Labs is rumoured to be close to a cure.",
+	"Meridian Construction is tipped for a big rebuilding deal.",
+	"Traders whisper of a squeeze on Blossom Futures."};
+static char const * const CrashRumour[STOCKS] = {
+	"Verdant Extraction's books are said not to add up.",
+	"Cinder Corp's new flamethrower is rumoured to fail its tests.",
+	"BioShield Labs is said to have lost its funding.",
+	"Meridian Construction is rumoured to be over-stretched.",
+	"Blossom Futures traders are said to be selling hard."};
+static unsigned long MarketState = 1;
+
+static int Market_Roll(int lo, int hi)
+{
+	MarketState ^= MarketState << 13; MarketState ^= MarketState >> 17; MarketState ^= MarketState << 5;
+	return hi <= lo ? lo : lo + (int)(MarketState % (unsigned long)(hi - lo + 1));
+}
+
+static int Player_Buildings(void)
+{
+	HouseClass * h = Player();
+	int n = 0;
+	for (int i = 0; i < Buildings.Count(); i++) n += Buildings.Ptr(i)->House == h && !Buildings.Ptr(i)->IsInLimbo;
+	return n;
+}
+
+// What each company is worth right now; prices drift toward it.
+static int Fair_Price(int i)
+{
+	int b = Run.Bloom;
+	long cells = (long)Map.MapCellWidth * Map.MapCellHeight;
+	int cover = cells ? (int)(Pro.TiberiumSeen * 100 / cells) : 0;
+	switch (i) {
+		case 0: return 60 + 4 * cover + 5 * b;								// more Tiberium, more to mine
+		case 1: return 50 + 5 * min(Live_Visceroids(), 40) + 8 * b;			// flamethrowers sell while Visceroids are about
+		case 2: return 70 + 45 * Mutation_Count() + 3 * b;						// every mutation is a new grant
+		case 3: return (Run.Phase == PHASE_CALM ? 120 : 80) + 3 * min(Player_Buildings(), 40);	// builders work between blooms
+		default: return 40 + 10 * b;											// rides on the blooms, with wild swings
+	}
+}
+
+static void Market_Start(void)
+{
+	MarketState = Pro.DailySeed ? Pro.DailySeed * 2654435761UL + 17 : (RollState ^ 0xA5A5A5A5UL);
+	if (MarketState == 0) MarketState = 1;
+	for (int i = 0; i < STOCKS; i++) {
+		Stock & s = Pro.Stocks[i];
+		s.Price = s.Open = Fair_Price(i);
+		s.Held = 0;
+		s.Paid = 0;
+	}
+	Pro.Shock = 0;
+	strcpy(Pro.News, "Prices follow the run. Rumours come before crashes and booms.");
+}
+
+// Changes on the market are shown against the price when the bloom began.
+static void Market_Bloom_Begins(void) { for (int i = 0; i < STOCKS; i++) Pro.Stocks[i].Open = Pro.Stocks[i].Price; }
+
+static void Tick_Market(void)
+{
+	if (Frame % (MARKET_TICK * Second) != 0) return;
+	for (int i = 0; i < STOCKS; i++) {
+		Stock & s = Pro.Stocks[i];
+		int vol = i == 4 ? 12 : i == 1 ? 6 : 4;			// how far a tick can move by chance, in percent
+		long p = s.Price + (Fair_Price(i) - s.Price) / 8 + (long)s.Price * Market_Roll(-vol, vol) / 100;
+		s.Price = (int)max(5L, min(5000L, p));
+	}
+	// Now and then a rumour, and a little later the crash or boom it hinted at.
+	if (Pro.Shock != 0) {
+		if (Frame < Pro.ShockAt) return;
+		int i = abs(Pro.Shock) - 1;
+		bool boom = Pro.Shock > 0;
+		Pro.Stocks[i].Price = max(5, Pro.Stocks[i].Price * (boom ? 160 : 55) / 100);
+		sprintf(Pro.News, boom ? "%s soars 60%%." : "%s crashes 45%%.", StockName[i]);
+		Pro.Shock = 0;
+	} else if (Market_Roll(0, 29) == 0) {
+		int i = Market_Roll(0, STOCKS - 1);
+		bool boom = Market_Roll(0, 1) == 0;
+		Pro.Shock = boom ? i + 1 : -(i + 1);
+		Pro.ShockAt = Frame + SHOCK_SECONDS * Second;
+		strcpy(Pro.News, boom ? BoomRumour[i] : CrashRumour[i]);
+	}
+}
+
+static bool Trade(int i, bool buy)
+{
+	HouseClass * h = Player();
+	if (h == NULL || i < 0 || i >= STOCKS) return false;
+	Stock & s = Pro.Stocks[i];
+	long value = (long)s.Price * MARKET_LOT;
+	long fee = max(1L, value * MARKET_FEE / 100);
+	if (buy) {
+		if (s.Held + MARKET_LOT > MARKET_CAP || h->Available_Money() < value + fee) return false;
+		h->Spend_Money(value + fee);
+		s.Held += MARKET_LOT;
+		s.Paid += value + fee;
+		return true;
+	}
+	if (s.Held < MARKET_LOT) return false;
+	long basis = s.Paid * MARKET_LOT / s.Held;
+	s.Paid -= basis;
+	s.Held -= MARKET_LOT;
+	h->Refund_Money(value - fee);
+	Pro.MarketProfit += value - fee - basis;
+	return true;
+}
+
+// When a bloom ends the steady companies pay a dividend on every share.
+static void Pay_Dividends(void)
+{
+	HouseClass * h = Player();
+	long paid = Pro.Stocks[0].Held * 3L + Pro.Stocks[3].Held * 2L;
+	if (h == NULL || paid <= 0) return;
+	h->Refund_Money(paid);
+	Pro.MarketProfit += paid;
+	sprintf(Pro.News, "Verdant and Meridian pay dividends: $%ld.", paid);
+}
+
+static void Market_View(HudView & v)
+{
+	if (Pro.Setup < 2) return;
+	v.MarketCount = STOCKS;
+	v.MarketOpen = Pro.MarketOpen;
+	v.MarketProfit = Pro.MarketProfit;
+	v.MarketLot = MARKET_LOT;
+	v.MarketCap = MARKET_CAP;
+	v.MarketFee = MARKET_FEE;
+	strncpy(v.MarketNews, Pro.News, sizeof(v.MarketNews) - 1);
+	for (int i = 0; i < STOCKS; i++) {
+		Stock const & s = Pro.Stocks[i];
+		strncpy(v.Stocks[i].Name, StockShort[i], sizeof(v.Stocks[i].Name) - 1);
+		v.Stocks[i].Price = s.Price;
+		v.Stocks[i].Change = s.Open > 0 ? (s.Price - s.Open) * 100 / s.Open : 0;
+		v.Stocks[i].Held = s.Held;
+	}
+}
+
 static void Hud_Send(void)
 {
 	if (!Hud_Driving()) return;
@@ -1274,6 +1436,7 @@ static void Hud_Send(void)
 		}
 	}
 	Fill_Shop(v);
+	Market_View(v);
 	for (int c = 0; c < CARD_COUNT && v.BuffCount < 40; c++) {
 		if (Pro.Stacks[c] == 0 || c == CARD_CASH || c == CARD_REPAIR || c == CARD_PURGE) continue;
 		HudBuff & b = v.Buffs[v.BuffCount++];
@@ -1314,6 +1477,9 @@ bool Pause_Tick(void)
 	int poll = Poll(HUD_POWER_SERIAL);
 	if (poll == HUD_POWER) Use_Power();
 	else if (poll >= HUD_SHOP && poll < HUD_SHOP + 3) Buy_Upgrade(poll - HUD_SHOP);
+	else if (poll == HUD_MARKET) Pro.MarketOpen = !Pro.MarketOpen;
+	else if (poll >= HUD_BUY && poll < HUD_BUY + STOCKS) Trade(poll - HUD_BUY, true);
+	else if (poll >= HUD_SELL && poll < HUD_SELL + STOCKS) Trade(poll - HUD_SELL, false);
 	return false;
 }
 
@@ -1442,6 +1608,7 @@ void AI(void)
 	Tick_Corrosion();
 	Tick_Bounties();
 	Tick_Contract();
+	Tick_Market();
 	if (Run.Phase == PHASE_CALM) {
 		if (Frame >= Run.PhaseEnd) Begin_Bloom();
 		return;
@@ -1466,6 +1633,7 @@ void AI(void)
 		Run.PhaseEnd = Frame + (CALM_SECONDS + 10 * Pro.Stacks[CARD_WARNING]) * Second;
 		Tell("The bloom fades.", 6);
 		Pay_Bonds();
+		Pay_Dividends();
 		if (Pro.Contract == CON_NONE && Hud_Driving()) Offer_Contracts();
 	}
 }
@@ -1558,6 +1726,16 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 	if (!strcmp(cmd, "expect_contract_offer")) { _snprintf(out, size, "kind=%d count=%d", Pro.OfferKind, Pro.OfferCount); return Pro.OfferKind == OFFER_CONTRACT && Pro.OfferCount == 4; }
 	if (!strcmp(cmd, "contract")) { Take_Contract(a); return 1; }
 	if (!strcmp(cmd, "expect_contract")) { _snprintf(out, size, "contract=%d won=%d progress=%ld/%d", Pro.Contract, Pro.ContractsWon, Contract_Progress(), Pro.ContractTarget); return Pro.Contract == a && Pro.ContractsWon >= b; }
+	if (!strcmp(cmd, "price")) { if (a >= 0 && a < STOCKS) Pro.Stocks[a].Price = b; return a >= 0 && a < STOCKS; }
+	if (!strcmp(cmd, "expect_held")) { int h = a >= 0 && a < STOCKS ? Pro.Stocks[a].Held : -1; _snprintf(out, size, "%d", h); return h == b; }
+	if (!strcmp(cmd, "expect_profit")) { _snprintf(out, size, "%ld", Pro.MarketProfit); return Pro.MarketProfit >= a; }
+	if (!strcmp(cmd, "expect_market_open")) { _snprintf(out, size, "%d", (int)Pro.MarketOpen); return Pro.MarketOpen == (a != 0); }
+	if (!strcmp(cmd, "expect_prices")) {		// every price positive and the news line set
+		bool fine = Pro.News[0] != 0;
+		out[0] = 0;
+		for (int i = 0; i < STOCKS; i++) { fine &= Pro.Stocks[i].Price >= 5; _snprintf(out + strlen(out), size - strlen(out), "%d ", Pro.Stocks[i].Price); }
+		return fine;
+	}
 	if (!strcmp(cmd, "addkills")) { Pro.Kills += a; return 1; }
 	if (!strcmp(cmd, "selectyard")) { TestBuilt = Yard() ? Yard()->As_Target() : TARGET_NONE; return TestBuilt != TARGET_NONE; }
 	if (!strcmp(cmd, "expect_bonds")) { _snprintf(out, size, "bonds=%d lab=%d", Bonds_Held(), Pro.Lab); return Bonds_Held() == a && Pro.Lab == (b != 0); }

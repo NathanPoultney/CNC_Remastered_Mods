@@ -23,8 +23,8 @@ static DWORD LastUpdate;
 static int PickSerial, PickIndex = -1;
 static bool PowerPressed;
 static volatile LONG Running;
-static HWND Strip, Panel, Tip, Banner, Shop, Game;
-static int ShopHover = -1, ShopPicked = -1;
+static HWND Strip, Panel, Tip, Banner, Shop, Market, Game;
+static int ShopHover = -1, MarketHover = -1, ShopPicked = -1;		// ShopPicked: the HUD_ code of a shop or market click
 static std::string ArtDir;
 static std::map<std::string, HBITMAP> Art;		// overlay thread only
 static int Hover = -1, TipBuff = -1, ShownSerial;
@@ -114,7 +114,7 @@ static void Icon(HDC dc, const char * asset, int x, int y, int w, int h)
 }
 
 /* ---------------------------------------------------------------- layout, from the game window's height */
-struct Layout { int W, H, Unit; RECT StripRect, PanelRect, BannerRect, ShopRect, Cards[4], Banish[4], Reroll, Close, Buffs[40], Shop[3]; };	// all but the first four are relative to their window
+struct Layout { int W, H, Unit; RECT StripRect, PanelRect, BannerRect, ShopRect, MarketRect, Cards[4], Banish[4], Reroll, Close, Buffs[40], Shop[3], MarketHead, Buy[5], Sell[5]; };	// the ...Rect ones are on screen, the rest relative to their window
 
 static int Strip_Rows(const HudView & v) { return (v.WaveNote[0] != 0) + (v.Objective[0] != 0) + (v.Curse[0] != 0) + (v.Field[0] != 0) + (v.NestLine[0] != 0) + (v.Banked[0] != 0) + 1; }	// 1 = the power line
 
@@ -170,6 +170,20 @@ static Layout Make_Layout(int w, int h, const HudView & v)
 		int shh = 7 * u + v.ShopCount * 9 * u / 2 + u;
 		SetRect(&l.ShopRect, l.StripRect.left, l.StripRect.bottom + u, l.StripRect.right, l.StripRect.bottom + u + shh);
 		for (int i = 0; i < v.ShopCount && i < 3; i++) SetRect(&l.Shop[i], u, 7 * u + i * 9 * u / 2, sw - u, 7 * u + i * 9 * u / 2 + 4 * u);
+	}
+	// The market hangs under the strip, or under the shop while that is up. Only its title bar until opened.
+	if (v.MarketCount > 0) {
+		int n = v.MarketCount < 5 ? v.MarketCount : 5;
+		int mw = 46 * u, top = (v.ShopTitle[0] ? l.ShopRect.bottom : l.StripRect.bottom) + u;
+		int mh = v.MarketOpen ? 8 * u + n * 4 * u + 4 * u : 4 * u;
+		int mx = l.StripRect.right - mw > 0 ? l.StripRect.right - mw : 0;
+		SetRect(&l.MarketRect, mx, top, mx + mw, top + mh);
+		SetRect(&l.MarketHead, 0, 0, mw, 4 * u);
+		for (int i = 0; i < n && v.MarketOpen; i++) {
+			int y = 8 * u + i * 4 * u;
+			SetRect(&l.Buy[i], mw - 13 * u, y + u / 3, mw - 7 * u - u / 3, y + 4 * u - u / 3);
+			SetRect(&l.Sell[i], mw - 7 * u, y + u / 3, mw - u - u / 3, y + 4 * u - u / 3);
+		}
 	}
 	int bw = 60 * u < area ? 60 * u : area;
 	SetRect(&l.BannerRect, (area - bw) / 2, u, (area + bw) / 2, u + 7 * u);
@@ -295,6 +309,39 @@ static void Draw_Shop(HDC dc, const Layout & l, const HudView & v, int hover)
 		Frame_Box(dc, r.left, r.top, bw, bh, 1, afford ? (hover == i ? BRIGHT : TRIM) : RGB(46, 64, 46));
 		Text(dc, s, r.left + u, r.top, bw - 2 * u, bh, u * 3 / 2, afford ? (hover == i ? GOLD : TEXT) : RGB(96, 112, 94), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 	}
+}
+
+static void Draw_Market(HDC dc, const Layout & l, const HudView & v, int hover)
+{
+	int w = l.MarketRect.right - l.MarketRect.left, h = l.MarketRect.bottom - l.MarketRect.top, u = l.Unit;
+	char s[128];
+	Fill(dc, 0, 0, w, h, STEEL);
+	Frame_Box(dc, 0, 0, w, h, max(2, u / 4), TRIM);
+	if (hover == HUD_MARKET) Fill(dc, max(2, u / 4), max(2, u / 4), w - 2 * max(2, u / 4), 4 * u - 2 * max(2, u / 4), STEEL2);
+	Text(dc, v.MarketOpen ? "MARKET  -" : "MARKET  +", u + u / 2, 0, 20 * u, 4 * u, u * 2, hover == HUD_MARKET ? BRIGHT : GOLD, DT_LEFT | DT_VCENTER | DT_SINGLELINE, FW_BOLD);
+	sprintf(s, "Profit %s$%d", v.MarketProfit < 0 ? "-" : "", v.MarketProfit < 0 ? -v.MarketProfit : v.MarketProfit);
+	Text(dc, s, 20 * u, 0, w - 21 * u - u / 2, 4 * u, u * 17 / 10, v.MarketProfit < 0 ? ALERT : v.MarketProfit > 0 ? BRIGHT : TEXT, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+	if (!v.MarketOpen) return;
+	Text(dc, v.MarketNews, u + u / 2, 4 * u, w - 3 * u, 4 * u, u * 3 / 2, AMBER, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, FW_NORMAL);
+	int n = v.MarketCount < 5 ? v.MarketCount : 5;
+	for (int i = 0; i < n; i++) {
+		const HudStock & st = v.Stocks[i];
+		int y = 8 * u + i * 4 * u;
+		if (i % 2 == 0) Fill(dc, u / 2, y, w - u, 4 * u, STEEL2);
+		Text(dc, st.Name, u + u / 2, y, 12 * u, 4 * u, u * 17 / 10, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+		sprintf(s, "$%d", st.Price);
+		Text(dc, s, 13 * u, y, 6 * u, 4 * u, u * 17 / 10, TEXT, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+		sprintf(s, "%+d%%", st.Change);
+		Text(dc, s, 19 * u, y, 6 * u, 4 * u, u * 3 / 2, st.Change > 0 ? BRIGHT : st.Change < 0 ? ALERT : DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+		sprintf(s, "%d held", st.Held);
+		Text(dc, s, 25 * u, y, 7 * u + u / 2, 4 * u, u * 3 / 2, st.Held ? GOLD : DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+		long cost = (long)st.Price * v.MarketLot;
+		cost += cost * v.MarketFee / 100 > 0 ? cost * v.MarketFee / 100 : 1;
+		Button(dc, l.Buy[i], "Buy", u, v.Credits >= cost && st.Held + v.MarketLot <= v.MarketCap, hover == HUD_BUY + i);
+		Button(dc, l.Sell[i], "Sell", u, st.Held >= v.MarketLot, hover == HUD_SELL + i);
+	}
+	sprintf(s, "Trades are %d shares, %d%% fee, at most %d of each.", v.MarketLot, v.MarketFee, v.MarketCap);
+	Text(dc, s, u + u / 2, 8 * u + n * 4 * u, w - 3 * u, 4 * u, u * 3 / 2, DIM, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, FW_NORMAL);
 }
 
 static void Draw_Summary(HDC dc, const Layout & l, const HudView & v, int hover, bool ready)
@@ -448,6 +495,21 @@ static int Shop_At(int x, int y)
 	return -1;
 }
 
+static int Market_At(int x, int y)
+{
+	RECT g;
+	if (!Game_Rect(g)) return -1;
+	HudView v = Snapshot();
+	Layout l = Make_Layout(g.right - g.left, g.bottom - g.top, v);
+	POINT p = {x, y};
+	if (PtInRect(&l.MarketHead, p)) return HUD_MARKET;
+	for (int i = 0; v.MarketOpen && i < v.MarketCount && i < 5; i++) {
+		if (PtInRect(&l.Buy[i], p)) return HUD_BUY + i;
+		if (PtInRect(&l.Sell[i], p)) return HUD_SELL + i;
+	}
+	return -1;
+}
+
 static void Paint(HWND wnd)
 {
 	PAINTSTRUCT ps;
@@ -465,6 +527,7 @@ static void Paint(HWND wnd)
 		else if (wnd == Panel) Draw_Panel(mem, l, v, Hover, Ready);
 		else if (wnd == Banner) Draw_Banner(mem, l, v);
 		else if (wnd == Shop) Draw_Shop(mem, l, v, ShopHover);
+		else if (wnd == Market) Draw_Market(mem, l, v, MarketHover);
 		else if (TipBuff >= 0 && TipBuff < v.BuffCount) Draw_Tip(mem, l, v.Buffs[TipBuff], c.right);
 		BitBlt(dc, 0, 0, c.right, c.bottom, mem, 0, 0, SRCCOPY);
 		SelectObject(mem, old);
@@ -487,6 +550,16 @@ static LRESULT CALLBACK Proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 				if (s != ShopHover) { ShopHover = s; InvalidateRect(wnd, NULL, FALSE); }
 				return 0;
 			}
+			if (wnd == Market) {
+				int s = Market_At((short)LOWORD(lp), (short)HIWORD(lp));
+				if (s != MarketHover) {
+					MarketHover = s;
+					InvalidateRect(wnd, NULL, FALSE);
+					TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, wnd, 0};
+					TrackMouseEvent(&t);
+				}
+				return 0;
+			}
 			int h = Card_At((short)LOWORD(lp), (short)HIWORD(lp));
 			if (h != Hover) { Hover = h; InvalidateRect(wnd, NULL, FALSE); }
 			return 0;
@@ -494,9 +567,17 @@ static LRESULT CALLBACK Proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 		case WM_LBUTTONDOWN:
 			Pressed = Ready ? Card_At((short)LOWORD(lp), (short)HIWORD(lp)) : -1;
 			return 0;
+		case WM_MOUSELEAVE:
+			if (wnd == Market && MarketHover >= 0) { MarketHover = -1; InvalidateRect(wnd, NULL, FALSE); }
+			return 0;
 		case WM_LBUTTONUP: {
 			if (wnd == Shop) {
 				int s = Shop_At((short)LOWORD(lp), (short)HIWORD(lp));
+				if (s >= 0) { EnterCriticalSection(&Lock); ShopPicked = HUD_SHOP + s; LeaveCriticalSection(&Lock); }
+				return 0;
+			}
+			if (wnd == Market) {
+				int s = Market_At((short)LOWORD(lp), (short)HIWORD(lp));
 				if (s >= 0) { EnterCriticalSection(&Lock); ShopPicked = s; LeaveCriticalSection(&Lock); }
 				return 0;
 			}
@@ -541,7 +622,7 @@ static bool Above_Game(HWND wnd)
 	return false;
 }
 
-static bool Ours(HWND wnd) { return wnd == Strip || wnd == Panel || wnd == Tip || wnd == Banner || wnd == Shop; }
+static bool Ours(HWND wnd) { return wnd == Strip || wnd == Panel || wnd == Tip || wnd == Banner || wnd == Shop || wnd == Market; }
 
 static bool Cloaked(HWND wnd)
 {
@@ -593,11 +674,11 @@ static bool Place_Window(HWND wnd, bool show, const RECT & r, bool focused, bool
 static bool Make_Windows(HINSTANCE inst)
 {
 	DWORD ex = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-	HWND * const all[5] = {&Strip, &Panel, &Banner, &Tip, &Shop};
-	static const BYTE alpha[5] = {225, 248, 240, 248, 245};
-	for (int i = 0; i < 5; i++) {
+	HWND * const all[6] = {&Strip, &Panel, &Banner, &Tip, &Shop, &Market};
+	static const BYTE alpha[6] = {225, 248, 240, 248, 245, 245};
+	for (int i = 0; i < 6; i++) {
 		HWND old = *all[i];
-		*all[i] = CreateWindowExA((all[i] == &Panel || all[i] == &Shop) ? ex : ex | WS_EX_TRANSPARENT, "BloomHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, inst, NULL);
+		*all[i] = CreateWindowExA((all[i] == &Panel || all[i] == &Shop || all[i] == &Market) ? ex : ex | WS_EX_TRANSPARENT, "BloomHud", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, inst, NULL);
 		if (old != NULL) DestroyWindow(old);
 		if (*all[i] == NULL) return false;
 		SetLayeredWindowAttributes(*all[i], KEY, alpha[i], LWA_COLORKEY | LWA_ALPHA);
@@ -697,6 +778,7 @@ static DWORD WINAPI Thread(LPVOID module)
 			OffsetRect(&l.PanelRect, g.left, g.top);
 			OffsetRect(&l.BannerRect, g.left, g.top);
 			OffsetRect(&l.ShopRect, g.left, g.top);
+			OffsetRect(&l.MarketRect, g.left, g.top);
 		}
 		bool cards = show && v.OfferSerial != 0 && (v.CardCount > 0 || v.SummaryActive);
 		if (cards && v.OfferSerial != ShownSerial) { ShownSerial = v.OfferSerial; ShownAt = now; Hover = Pressed = -1; }
@@ -709,6 +791,7 @@ static DWORD WINAPI Thread(LPVOID module)
 		fine &= Place_Window(Panel, cards, l.PanelRect, focused, check_order);
 		fine &= Place_Window(Banner, show && v.AlertDir >= 0, l.BannerRect, focused, check_order);
 		fine &= Place_Window(Shop, show && !cards && v.ShopTitle[0] != 0, l.ShopRect, focused, check_order);
+		fine &= Place_Window(Market, show && !cards && v.MarketCount > 0, l.MarketRect, focused, check_order);
 		if (buff != TipBuff || changed) { TipBuff = buff; InvalidateRect(Tip, NULL, FALSE); }
 		fine &= Place_Window(Tip, buff >= 0, tip, focused, check_order);			// last, so it sits above the cards
 		if (!fine && now - remade > 2000) {
@@ -722,6 +805,7 @@ static DWORD WINAPI Thread(LPVOID module)
 			InvalidateRect(Panel, NULL, FALSE);
 			InvalidateRect(Banner, NULL, FALSE);
 			InvalidateRect(Shop, NULL, FALSE);
+			InvalidateRect(Market, NULL, FALSE);
 		}
 		// Number keys, watched only while a choice is open and the game has focus.
 		for (int i = 0; i < 4; i++) {
@@ -777,7 +861,7 @@ extern "C" __declspec(dllexport) int __cdecl Hud_Poll(int serial)
 	EnterCriticalSection(&Lock);
 	if (serial == HUD_POWER_SERIAL) {
 		if (PowerPressed) pick = HUD_POWER;
-		else if (ShopPicked >= 0) pick = HUD_SHOP + ShopPicked;
+		else if (ShopPicked >= 0) pick = ShopPicked;
 		PowerPressed = false;
 		ShopPicked = -1;
 		LeaveCriticalSection(&Lock);
@@ -825,6 +909,10 @@ extern "C" __declspec(dllexport) int __cdecl Hud_Render(const HudView * v, const
 	if (v->ShopTitle[0]) {
 		SetViewportOrgEx(dc, l.ShopRect.left, l.ShopRect.top, NULL);
 		Draw_Shop(dc, l, *v, hover);
+	}
+	if (v->MarketCount > 0 && v->CardCount == 0 && !v->SummaryActive) {
+		SetViewportOrgEx(dc, l.MarketRect.left, l.MarketRect.top, NULL);
+		Draw_Market(dc, l, *v, hover);
 	}
 	if (tip >= 0 && tip < v->BuffCount) {
 		RECT r = Tip_Rect(l, *v, tip);
