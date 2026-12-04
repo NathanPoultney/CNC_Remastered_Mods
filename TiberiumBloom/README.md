@@ -4,7 +4,7 @@
 
 A singleplayer survival roguelike for Tiberian Dawn in the Command & Conquer Remastered Collection, where the map itself is the enemy. Tiberium spreads from blossom trees, mutates and spawns Visceroids. Harvest it to fund the fight, but every field left alone grows toward your base.
 
-In development: nothing is playable yet.
+Playable and in testing. Not released yet.
 
 ## Plan
 

@@ -9,12 +9,19 @@ Unofficial, free fan-made mods for the Command & Conquer Remastered Collection b
 | Mod | Game | Status | Get it |
 |---|---|---|---|
 | [Antpocalypse: Endless Survival](Antpocalypse/README.md) | Red Alert | Available now | [Download](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases), or Steam Workshop: [mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3848962834) and [map](https://steamcommunity.com/sharedfiles/filedetails/?id=3848960047) |
+| [Tiberium Bloom](TiberiumBloom/README.md) | Tiberian Dawn | In testing | Not released yet |
 
 ### Antpocalypse: Endless Survival
 
 A wave survival roguelike inspired by Vampire Survivors. Hold your base against endless waves of giant ants, draft upgrade cards that shape your run, lead a Commander, and see how many waves you last. Solo, or experimental two-player LAN co-op.
 
 It is finished apart from fixes for reported bugs. More on the [mod page](https://5yearsnow.com/mods/command-and-conquer-remastered/antpocalypse/).
+
+### Tiberium Bloom
+
+A singleplayer survival roguelike for Tiberian Dawn where the map is the enemy. Tiberium spreads from blossom trees in blooms, mutates and hatches Visceroids, while you harvest it to fund the fight. Upgrade cards, a Commando, side missions, a stock market and defences you can upgrade, on its own generated map.
+
+It is playable and being tested. It is not on the Workshop or the releases page yet.
 
 ## Install
 
@@ -31,4 +38,4 @@ Report them on the [5 Years Now Discord server](https://discord.gg/URsQvAdYRN) o
 
 ## Source and license
 
-Each mod has its own folder with its source, build steps and license file. Antpocalypse is a modified version of EA's Red Alert source, under GPL version 3 with EA's additional terms: see [LICENSE.md](Antpocalypse/LICENSE.md). Command & Conquer and Red Alert are trademarks of Electronic Arts Inc.
+Each mod has its own folder with its source, build steps and license file. Antpocalypse is a modified version of EA's Red Alert source and Tiberium Bloom of EA's Tiberian Dawn source, both under GPL version 3 with EA's additional terms: see [Antpocalypse/LICENSE.md](Antpocalypse/LICENSE.md) and [TiberiumBloom/src/TIBERIANDAWN/License.txt](TiberiumBloom/src/TIBERIANDAWN/License.txt). Command & Conquer, Tiberian Dawn and Red Alert are trademarks of Electronic Arts Inc.
