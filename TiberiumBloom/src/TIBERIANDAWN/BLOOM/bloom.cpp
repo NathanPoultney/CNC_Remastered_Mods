@@ -571,8 +571,8 @@ static CardDef const Choices[6] = {
 	{"B_VETERAN", "Veteran", "The standard fight", "Blooms and Visceroids as intended.", COMMON, 0},
 	{"B_NIGHTMARE", "Nightmare", "Faster blooms, more Visceroids", "Tiberium spreads faster, more Visceroids hatch and they hit harder. 130% XP.", COMMON, 0},
 	{"B_DAILY", "Daily Run", "Same blooms and cards for everyone today", "Veteran difficulty with blooms and upgrade cards set by today's date, so everyone plays the same run.", RARE, 0},
-	{"B_ORIGINAL", "Original Economy", "Classic refineries and silos", "Refineries and silos work as they always have. Economy upgrade cards and the stock market are still available.", COMMON, 0},
-	{"B_COMPLEX", "Complex Economy", "Purity, heat and building upgrades", "Loads are graded by purity, refineries overheat, refineries and silos take upgrades, linked silos hold more, and overflow spills back onto the ground. Economy cards and the stock market are still available.", COMMON, 0},
+	{"B_ORIGINAL", "Original Economy", "Classic refineries and silos", "Refineries and silos work as they always have. Economy cards and the market stay.", COMMON, 0},
+	{"B_COMPLEX", "Complex Economy", "Purity, heat and building upgrades", "Purity, refinery heat, building upgrades, linked silos and overflow. Economy cards and the market stay.", COMMON, 0},
 };
 
 static int const XPPercent[3] = {80, 100, 130};

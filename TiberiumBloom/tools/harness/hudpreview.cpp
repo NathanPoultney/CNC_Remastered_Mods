@@ -35,11 +35,11 @@ int main(int argc, char ** argv)
 	v.CardCount = 4; strcpy(v.Title, "CHOOSE A CURSE");
 	Card(v.Cards[3], "AP_CNONE", "No Curse", "decline", "Carry on as normal, with no bonus and no penalty.", 3);
 	ok &= render(&v, argv[2], (p + "_43.bmp").c_str(), 1280, 960, 0, 7);
-	v.CardCount = 3; v.RerollCost = v.BanishCost = 0; strcpy(v.Title, "CHOOSE A COMMANDER"); v.AlertDir = -1;
-	Card(v.Cards[0], "AP_CTANYA", "Tanya", "Power: Demolition", "Fast and deadly. Demolition blasts every ant close to her.", 5);
-	Card(v.Cards[1], "AP_CVOLKOV", "Volkov", "Power: Overcharge", "Tough, with heavy weapons. Overcharge makes him and nearby vehicles invulnerable for 8 seconds.", 5);
-	Card(v.Cards[2], "AP_CMECH", "Combat Mechanic", "Reach wave 10 to unlock", "Repairs vehicles just by being near. Field Overhaul restores half the health of everything close by.", 6);
-	ok &= render(&v, argv[2], (p + "_setup.bmp").c_str(), 2560, 1440, 0, -1);
+	v.CardCount = 2; v.RerollCost = v.BanishCost = 0; strcpy(v.Title, "CHOOSE AN ECONOMY"); v.AlertDir = -1; v.ShopTitle[0] = 0;
+	Card(v.Cards[0], "B_ORIGINAL", "Original Economy", "Classic refineries and silos", "Refineries and silos work as they always have. Economy cards and the market stay.", 5);
+	Card(v.Cards[1], "B_COMPLEX", "Complex Economy", "Purity, heat and building upgrades", "Purity, refinery heat, building upgrades, linked silos and overflow. Economy cards and the market stay.", 5);
+	ok &= render(&v, argv[2], (p + "_setup.bmp").c_str(), 1920, 1080, -1, -1);
+	ok &= render(&v, argv[2], (p + "_setup43.bmp").c_str(), 1280, 960, -1, -1);
 	v.CardCount = 0; v.SummaryActive = 1; strcpy(v.Title, "RUN OVER: WAVE 12");
 	const char * lines[] = {"Veteran", "Survived 14:32", "Level 9", "312 ants killed, 48 by your Commander", "2 Queens, 1 nests destroyed", "3 objectives completed"};
 	for (int i = 0; i < 6; i++) strcpy(v.Lines[v.LineCount++], lines[i]);

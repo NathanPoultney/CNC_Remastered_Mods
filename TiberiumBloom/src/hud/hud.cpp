@@ -37,7 +37,7 @@ static const COLORREF KEY = RGB(1, 0, 1);
 // Tiberian Dawn scheme: dark field-green metal, Tiberium-green trim, amber headings.
 static const COLORREF STEEL = RGB(10, 18, 12), STEEL2 = RGB(22, 36, 25), TRIM = RGB(54, 138, 40), BRIGHT = RGB(150, 232, 70), ALERT = RGB(232, 76, 52);
 static const COLORREF GOLD = RGB(236, 196, 72), TEXT = RGB(208, 228, 200), DIM = RGB(128, 156, 122), AMBER = RGB(214, 170, 52);
-static const COLORREF RarityColor[7] = {RGB(150, 150, 150), RGB(70, 140, 230), RGB(236, 160, 30), RGB(180, 60, 200), RGB(40, 200, 190), RGB(170, 60, 45), RGB(80, 76, 74)};
+static const COLORREF RarityColor[7] = {RGB(150, 150, 150), RGB(70, 140, 230), RGB(236, 160, 30), RGB(180, 60, 200), RGB(40, 200, 190), RGB(214, 170, 52), RGB(80, 76, 74)};	// start choices in amber
 static const char * const RarityName[7] = {"COMMON", "RARE", "LEGENDARY", "CURSE", "COMBO", "", "LOCKED"};
 static int Rank(int rarity) { return rarity >= 0 && rarity < 7 ? rarity : 0; }
 
