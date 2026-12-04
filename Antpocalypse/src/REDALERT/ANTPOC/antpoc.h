@@ -38,6 +38,7 @@ int Scale_Damage(TechnoClass * victim, int damage, int warhead);
 int Scale_Sight(HouseClass const * house, int range);
 void On_Kill(TechnoClass * victim, TechnoClass * source);
 void On_Fire(TechnoClass * shooter, unsigned long target_coord, int warhead);
+bool Is_Ruin(TechnoClass const * building);			// part of the old base, still waiting for an Engineer
 bool Ant_Can_Hunt_Air(TechnoClass const * ant, TechnoClass const * aircraft);	// true for anything that is not an ant
 bool Air_Shot_Misses(void);
 void Hunt_Fallback(FootClass * unit);
