@@ -5,6 +5,7 @@
 
 class HouseClass;
 class TechnoClass;
+class ObjectClass;
 
 namespace Ops {
 
@@ -17,6 +18,8 @@ int Scale_Damage(TechnoClass const * target, int damage);
 int Weapon_Range(TechnoClass const * shooter, int range);	// longer ranges for a top-down shooter
 TARGET Aim(TechnoClass const * shooter, TARGET target, WeaponType weapon);	// enemy fire can miss the Commando
 bool Keep_House(HouseClass const * house);			// the player owns no buildings: never defeated for that
+bool Slow_Skip(void);								// slow motion: true to skip this game update
+bool Run_Over(TechnoClass * by, ObjectClass * victim);	// a vehicle drives over someone: true, spared (the Commando)
 void Match_Ended(bool ended);
 
 }

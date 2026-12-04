@@ -1,8 +1,47 @@
 # Mercenary: Playground of Tiberium
 
 An action RPG for Tiberian Dawn Remastered: you are the Commando on a big map you do not own, hunting down the other
-side's officers. The working folder is still called CommandoOps. This folder holds only the **controls test** so far:
-does shooter-style control work in this engine?
+side's officers. The working folder is still called CommandoOps. There are two maps: **the war** (the game itself) and
+the **controls test** (an arena for trying the controls).
+
+## The war
+
+Map: **Mercenary: Playground of Tiberium**. GDI holds a base in the south-west, Nod one in the north-east. Between them:
+a fishing village, a farmstead, an oil town, a crossroads with a hospital, a Tiberium field, mission ruins, a Nod bio
+lab and an outpost for each side. GDI and Nod fight each other; patrols leave both bases every 45 seconds.
+
+At the start a menu asks which side you fight for (1 GDI, 2 Nod). You arrive in that base with a pistol and $1500. The
+other side has five officers spread over the map, each with bodyguards and sometimes a vehicle, and a general in their
+base. Names and ranks are new every match. Kill all of them to win.
+
+| Key | What it does |
+|---|---|
+| E | Use what is next to you: a shop, an informant, a vehicle. In a vehicle: get out (a helicopter lands first). |
+| Hold E | Next to an enemy vehicle for two seconds: hijack it. Its driver is thrown out. |
+| T | Ready the next air support in stock (again for the next kind); the next left click calls it in there. |
+| 1-8 or a click | Pick a row in an open menu. E or Esc closes it. |
+
+Your side's buildings are shops: walk up to one and press E.
+
+| Building | Sells |
+|---|---|
+| Barracks / Hand of Nod | SMG $500, assault rifle $1000, sniper rifle $1800, grenades, body armour (soaks half of each hit), medkit |
+| Weapons factory / Airstrip | GDI: Hum-vee, APC, medium tank, rocket launcher, mammoth tank. Nod: buggy, recon bike, light tank, flame tank, artillery, stealth tank |
+| Helipad | Orca (GDI) or Apache (Nod), Chinook |
+| Communications centre | Contracts, and air support: artillery barrage, A-10 napalm, carpet bombing, the ion cannon (GDI) or a nuke (Nod) |
+| Hospital (any but the enemy's) | Free healing |
+
+Contracts pay on completion; you can hold three. They ask you to kill a named officer, destroy an enemy structure, or
+wipe out a squad. The contracts list (top left) gives each target's distance and direction, and the radar pings them.
+Informants in the villages sell tips on where an officer is hiding, and offer contracts too.
+
+Vehicles: own, allied and civilian ones are entered with E; enemy ones are hijacked. W A S D drives in screen
+directions; the mouse aims the gun (left button the main weapon, right button or G the second one), with each
+weapon's own range, rate and accuracy. Tanks run soldiers over. Helicopters climb when entered, fly over everything,
+see further, and land with E. If the ride is destroyed the Commando crawls out hurt. A vehicle that hits the Commando
+knocks him aside instead of squashing him.
+
+Air support and officer kills play in slow motion for a moment as they land.
 
 ## The controls test
 
@@ -48,6 +87,10 @@ Tuning lives in the map's `[CommandoOps]` section: `Speed`, `RunSpeed` (leptons 
 
 The test map is the largest the game allows (62 by 62 cells inside the border), with the arena in the middle.
 
+Extra tuning for the war map (`[CommandoOps]`): `Officers`, `PatrolEvery` (frames), `PatrolCap`, `SlowMo` (how many
+times slower). Its places are listed in `[OpsAreas]` and everything on it in `[OpsObjects]`, both written by
+`tools\mapgen\make_war_map.py`.
+
 ## Build and test
 
 ```
@@ -55,11 +98,11 @@ scripts\build.ps1          the mod DLL (build\Release)
 scripts\build_hud.ps1      the overlay, OpsHud.dll
 scripts\harness.ps1        the headless test driver
 scripts\test.ps1           builds the test DLL and runs every scenario in tools\harness\tests
-scripts\deploy.ps1         copies the mod and the test map to Documents\CnCRemastered (close the game first)
+scripts\deploy.ps1         copies the mod and both maps to Documents\CnCRemastered (close the game first)
 ```
 
 In the game, turn off other Tiberian Dawn code mods (only one runs at a time), turn on Mercenary: Playground of Tiberium, restart, and
-start a Skirmish on **Mercenary: Playground of Tiberium - Controls Test** with one AI opponent. Windowed or borderless mode shows the panel.
+start a Skirmish on **Mercenary: Playground of Tiberium** (or the **Controls Test**) with one AI opponent. Windowed or borderless mode shows the panel.
 
 The source is the Tiberian Dawn source from the Remastered Collection, under GPL version 3 with EA's additional
 terms. New code is in `src/TIBERIANDAWN/OPS` and `src/hud`; every change to the stock files is marked `OPS`.

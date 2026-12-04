@@ -16,6 +16,9 @@ enum {
 	OPS_KEY_WEAPON3 = 512,
 	OPS_KEY_WEAPON4 = 1024,
 	OPS_KEY_NEXT_WEAPON = 2048,	// Q: the next weapon
+	OPS_KEY_USE = 4096,			// E: shops, vehicles, informants
+	OPS_KEY_SUPPORT = 8192,		// T: ready the next air support for the next left click
+	OPS_KEY_BACK = 16384,		// Esc while a menu is open
 };
 
 enum { OPS_TOGGLE_CAMERA, OPS_TOGGLE_SIGHT, OPS_TOGGLE_MOUSE, OPS_TOGGLES };	// F5, F6, F7
@@ -29,7 +32,12 @@ struct OpsInput {
 	int Toggles[OPS_TOGGLES];	// presses so far of each toggle key
 	int MouseFree;				// F7: the mouse is the game's again (menus, the sidebar)
 	int AimDistance;			// cursor distance from the window centre, 1/256ths of half the window height
+	int Digits;					// bit N: digit key N (1-9) held
+	int MenuClick, MenuClicks;	// the menu row last clicked (1 = first), and how many clicks so far
 };
+
+enum { OPS_MENU_ROWS = 8 };
+enum { OPS_BUFF_SPRINT = 1, OPS_BUFF_SLOWMO = 2, OPS_BUFF_ARMOUR = 4 };
 
 struct OpsView {
 	int Size;					// sizeof(OpsView)
@@ -44,8 +52,24 @@ struct OpsView {
 	int Reload, GrenadeReload;	// percent of the wait still to go: 0 is ready
 	int Buffs;					// OPS_BUFF_ bits, shown as badges above the hotbar
 	int WeaponSlot, WeaponCount;	// which weapon is in hand, of how many
+	int OwnedWeapons;			// bit N: weapon N can be picked
+	char Support[32];			// the next air support ready to call ("" for none), and how many of all kinds
+	int SupportCount;
+	int SupportArmed;			// the next left click calls it in
+	char Prompt[64];			// "E: weapons shop" and the like, above the hotbar
+	// Vehicle the Commando is in
+	char Vehicle[24];			// "" on foot
+	int VehicleHealth, VehicleMaxHealth;
+	// Objectives, top left
+	int ObjectiveCount;
+	char Objectives[4][96];
+	// A menu in the middle of the screen: shops, contracts, the side to fight for
+	int MenuCount;				// 0: no menu
+	char MenuTitle[48];
+	char MenuNote[96];
+	char Menu[OPS_MENU_ROWS][72];
+	int MenuEnabled;			// bit N: row N can be picked
 };
-enum { OPS_BUFF_SPRINT = 1 };
 #pragma pack(pop)
 
 typedef int (__cdecl * Ops_Start_Proc)(void);

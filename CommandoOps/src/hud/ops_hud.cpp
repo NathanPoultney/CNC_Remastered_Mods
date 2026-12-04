@@ -1,15 +1,18 @@
 /*
 ** OpsHud.dll -- overlay for Mercenary: Playground of Tiberium (Commando Ops), adapted from the Tiberium Bloom overlay.
 **
-** Three windows over the game window, all owned by this thread:
+** Windows over the game window, all owned by this thread:
 **   Capture  a nearly invisible window over the battlefield. It takes the mouse from the game, so holding a button
 **            never starts a selection box, and it shows our own crosshair instead of the game's cursors. Mouse
 **            wheel turns are passed on to the game. F7 or Esc hands the mouse back to the game; F7 or a movement
 **            key takes it again. It also steps aside whenever the game stops sending updates (paused, menus).
 **   Panel    click-through status panel in the bottom-left corner.
-**   Bar      click-through hotbar along the bottom: weapon and reload, grenades, cash.
-** Reads W A S D, Shift, G and the mouse buttons while the game window is in front, and keeps W A S D G from the game
-** (they are its hotkeys too) while the Commando has the mouse. It never reads the game's memory.
+**   Bar      click-through hotbar along the bottom: weapon and reload, grenades, cash, air support.
+**   Hint     click-through line above the hotbar: what E does here.
+**   Goals    click-through list of contracts, top left.
+**   Choice   a menu in the middle of the battlefield (shops, contracts, the side to fight for); rows can be clicked.
+** Reads W A S D, Shift, G, Q, E, T, the number keys and the mouse buttons while the game window is in front, and keeps
+** them from the game (they are its hotkeys too) while the Commando has the mouse. It never reads the game's memory.
 **
 ** Once loaded it stays loaded: TiberianDawn.dll can come and go between matches without this thread losing its code.
 */
@@ -26,7 +29,9 @@ static OpsInput Latest;				// guarded by Lock
 static DWORD LastUpdate;
 static bool Ended;
 static volatile LONG Running;
-static HWND Panel, Bar, Capture, Game;
+static HWND Panel, Bar, Capture, Game, Hint, Goals, Choice;
+static volatile LONG MenuShown;		// a menu is up: Esc closes it instead of freeing the mouse
+static int MenuClick, MenuClicks;	// guarded by Lock
 static HCURSOR Crosshair;
 static const COLORREF KEY = RGB(1, 0, 1);
 static const COLORREF BACK = RGB(12, 16, 12), TRIM = RGB(70, 120, 60), TEXT = RGB(214, 226, 204), DIM = RGB(140, 156, 132);
@@ -87,9 +92,37 @@ static const int BADGE_ROW = 4;		// units above the slots for buff badges
 static RECT Bar_Rect(const RECT & g)
 {
 	int u = Unit(g);
-	int w = 3 * 16 * u + 4 * u, h = 9 * u + BADGE_ROW * u;
+	int w = 4 * 16 * u + 3 * u, h = 9 * u + BADGE_ROW * u;
 	int cx = (g.left + g.right) / 2;
 	RECT r = {cx - w / 2, g.bottom - h - u, cx - w / 2 + w, g.bottom - u};
+	return r;
+}
+
+static RECT Hint_Rect(const RECT & g)
+{
+	int u = Unit(g);
+	RECT bar = Bar_Rect(g);
+	int w = 44 * u, h = 3 * u, cx = (bar.left + bar.right) / 2;
+	RECT r = {cx - w / 2, bar.top - h - u / 2, cx + w / 2, bar.top - u / 2};
+	return r;
+}
+
+static RECT Goals_Rect(const RECT & g, int count)
+{
+	int u = Unit(g);
+	int top = g.top + (g.bottom - g.top) * (FIELD_TOP + 2) / 100;
+	RECT r = {g.left + u, top, g.left + u + 56 * u, top + (3 + 2 * max(1, count)) * u};
+	return r;
+}
+
+static const int MENU_TOP = 7, MENU_ROW = 3;		// units: title and note above the rows; one row's height
+
+static RECT Choice_Rect(const RECT & g, int rows)
+{
+	int u = Unit(g);
+	int w = 64 * u, h = (MENU_TOP + MENU_ROW * rows + 3) * u;
+	int cx = g.left + (g.right - g.left) * FIELD_RIGHT / 200, cy = (g.top + g.bottom) / 2;
+	RECT r = {cx - w / 2, cy - h / 2, cx + w / 2, cy - h / 2 + h};
 	return r;
 }
 
@@ -107,16 +140,18 @@ static void Draw_Panel(HDC dc, int w, int h, const OpsView & v)
 	Fill(dc, 0, 0, w, h, BACK);
 	Fill(dc, 0, 0, w, max(2, u / 4), TRIM);
 	Text(dc, "MERCENARY", u, u / 2, w / 2, 2 * u, 3 * u / 2, TEXT, FW_BOLD);
-	Text(dc, v.Weapon, w / 2, u / 2, w / 2 - u, 2 * u, 3 * u / 2, DIM, FW_SEMIBOLD, DT_RIGHT);
-	// Health bar
+	bool riding = v.Vehicle[0] != 0;
+	Text(dc, riding ? v.Vehicle : v.Weapon, w / 2, u / 2, w / 2 - u, 2 * u, 3 * u / 2, riding ? WARN : DIM, FW_SEMIBOLD, DT_RIGHT);
+	// Health bar: his, or his ride's
+	int health = riding ? v.VehicleHealth : v.Health, most = riding ? v.VehicleMaxHealth : v.MaxHealth;
 	int bx = u, by = 5 * u / 2, bw = w - 2 * u, bh = 3 * u / 2;
 	Fill(dc, bx, by, bw, bh, RGB(40, 44, 40));
-	if (v.MaxHealth > 0) {
-		int fill = bw * max(0, v.Health) / v.MaxHealth;
-		COLORREF c = v.Health * 3 > v.MaxHealth * 2 ? GOOD : (v.Health * 3 > v.MaxHealth ? WARN : BAD);
+	if (most > 0) {
+		int fill = bw * max(0, health) / most;
+		COLORREF c = health * 3 > most * 2 ? GOOD : (health * 3 > most ? WARN : BAD);
 		Fill(dc, bx, by, fill, bh, c);
-		char hp[32];
-		sprintf(hp, "%d / %d", v.Health, v.MaxHealth);
+		char hp[48];
+		sprintf(hp, riding ? "VEHICLE %d / %d" : "%d / %d", health, most);
 		Text(dc, hp, bx + u / 2, by, bw, bh, u, RGB(10, 10, 10), FW_BOLD);
 	}
 	for (int i = 0; i < v.LineCount && i < 6; i++) Text(dc, v.Lines[i], u, 9 * u / 2 + i * 2 * u, w - 2 * u, 2 * u, u * 6 / 5, DIM, FW_NORMAL);
@@ -156,12 +191,16 @@ static void Draw_Bar(HDC dc, int w, int h, const OpsView & v)
 	// Buff badges along the top, over the first slot
 	int bx = 0;
 	if (v.Buffs & OPS_BUFF_SPRINT) bx += Badge(dc, bx, 0, u, ">> SPRINT", RGB(90, 190, 240));
-	(void)bx;
+	if (v.Buffs & OPS_BUFF_ARMOUR) bx += Badge(dc, bx, 0, u, "ARMOUR", RGB(200, 200, 210));
+	if (v.Buffs & OPS_BUFF_SLOWMO) bx += Badge(dc, bx, 0, u, "SLOW-MO", RGB(230, 120, 230));
 	int top = BADGE_ROW * u;
 	h -= top;
 	// Weapon: the bar fills as it reloads
 	char keys[48] = "LEFT MOUSE   ";
-	for (int i = 0; i < v.WeaponCount && i < 4; i++) sprintf(keys + strlen(keys), i == v.WeaponSlot ? "[%d]" : " %d ", i + 1);
+	for (int i = 0; i < v.WeaponCount && i < 4; i++) {
+		bool have = v.OwnedWeapons == 0 || (v.OwnedWeapons & (1 << i)) != 0;
+		sprintf(keys + strlen(keys), i == v.WeaponSlot ? "[%d]" : (have ? " %d " : " - "), i + 1);
+	}
 	Slot(dc, x, top, sw, h, u, keys, v.Weapon, v.Reload > 0 ? "..." : "READY", v.Reload > 0 ? WARN : GOOD, 100 - v.Reload, 100, v.Reload > 0 ? WARN : GOOD, false);
 	x += sw + gap;
 	// Grenades: count, and a bar for the wait between throws
@@ -174,6 +213,56 @@ static void Draw_Bar(HDC dc, int w, int h, const OpsView & v)
 	char kills[32];
 	sprintf(kills, "%d KILLS", v.Kills);
 	Slot(dc, x, top, sw, h, u, kills, "Cash", value, GOOD, 0, 0, 0, false);
+	x += sw + gap;
+	// Air support: the next one in stock, and how many in all
+	bool any = v.SupportCount > 0;
+	sprintf(value, v.SupportArmed ? "ARMED" : "x%d", v.SupportCount);
+	Slot(dc, x, top, sw, h, u, v.SupportArmed ? "LEFT MOUSE: CALL IN" : "T  AIR SUPPORT", any ? v.Support : "None", value,
+		v.SupportArmed ? WARN : (any ? TEXT : DIM), 0, 0, 0, !any);
+}
+
+static void Draw_Hint(HDC dc, int w, int h, const OpsView & v)
+{
+	int u = max(8, h / 3);
+	if (!v.Prompt[0]) return;
+	int tw = min(w, (int)strlen(v.Prompt) * u * 3 / 4 + 4 * u), tx = (w - tw) / 2;
+	Fill(dc, tx, 0, tw, h, BACK);
+	Fill(dc, tx, h - max(2, u / 5), tw, max(2, u / 5), WARN);
+	Text(dc, v.Prompt, tx, u / 2, tw, 2 * u, 3 * u / 2, WARN, FW_BOLD, DT_CENTER);
+}
+
+static void Draw_Goals(HDC dc, int w, int h, const OpsView & v)
+{
+	int u = max(8, h / (3 + 2 * max(1, v.ObjectiveCount)));
+	Fill(dc, 0, 0, w, h, BACK);
+	Fill(dc, 0, 0, max(3, u / 3), h, TRIM);
+	Text(dc, "CONTRACTS", u, u / 2, w - 2 * u, 2 * u, 3 * u / 2, TEXT, FW_BOLD);
+	for (int i = 0; i < v.ObjectiveCount && i < 4; i++) Text(dc, v.Objectives[i], u, 3 * u + i * 2 * u, w - 2 * u, 2 * u, u * 6 / 5, i == v.ObjectiveCount - 1 && v.ObjectiveCount > 1 ? DIM : TEXT, FW_NORMAL);
+}
+
+static void Draw_Choice(HDC dc, int w, int h, const OpsView & v)
+{
+	int u = max(8, h / (MENU_TOP + MENU_ROW * max(1, v.MenuCount) + 3));
+	Fill(dc, 0, 0, w, h, BACK);
+	Fill(dc, 0, 0, w, max(2, u / 3), TRIM);
+	Text(dc, v.MenuTitle, 2 * u, u, w - 4 * u, 3 * u, 2 * u, TEXT, FW_BOLD);
+	Text(dc, v.MenuNote, 2 * u, 4 * u, w - 4 * u, 2 * u, u * 6 / 5, DIM, FW_NORMAL);
+	POINT c;
+	int hover = -1;
+	if (GetCursorPos(&c) && WindowFromPoint(c) == Choice) {
+		ScreenToClient(Choice, &c);
+		hover = c.y >= MENU_TOP * u ? (c.y - MENU_TOP * u) / (MENU_ROW * u) : -1;
+	}
+	for (int i = 0; i < v.MenuCount && i < OPS_MENU_ROWS; i++) {
+		int y = (MENU_TOP + i * MENU_ROW) * u;
+		bool ok = (v.MenuEnabled & (1 << i)) != 0;
+		Fill(dc, u, y, w - 2 * u, MENU_ROW * u - u / 3, i == hover && ok ? RGB(36, 52, 36) : SLOT);
+		char key[8];
+		sprintf(key, "%d", i + 1);
+		Text(dc, key, 2 * u, y + u / 2, 2 * u, 2 * u, 3 * u / 2, ok ? WARN : DIM, FW_BOLD);
+		Text(dc, v.Menu[i], 5 * u, y + u / 2, w - 7 * u, 2 * u, 3 * u / 2, ok ? TEXT : DIM, ok ? FW_SEMIBOLD : FW_NORMAL);
+	}
+	Text(dc, "Number key or click to choose.   E or Esc: close", 2 * u, h - 5 * u / 2, w - 4 * u, 2 * u, u, DIM, FW_NORMAL);
 }
 
 static void Paint(HWND wnd)
@@ -190,6 +279,9 @@ static void Paint(HWND wnd)
 		Fill(mem, 0, 0, c.right, c.bottom, KEY);
 		if (wnd == Bar) Draw_Bar(mem, c.right, c.bottom, v);
 		else if (wnd == Panel) Draw_Panel(mem, c.right, c.bottom, v);
+		else if (wnd == Hint) Draw_Hint(mem, c.right, c.bottom, v);
+		else if (wnd == Goals) Draw_Goals(mem, c.right, c.bottom, v);
+		else if (wnd == Choice) Draw_Choice(mem, c.right, c.bottom, v);
 		BitBlt(dc, 0, 0, c.right, c.bottom, mem, 0, 0, SRCCOPY);
 		SelectObject(mem, old);
 		DeleteObject(bmp);
@@ -264,12 +356,32 @@ static LRESULT CALLBACK Proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 		case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
 		case WM_SETCURSOR:
 			if (wnd == Capture) { SetCursor(Crosshair); return TRUE; }
+			if (wnd == Choice) { SetCursor(LoadCursor(NULL, IDC_HAND)); return TRUE; }
+			break;
+		case WM_MOUSEMOVE:
+			if (wnd == Choice) InvalidateRect(wnd, NULL, FALSE);		// the row under the cursor lights up
 			break;
 		case WM_MOUSEWHEEL:
 		case WM_MOUSEHWHEEL:
 			if (Game != NULL) PostMessageA(Game, msg, wp, lp);		// zoom stays with the game
 			return 0;
-		case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_LBUTTONDBLCLK:
+		case WM_LBUTTONDOWN:
+			if (wnd == Choice) {							// a menu row: the DLL picks it up from the next input
+				RECT c;
+				GetClientRect(wnd, &c);
+				OpsView v = Snapshot();
+				int u = max(8, (int)c.bottom / (MENU_TOP + MENU_ROW * max(1, v.MenuCount) + 3));
+				int y = (short)HIWORD(lp);
+				int row = y >= MENU_TOP * u ? (y - MENU_TOP * u) / (MENU_ROW * u) : -1;
+				if (row >= 0 && row < v.MenuCount) {
+					EnterCriticalSection(&Lock);
+					MenuClick = row + 1;
+					MenuClicks++;
+					LeaveCriticalSection(&Lock);
+				}
+			}
+			return 0;
+		case WM_LBUTTONUP: case WM_LBUTTONDBLCLK:
 		case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_RBUTTONDBLCLK:
 		case WM_MBUTTONDOWN: case WM_MBUTTONUP:
 			return 0;										// the mod reads the buttons itself; the game never sees them
@@ -298,7 +410,7 @@ static BOOL CALLBACK Find_Game(HWND wnd, LPARAM out)
 
 static bool Is_Topmost(HWND wnd) { return (GetWindowLongA(wnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; }
 
-static bool Ours(HWND w) { return w == Panel || w == Bar || w == Capture; }
+static bool Ours(HWND w) { return w == Panel || w == Bar || w == Capture || w == Hint || w == Goals || w == Choice; }
 
 static bool Covered(const RECT & r)
 {
@@ -343,7 +455,10 @@ static volatile LONG TakeKeys;					// set by the thread loop: the Commando has t
 static volatile LONG HookDown[256];			// keys held, as the hook saw them
 static bool Taken[256];						// that key's press was kept from the game
 
-static bool Commando_Key(DWORD vk) { return vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == 'G' || vk == 'Q' || (vk >= '1' && vk <= '4'); }
+static bool Commando_Key(DWORD vk)
+{
+	return vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == 'G' || vk == 'Q' || vk == 'E' || vk == 'T' || (vk >= '1' && vk <= '8') || vk == VK_ESCAPE;
+}
 
 static bool Game_In_Front(void)
 {
@@ -366,6 +481,7 @@ static LRESULT CALLBACK Key_Hook(int code, WPARAM wp, LPARAM lp)
 			bool take;
 			if (down) {
 				take = TakeKeys && Game_In_Front() && !(GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_MENU) & 0x8000);
+				if (vk == VK_ESCAPE && !MenuShown) take = false;	// Esc is the game's, unless it closes our menu
 				if (take) Taken[vk] = true;
 				else if (Taken[vk]) take = true;			// auto-repeat of a key already taken
 			} else {
@@ -407,7 +523,11 @@ static DWORD WINAPI Thread(LPVOID module)
 	Capture = Make_Window(wc.hInstance, false);
 	Panel = Make_Window(wc.hInstance, true);
 	Bar = Make_Window(wc.hInstance, true);
-	if (Capture == NULL || Panel == NULL || Bar == NULL) { InterlockedExchange(&Running, 0); return 0; }
+	Hint = Make_Window(wc.hInstance, true);
+	Goals = Make_Window(wc.hInstance, true);
+	Choice = Make_Window(wc.hInstance, false);
+	if (Choice != NULL) SetLayeredWindowAttributes(Choice, 0, 235, LWA_ALPHA);	// seen, and clickable
+	if (Capture == NULL || Panel == NULL || Bar == NULL || Hint == NULL || Goals == NULL || Choice == NULL) { InterlockedExchange(&Running, 0); return 0; }
 	int cursor_size = 32;
 	KeyHook = SetWindowsHookExA(WH_KEYBOARD_LL, Key_Hook, (HINSTANCE)module, 0);	// NULL: keys simply also reach the game
 
@@ -479,8 +599,11 @@ static DWORD WINAPI Thread(LPVOID module)
 			was[i] = d;
 			in.Toggles[i] = toggles[i];
 		}
-		bool esc = in.Focused && Down(VK_ESCAPE);
-		if (esc && !esc_was && !mouse_free) { mouse_free = true; toggles[OPS_TOGGLE_MOUSE]++; in.Toggles[OPS_TOGGLE_MOUSE] = toggles[OPS_TOGGLE_MOUSE]; }
+		bool menu = live && v.MenuCount > 0;
+		InterlockedExchange(&MenuShown, menu ? 1 : 0);
+		bool esc = in.Focused && Held(VK_ESCAPE);
+		if (esc && menu) in.Keys |= OPS_KEY_BACK;			// Esc closes the menu
+		else if (esc && !esc_was && !mouse_free) { mouse_free = true; toggles[OPS_TOGGLE_MOUSE]++; in.Toggles[OPS_TOGGLE_MOUSE] = toggles[OPS_TOGGLE_MOUSE]; }
 		esc_was = esc;
 
 		if (in.Focused) {
@@ -513,6 +636,9 @@ static DWORD WINAPI Thread(LPVOID module)
 			if (Held('3')) in.Keys |= OPS_KEY_WEAPON3;
 			if (Held('4')) in.Keys |= OPS_KEY_WEAPON4;
 			if (Held('Q')) in.Keys |= OPS_KEY_NEXT_WEAPON;
+			if (Held('E')) in.Keys |= OPS_KEY_USE;
+			if (Held('T')) in.Keys |= OPS_KEY_SUPPORT;
+			for (int d = 1; d <= 8; d++) if (Held('0' + d)) in.Digits |= 1 << d;
 		}
 		// While firing, tap the game with a click at the cursor every 100 ms: the game works out where on the map that
 		// is and tells the mod, which swallows the click. No button is held in the game, so no selection box.
@@ -533,11 +659,20 @@ static DWORD WINAPI Thread(LPVOID module)
 		}
 
 		EnterCriticalSection(&Lock);
+		in.MenuClick = MenuClick;
+		in.MenuClicks = MenuClicks;
 		Latest = in;
 		LeaveCriticalSection(&Lock);
 		Place(Panel, live && usable, usable ? Panel_Rect(g) : g, focused);
 		Place(Bar, live && usable, usable ? Bar_Rect(g) : g, focused);
-		if (memcmp(&drawn, &v, sizeof(v)) != 0) { drawn = v; InvalidateRect(Panel, NULL, FALSE); InvalidateRect(Bar, NULL, FALSE); }
+		Place(Hint, live && usable && v.Prompt[0], usable ? Hint_Rect(g) : g, focused);
+		Place(Goals, live && usable && v.ObjectiveCount > 0, usable ? Goals_Rect(g, v.ObjectiveCount) : g, focused);
+		Place(Choice, menu && usable, usable ? Choice_Rect(g, v.MenuCount) : g, focused);
+		if (memcmp(&drawn, &v, sizeof(v)) != 0) {
+			drawn = v;
+			InvalidateRect(Panel, NULL, FALSE); InvalidateRect(Bar, NULL, FALSE);
+			InvalidateRect(Hint, NULL, FALSE); InvalidateRect(Goals, NULL, FALSE); InvalidateRect(Choice, NULL, FALSE);
+		}
 		MsgWaitForMultipleObjects(0, NULL, FALSE, 10, QS_ALLINPUT);
 	}
 }

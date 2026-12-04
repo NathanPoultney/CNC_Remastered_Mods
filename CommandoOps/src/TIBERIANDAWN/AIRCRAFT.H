@@ -181,6 +181,11 @@ class AircraftClass : public FootClass, public FlyClass
 		*/
 		FacingClass SecondaryFacing;
 
+		// OPS: the Commando flies it: up to flying height, or down to land
+		void Ops_Fly(bool up) {IsTakingOff = up; IsLanding = !up;};
+		void Ops_Hover(void) {IsTakingOff = false; IsLanding = false;};
+		bool Ops_Is_Landing(void) const {return IsLanding;};
+
 	private:
 
 		/*

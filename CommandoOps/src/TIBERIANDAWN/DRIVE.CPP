@@ -53,6 +53,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include	"OPS/ops.h"		// OPS
 
 
 DriveClass::DriveClass(void) : Class(0), SimLeptonX(0), SimLeptonY(0) {};			// Added SimLeptonX and Y. ST - 4/30/2019 8:06AM
@@ -248,6 +249,7 @@ void DriveClass::Overrun_Square(CELL cell, bool threaten)
 			ObjectClass * object = cellptr->Cell_Occupier();
 			int crushed = false;
 			while (object) {
+				ObjectClass * after = object->Next; if (Ops::Run_Over(this, object)) { object = after; continue; }		// OPS: the Commando is knocked aside
 				if (object->Class_Of().IsCrushable && !House->Is_Ally(object) && Distance(object->Center_Coord()) < 0x80) {
 					ObjectClass * next = object->Next;
 					crushed = true;

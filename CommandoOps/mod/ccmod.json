@@ -1,6 +1,6 @@
 {
-  "name": "Mercenary: Playground of Tiberium (controls test)",
-  "description": "Test build: play the Commando with W A S D and the mouse. Needs the Mercenary: Playground of Tiberium controls test map. Other maps play as normal.",
+  "name": "Mercenary: Playground of Tiberium",
+  "description": "Play the Commando with W A S D and the mouse: pick GDI or Nod, take contracts, buy guns, vehicles and air strikes, and hunt the other side's officers. Needs the Mercenary: Playground of Tiberium map. Other maps play as normal.",
   "author": "Dr Sharkie",
   "load_order": 1,
   "version_low": 1,

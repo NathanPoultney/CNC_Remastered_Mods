@@ -15,6 +15,8 @@
 #include "ops.h"
 #include "../../hud/ops_api.h"
 
+void On_Ping(const HouseClass * player_ptr, COORDINATE coord);
+
 namespace Ops {
 
 static int const Second = TICKS_PER_SECOND;
@@ -36,6 +38,9 @@ static struct Tuning {
 	int GrenadeDamage, GrenadeRate;
 	int Cash, Bounty;			// starting cash; paid per enemy killed
 	int CameraBox, CameraEvery;	// smooth camera: leptons the Commando may stray from its centre; frames between moves
+	int Officers;				// the war: enemy officers to kill, besides their general
+	int PatrolEvery, PatrolCap;	// frames between patrols leaving each base; most patrol soldiers out per side
+	int SlowMo;					// slow motion runs the game this many times slower
 } Tune;
 
 /*
@@ -59,6 +64,10 @@ static Gun Guns[GUN_COUNT] = {
 	{"Sniper rifle",	30,		110,	0x0C00,	0x0500,	98,		88,		45,		VOC_SNIPER},
 };
 static int CurGun = GUN_PISTOL;
+static int Owned = (1 << GUN_COUNT) - 1;		// guns that can be picked: all in the arena; in the war, what was bought
+static int ArmourPoints;						// body armour: soaks half of each hit until used up
+static int PrevKeys, Pressed;					// keys held last frame; keys pressed this frame
+static bool FireLatch;							// air support was just called: no shooting until the button is let go
 static Gun const & Held_Gun(void) { return Guns[CurGun]; }
 
 static bool Enabled, Started;
@@ -66,6 +75,8 @@ static InfantryClass * Hero;
 static int EnemyShots, EnemyMisses;
 static int LastChance;			// the last hit roll's odds, for the tests
 static TARGET HeroTarget = TARGET_NONE;		// safe to compare even after he is gone
+static TARGET RideTarget = TARGET_NONE;		// the vehicle he is in: he is off the map meanwhile
+static bool Campaign;							// the war map: two sides, pick one at the start
 static long RespawnAt;
 static CELL StartCell;
 static char EnemyList[512], BuildingList[512];
@@ -117,8 +128,12 @@ static int Ini_Int(char const * ini, char const * key, int value)
 	return WWGetPrivateProfileInt("CommandoOps", key, value, (char *)ini);
 }
 
+static void Read_World(char const * ini);
+static void Reset_World(void);
+
 void Read_Scenario(char const * ini_buffer)
 {
+	Reset_World();
 	Started = false;
 	Hero = NULL;
 	HeroTarget = TARGET_NONE;
@@ -172,6 +187,11 @@ void Read_Scenario(char const * ini_buffer)
 		Tune.CameraBox = Ini_Int(ini_buffer, "CameraBox", 0x0180);
 		Tune.CameraEvery = Ini_Int(ini_buffer, "CameraEvery", 3);
 		StartCell = (CELL)Ini_Int(ini_buffer, "Start", 0);
+		Tune.Officers = Ini_Int(ini_buffer, "Officers", 5);
+		Tune.PatrolEvery = Ini_Int(ini_buffer, "PatrolEvery", 45 * Second);
+		Tune.PatrolCap = Ini_Int(ini_buffer, "PatrolCap", 16);
+		Tune.SlowMo = Ini_Int(ini_buffer, "SlowMo", 3);
+		Read_World(ini_buffer);
 		WWGetPrivateProfileString("CommandoOps", "Enemies", "", EnemyList, sizeof(EnemyList), (char *)ini_buffer);
 		WWGetPrivateProfileString("CommandoOps", "Buildings", "", BuildingList, sizeof(BuildingList), (char *)ini_buffer);
 	}
@@ -293,6 +313,7 @@ int Weapon_Range(TechnoClass const * shooter, int range)
 		case RTTI_INFANTRY: return min(range * 7 / 2, 0x0900);
 		case RTTI_UNIT: return min(range * 2, 0x0A00);
 		case RTTI_BUILDING: return min(range * 3 / 2, 0x0A00);
+		case RTTI_AIRCRAFT: return min(range * 3 / 2, 0x0A00);
 		default: return range;
 	}
 }
@@ -300,7 +321,13 @@ int Weapon_Range(TechnoClass const * shooter, int range)
 int Scale_Damage(TechnoClass const * target, int damage)
 {
 	if (!Enabled || target == NULL || target != Hero || damage <= 0) return damage;
-	return max(1, damage * Tune.Armour / 100);
+	int d = max(1, damage * Tune.Armour / 100);
+	if (ArmourPoints > 0) {
+		int soak = min(ArmourPoints, d / 2);
+		ArmourPoints -= soak;
+		d = max(1, d - soak);
+	}
+	return d;
 }
 
 bool Keep_House(HouseClass const * house)
@@ -314,10 +341,26 @@ static bool Hero_Alive(void)
 	if (Hero == NULL) return false;
 	for (int i = 0; i < Infantry.Count(); i++) {
 		InfantryClass * t = Infantry.Ptr(i);
-		if (t == Hero) return t->IsActive && !t->IsInLimbo && t->Strength > 0;
+		if (t == Hero) return t->IsActive && (!t->IsInLimbo || RideTarget != TARGET_NONE) && t->Strength > 0;
 	}
 	Hero = NULL;
 	return false;
+}
+
+// A live object behind a target number, or NULL once it is gone.
+static TechnoClass * Alive(TARGET t)
+{
+	if (t == TARGET_NONE) return NULL;
+	TechnoClass * o = As_Techno(t);
+	if (o == NULL || !o->IsActive || o->IsInLimbo || o->Strength <= 0) return NULL;
+	return o;
+}
+
+// What the Commando is on the map: himself, or the vehicle he is in.
+static TechnoClass * Body(void)
+{
+	TechnoClass * v = Alive(RideTarget);
+	return v != NULL ? v : Hero;
 }
 
 static void Spawn_Hero(HouseClass * player)
@@ -380,7 +423,7 @@ static void Move_Hero(void)
 // Where the Commando aims: somewhere along the line from him toward the cursor (the camera keeps him mid-screen).
 static bool Aim_Point(COORDINATE & at)
 {
-	COORDINATE from = Hero->Center_Coord();
+	COORDINATE from = Body()->Center_Coord();
 #ifdef OPS_TEST
 	at = XY_Coord(Coord_X(from) + TestAimX, Coord_Y(from) + TestAimY);
 	return TestAimX != 0 || TestAimY != 0;
@@ -600,9 +643,11 @@ bool Mouse(int input_event, COORDINATE where)
 static void Update_Sight(HouseClass * player)
 {
 	if (SightMode == SIGHT_OFF) return;
-	COORDINATE eye = Hero->Center_Coord();
+	TechnoClass * body = Body();
+	COORDINATE eye = body->Center_Coord();
 	int hx = Cell_X(Coord_Cell(eye)), hy = Cell_Y(Coord_Cell(eye));
-	int r = Tune.Sight;
+	bool high = body->What_Am_I() == RTTI_AIRCRAFT && ((AircraftClass *)body)->Altitude > 0;	// flying: sees over everything
+	int r = Tune.Sight + (high ? 4 : (body != Hero ? 1 : 0));
 	int x0 = Map.MapCellX - 1, y0 = Map.MapCellY - 1, x1 = Map.MapCellX + Map.MapCellWidth, y1 = Map.MapCellY + Map.MapCellHeight;
 	static unsigned char Before[MAP_CELL_TOTAL];		// mapped + 2 * visible, to repaint what changed
 	for (int y = y0; y <= y1; y++) {
@@ -615,7 +660,7 @@ static void Update_Sight(HouseClass * player)
 		for (int x = x0; x <= x1; x++) {
 			CellClass & cell = Map[XY_Cell(x, y)];
 			int ddx = x - hx, ddy = y - hy;
-			bool see = ddx * ddx + ddy * ddy <= r * r && Clear_Line(eye, Cell_Coord(XY_Cell(x, y)));
+			bool see = ddx * ddx + ddy * ddy <= r * r && (high || Clear_Line(eye, Cell_Coord(XY_Cell(x, y))));
 			if (see) cell.Set_Mapped(player, true);
 			else if (SightMode == SIGHT_LOS) cell.Set_Mapped(player, false);
 		}
@@ -714,6 +759,8 @@ static void Place_Enemies(HouseClass * enemy)
 	});
 }
 
+static void Start_Campaign(HouseClass * player);
+
 static void Start(void)
 {
 	Started = true;
@@ -722,6 +769,12 @@ static void Start(void)
 	for (HousesType h = HOUSE_MULTI1; h <= HOUSE_MULTI6; h++) {
 		HouseClass * house = HouseClass::As_Pointer(h);
 		if (house != NULL && house->IsActive) Clear_House(house);
+	}
+	if (Campaign) {
+		player->Credits = Tune.Cash;
+		player->Tiberium = 0;
+		Start_Campaign(player);
+		return;
 	}
 	HouseClass * enemy = Enemy();
 	if (enemy != NULL) {
@@ -736,6 +789,12 @@ static void Start(void)
 	Spawn_Hero(player);
 	Tell("W A S D to move, Shift to run, left mouse to fire, right mouse or G for a grenade. F5 camera, F6 sight, F7 mouse to the game and back.", 14);
 }
+
+/* ---------------------------------------------------------------- the war: places, officers, rides, air support, shops */
+#include "world.inl"
+#include "vehicle.inl"
+#include "support.inl"
+#include "menu.inl"
 
 /* ---------------------------------------------------------------- every frame */
 static void Toggles(void)
@@ -774,7 +833,7 @@ static bool Aim(COORDINATE & at, bool & exact)
 	exact = false;
 	if (ClicksSeen) {
 		if (Frame - ClickFrame > 4 || ClickAt == 0) return false;
-		if (Distance(Hero->Center_Coord(), ClickAt) < 0x0020) return false;
+		if (Distance(Body()->Center_Coord(), ClickAt) < 0x0020) return false;
 		at = ClickAt;
 		exact = true;
 		return true;
@@ -790,7 +849,7 @@ static bool Aim(COORDINATE & at, bool & exact)
 static void Camera(HouseClass * player)
 {
 	if (CameraMode == CAMERA_FREE) return;
-	COORDINATE c = Hero->Center_Coord();
+	COORDINATE c = Body()->Center_Coord();
 	if (CameraMode == CAMERA_TIGHT) {
 		if (c != LastCamera) { Ops_Center_Camera(player, c); LastCamera = c; }
 		return;
@@ -814,12 +873,17 @@ static void Switch_Gun(void)
 {
 	int pressed = Input.Keys & ~LastKeys;
 	LastKeys = Input.Keys;
+	if (MenuOpen != MENU_NONE) return;			// the number keys pick menu rows
 	int want = CurGun;
 	if (pressed & OPS_KEY_WEAPON1) want = GUN_PISTOL;
 	if (pressed & OPS_KEY_WEAPON2) want = GUN_SMG;
 	if (pressed & OPS_KEY_WEAPON3) want = GUN_RIFLE;
 	if (pressed & OPS_KEY_WEAPON4) want = GUN_SNIPER;
-	if (pressed & OPS_KEY_NEXT_WEAPON) want = (CurGun + 1) % GUN_COUNT;
+	if (pressed & OPS_KEY_NEXT_WEAPON) {
+		want = CurGun;
+		for (int step = 1; step < GUN_COUNT; step++) if (Owned & (1 << ((CurGun + step) % GUN_COUNT))) { want = (CurGun + step) % GUN_COUNT; break; }
+	}
+	if (!(Owned & (1 << want))) { Tell("You don't have that gun. Buy it at your barracks.", 2); return; }
 	if (want == CurGun) return;
 	CurGun = want;
 	NextShot = max(NextShot, Frame + Guns[CurGun].Rate / 2);
@@ -829,7 +893,8 @@ static void Switch_Gun(void)
 static void Pay_Bounties(HouseClass * player)
 {
 	HouseClass * enemy = Enemy();
-	Kills = enemy != NULL ? max(0, EnemyStart - Count_House(enemy)) : 0;
+	if (Campaign) Kills = Foe != HOUSE_NONE ? (int)(player->UnitsKilled[Foe] + player->BuildingsKilled[Foe]) : 0;
+	else Kills = enemy != NULL ? max(0, EnemyStart - Count_House(enemy)) : 0;
 	if (Kills <= PaidKills) return;
 	int paid = (Kills - PaidKills) * Tune.Bounty;
 	PaidKills = Kills;
@@ -865,6 +930,7 @@ static void Hud_Send(HouseClass * player)
 	if (MouseFree) sprintf(v.Lines[v.LineCount++], "Mouse is the game's: F7 to take it back");
 	sprintf(v.Lines[v.LineCount++], ClicksSeen ? "Aim: exact" : "Aim: from the window centre");
 	if (!Hero_Alive() && RespawnAt) sprintf(v.Lines[v.LineCount++], "Back in %ld s", (RespawnAt - Frame) / Second + 1);
+	Hud_World(v, player);
 	HudUpdate(&v);
 }
 
@@ -875,8 +941,14 @@ void AI(void)
 	HouseClass * player = Player();
 	if (player == NULL) return;
 	Read_Input();
+	Pressed = Input.Keys & ~PrevKeys;
+	PrevKeys = Input.Keys;
 	Toggles();
 	Pay_Bounties(player);
+	if (Campaign) {
+		World_AI(player);
+		if (Side == HOUSE_NONE) { Hud_Send(player); return; }
+	}
 
 	if (!Hero_Alive()) {
 		if (RespawnAt == 0) { RespawnAt = Frame + 3 * Second; Tell("The Commando is down. Back in 3 seconds.", 3); }
@@ -884,13 +956,35 @@ void AI(void)
 		Hud_Send(player);
 		return;
 	}
+	if (Pressed & OPS_KEY_USE) Use(player);
+	if (HijackOf != TARGET_NONE) Hijack(player);
+	Support_Keys(Pressed);
+	if (!(Input.Keys & OPS_KEY_FIRE)) FireLatch = false;
+	COORDINATE at;
+	bool exact;
+	if (Armed >= 0 && (Input.Keys & OPS_KEY_FIRE) && !FireLatch && Aim(at, exact)) {	// the click calls in the strike
+		Call_Support(Armed, at, player);
+		FireLatch = true;
+	}
+
+	if (Ride_AI(player)) {
+		TechnoClass * v = Riding();
+		if (v != NULL && !FireLatch) {
+			if ((Input.Keys & OPS_KEY_FIRE) && Aim(at, exact)) Ride_Fire(v, 0, at);
+			if ((Input.Keys & OPS_KEY_GRENADE) && Aim(at, exact)) Ride_Fire(v, 1, at);
+		}
+		Camera(player);
+		Update_Sight(player);
+		Hud_Send(player);
+		return;
+	}
+	if (!Hero_Alive()) { Hud_Send(player); return; }
+
 	Move_Hero();
 	if (!Hero_Alive()) return;
 	Switch_Gun();
 
-	COORDINATE at;
-	bool exact;
-	if ((Input.Keys & OPS_KEY_FIRE) != 0 && Frame >= NextShot && Aim(at, exact)) {
+	if ((Input.Keys & OPS_KEY_FIRE) != 0 && !FireLatch && Frame >= NextShot && Aim(at, exact)) {
 		Fire(at);
 		NextShot = Frame + Held_Gun().Rate;
 	}
@@ -978,6 +1072,81 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		return c;
 	}
 	if (!strcmp(cmd, "expect_rolled")) { _snprintf(out, size, "hits=%d misses=%d", Hits, Misses); return Hits + Misses >= a; }
+	// The war map
+	if (!strcmp(cmd, "side")) { HouseClass * p = Player(); if (!p || Side != HOUSE_NONE) return 0; Close_Menu(); Choose_Side(a == 2 ? HOUSE_BAD : HOUSE_GOOD); _snprintf(out, size, "side=%s officers=%d", Side_Name(Side), OfficerCount); return Hero_Alive(); }
+	if (!strcmp(cmd, "expect_menu")) { _snprintf(out, size, "menu=%d rows=%d", MenuOpen, RowCount); return MenuOpen == a; }
+	if (!strcmp(cmd, "use")) { HouseClass * p = Player(); if (!p) return 0; Use(p); _snprintf(out, size, "menu=%d riding=%d hijack=%d", MenuOpen, RideTarget != TARGET_NONE, HijackOf != TARGET_NONE); return 1; }
+	if (!strcmp(cmd, "pick")) { HouseClass * p = Player(); if (!p || a < 1 || a > RowCount) return 0; int before = Bought; _snprintf(out, size, "%s", Rows[a - 1].Text); Buy(a - 1, p); return Bought > before; }
+	if (!strcmp(cmd, "cash")) { HouseClass * p = Player(); if (!p) return 0; p->Credits = a; return 1; }
+	if (!strcmp(cmd, "expect_owned")) { _snprintf(out, size, "owned=%d gun=%d", Owned, CurGun); return (Owned & a) == a; }
+	if (!strcmp(cmd, "expect_officers")) { _snprintf(out, size, "officers=%d dead=%d won=%d", OfficerCount, OfficersDead, Won); return OfficerCount >= a && OfficersDead >= b; }
+	if (!strcmp(cmd, "kill_officers")) {		// kill_officers N: the first N officers drop dead
+		for (int i = 0; i < OfficerCount && i < a; i++) { TechnoClass * t = Alive(Officers[i].Who); if (t) { int d = 10000; t->Take_Damage(d, 0, WARHEAD_HE, Hero); } }
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_won")) { _snprintf(out, size, "won=%d dead=%d of %d", Won, OfficersDead, OfficerCount); return Won == (a != 0); }
+	if (!strcmp(cmd, "accept")) { if (a < 0 || a >= MAX_OFFERS || Offers[a].Kind == JOB_NONE) return 0; _snprintf(out, size, "%s", Offers[a].Text); bool ok = Accept(Offers[a]); if (ok) Roll_Offer(Offers[a]); return ok; }
+	if (!strcmp(cmd, "expect_jobs")) { int n = 0; for (int k = 0; k < MAX_JOBS; k++) n += Jobs[k].Kind != JOB_NONE; _snprintf(out, size, "jobs=%d", n); return n == a; }
+	if (!strcmp(cmd, "finish_jobs")) {			// every target of the active contracts dies
+		for (int k = 0; k < MAX_JOBS; k++) {
+			Contract & j = Jobs[k];
+			TARGET list[MAX_SQUAD + 1]; int n = 0;
+			if (j.Kind == JOB_KILL) list[n++] = Officers[j.Officer].Who;
+			if (j.Kind == JOB_DESTROY) list[n++] = j.Target;
+			if (j.Kind == JOB_CLEAR) for (int i = 0; i < MAX_SQUAD; i++) list[n++] = j.Squad[i];
+			for (int i = 0; i < n; i++) { TechnoClass * t = Alive(list[i]); if (t) { int d = 30000; t->Take_Damage(d, 0, WARHEAD_HE, Hero); } }
+		}
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_patrols")) { int n = Patrol_Count(0) + Patrol_Count(1); _snprintf(out, size, "patrols=%d", n); return n >= a; }
+	if (!strcmp(cmd, "goto_shop")) {			// goto_shop MENU_KIND: stand beside the nearest such shop of our side
+		if (!Hero_Alive() || RideTarget != TARGET_NONE) return 0;
+		for (int i = 0; i < Buildings.Count(); i++) {
+			BuildingClass * b = Buildings.Ptr(i);
+			if (Shop_Of(b) != a || b->House->Class->House != Side) continue;
+			CELL c = Coord_Cell(b->Center_Coord());
+			for (int r = 1; r < 5; r++) for (int dy = -r; dy <= r; dy++) for (int dx = -r; dx <= r; dx++) {
+				CELL t = XY_Cell(Cell_X(c) + dx, Cell_Y(c) + dy);
+				if (!Map.In_Radar(t) || Hero->Can_Enter_Cell(t) != MOVE_OK) continue;
+				Hero->Mark(MARK_UP); Hero->Clear_Occupy_Bit(Hero->Coord); Hero->Coord = Cell_Coord(t); Hero->Set_Occupy_Bit(Hero->Coord); Hero->Mark(MARK_DOWN);
+				_snprintf(out, size, "at %d,%d", Cell_X(t), Cell_Y(t));
+				return Near_Shop() == b;
+			}
+		}
+		return 0;
+	}
+	if (!strcmp(cmd, "put")) {					// put WHO*1000+TYPE X*100+Y: WHO 0 ours, 1 the foe, 2 civilian; TYPE a unit, or 500+ an aircraft
+		HouseClass * p = Player();
+		if (!p) return 0;
+		int who = a / 1000, type = a % 1000;
+		HousesType h = who == 0 ? p->Class->House : (who == 1 ? Foe : HOUSE_NEUTRAL);
+		char const * name = type >= 500 ? AircraftTypeClass::As_Reference((AircraftType)(type - 500)).IniName : UnitTypeClass::As_Reference((UnitType)type).IniName;
+		TechnoClass * t = Put(h, name, XY_Cell(b / 100, b % 100), who == 1 ? MISSION_SLEEP : MISSION_GUARD);
+		_snprintf(out, size, "%s %s", name, t ? "placed" : "failed");
+		return t != NULL;
+	}
+	if (!strcmp(cmd, "expect_riding")) { TechnoClass * v = Riding(); _snprintf(out, size, "riding=%s alt=%d", v ? Name_Of(v) : "-", Altitude_Of(v)); return (v != NULL) == (a != 0); }
+	if (!strcmp(cmd, "expect_altitude")) { TechnoClass * v = Riding(); int alt = Altitude_Of(v); _snprintf(out, size, "alt=%d", alt); return alt >= a; }
+	if (!strcmp(cmd, "body")) { TechnoClass * v = Hero_Alive() ? Body() : NULL; if (!v) return 0; COORDINATE c = v->Coord; _snprintf(out, size, "x=%d y=%d cell=%d,%d hp=%d", Coord_X(c), Coord_Y(c), Cell_X(Coord_Cell(c)), Cell_Y(Coord_Cell(c)), (int)v->Strength); return 1; }
+	if (!strcmp(cmd, "expect_body_x_above")) { int x = Hero_Alive() ? Coord_X(Body()->Coord) : -1; _snprintf(out, size, "x=%d", x); return x > a; }
+	if (!strcmp(cmd, "expect_body_y_below")) { int y = Hero_Alive() ? Coord_Y(Body()->Coord) : 1 << 30; _snprintf(out, size, "y=%d", y); return y < a; }
+	if (!strcmp(cmd, "give_support")) { if (a < 0 || a >= SUP_KINDS) return 0; Stock[a] += max(1, b); return 1; }
+	if (!strcmp(cmd, "arm")) { Support_Keys(OPS_KEY_SUPPORT); _snprintf(out, size, "armed=%d", Armed); return Armed >= 0; }
+	if (!strcmp(cmd, "call")) { HouseClass * p = Player(); if (!p || Armed < 0) return 0; Call_Support(Armed, Cell_Coord(XY_Cell(a, b)), p); return 1; }
+	if (!strcmp(cmd, "expect_called")) { _snprintf(out, size, "called=%d slowmo=%d", Called, SlowCount); return Called >= a && SlowCount >= b; }
+	if (!strcmp(cmd, "expect_armour")) { _snprintf(out, size, "armour=%d", ArmourPoints); return ArmourPoints >= a; }
+	if (!strcmp(cmd, "vehicles")) {			// vehicles R: units and aircraft within R cells of the Commando
+		if (!Hero_Alive()) return 0;
+		char * w = out;
+		auto show = [&](TechnoClass * t) {
+			int d = Distance(Hero->Center_Coord(), t->Center_Coord());
+			if (d > a * 256 || w - out > size - 64) return;
+			w += sprintf(w, "[%s %d,%d h%d d%d ride%d] ", Name_Of(t), Cell_X(Coord_Cell(t->Coord)), Cell_Y(Coord_Cell(t->Coord)), (int)t->House->Class->House, d, Can_Ride(t));
+		};
+		for (int i = 0; i < Units.Count(); i++) show(Units.Ptr(i));
+		for (int i = 0; i < Aircraft.Count(); i++) show(Aircraft.Ptr(i));
+		return 1;
+	}
 	if (!strcmp(cmd, "click")) { return Mouse(INPUT_REQUEST_MOUSE_LEFT_CLICK, Cell_Coord(XY_Cell(a, b))) ? 1 : 0; }	// click X Y: the game reports a click on that cell
 	if (!strcmp(cmd, "probe")) {				// probe DX DY: the direction a shot toward that offset from the Commando takes
 		if (!Hero_Alive()) return 0;

@@ -1,0 +1,5 @@
+# args: @map=Mercenary --ai 1 --frames 3000
+# The war runs for a while: patrols leave both bases, the match keeps going.
+4 side 2
+400 expect_patrols 1
+2999 expect_running

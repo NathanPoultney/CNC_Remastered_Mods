@@ -1455,6 +1455,8 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Advance_Instance(uint64 player
 {
 	//DLLExportClass::Set_Event_Callback(event_callback);
 	
+	if (Ops::Slow_Skip()) return true;		// OPS: slow motion
+
 	InMainLoop = true;
 	
 	if (Frame <= 10) {		// Don't spam forever, but useful to know that we actually started advancing

@@ -1,0 +1,22 @@
+# args: @map=Mercenary --ai 1 --frames 900
+# Air support: artillery, the ion cannon, carpet bombing, A-10 napalm and a nuke called in on the Nod side, each slowing
+# time as it lands.
+4 side 1
+5 give_support 0 1
+5 give_support 3 1
+5 give_support 2 1
+5 give_support 1 1
+5 give_support 4 1
+6 arm
+7 call 34 17
+8 arm
+9 call 35 16
+10 arm
+11 call 36 18
+12 arm
+13 call 44 24
+14 arm
+15 call 50 10
+200 expect_called 5 3
+890 expect_called 5 5
+890 expect_running
