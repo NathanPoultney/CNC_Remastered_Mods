@@ -312,8 +312,16 @@ static bool Ride_Fire(TechnoClass * v, int which, COORDINATE at)
 	if (v->What_Am_I() == RTTI_UNIT && tc.IsTurretEquipped) ((UnitClass *)v)->SecondaryFacing.Set(dir);
 	else if (!Moving || Is_Flyer(v)) Face(v, dir);
 	if (tc.MaxAmmo > 0) v->Ammo = tc.MaxAmmo;		// the Commando's rides never run dry
-	BulletClass * b = v->Fire_At(target, which);
+	// Ground vehicles: the game's own gate refuses a shot while the vehicle drives or its turret turns, and their
+	// gun's sound is played by the game's targeting, not by firing; he fires on the move and is heard.
+	BulletClass * b = v->What_Am_I() == RTTI_UNIT ? v->TechnoClass::Fire_At(target, which) : v->Fire_At(target, which);
+	if (b != NULL && v->What_Am_I() == RTTI_UNIT) Sound_Effect(Weapons[w].Sound, from);
+	if (b != NULL) RideFired++;
 	if (b != NULL && Is_Post(v)) b->Payback = Hero;	// a manned defence's kills are his
+	True_Aim(b);
+#ifdef OPS_TEST
+	if (b != NULL) { Watched = b; WatchedLast = b->Coord; }
+#endif
 	if (b != NULL && b->Class->IsInvisible) {		// machine guns hit at once with an unseen round: show a tracer too
 		BulletClass * t = new BulletClass(BULLET_TRACER);
 		if (t != NULL) {

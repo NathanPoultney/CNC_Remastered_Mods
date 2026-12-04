@@ -332,6 +332,47 @@ def bridges_in(model, node):
         node = node.parent
     return list(reversed(out))
 
+# Cliff lines in open country: (from, to) cell pairs. Each is laid from a cliff end piece near the first point to a
+# closed end near the second, every seam one seen in a shipped map; a line that cannot be laid is left out.
+CLIFFS = [((34, 15), (47, 17)), ((76, 25), (89, 30)), ((114, 61), (123, 69)), ((4, 64), (14, 70)),
+          ((68, 100), (80, 104)), ((86, 76), (96, 80)), ((52, 4), (63, 8))]
+
+def lay_cliff(model, world, blocked, rng, a, b, max_nodes=40000):
+    tpl = model.tpl
+    rocks = {t for t in family(tpl, 'S') if tpl[t]['name'][1:].isdigit() and t in model.rel}
+    starts = []
+    for t in rocks:
+        for ox in range(a[0] - 2, a[0] + 1):
+            for oy in range(a[1] - 2, a[1] + 1):
+                cs = model.cells(t, ox, oy)
+                if not cs or any(not (0 <= x < G and 0 <= y < G) or y * G + x in blocked or y * G + x in world for x, y, _ in cs): continue
+                starts.append(Node((t, ox, oy), {y * G + x: (t, i) for x, y, i in cs}, None, 0, 0))
+    rng.shuffle(starts)
+    def h(node): return dist(centre(model, node.inst), b)
+    def goal(node):
+        return node.g >= 3 and dist(centre(model, node.inst), b) <= 3 and head_closed(model, world, node, False)
+    return chain(model, world, blocked, rocks, starts, goal, h, rng, edge_ok=False, max_nodes=max_nodes)
+
+def add_cliffs(model, world, seed):
+    """Cliff lines added to a laid river-and-roads world, clear of everything placed on the map."""
+    rng = random.Random(seed)
+    blocked, wm = blocked_cells()
+    def ring(x, y, r):
+        for dy in range(-r, r + 1):
+            for dx in range(-r, r + 1):
+                if 0 <= x + dx < G and 0 <= y + dy < G: blocked.add((y + dy) * G + x + dx)
+    for c in list(world): ring(c % G, c // G, 2)				# keep off the river and roads
+    for _, x, y, _, _ in wm.AREAS: ring(x, y, 7)				# and out of the places
+    for x, y in wm.HAMLETS: ring(x, y, 4)
+    laid = []
+    for a, b in CLIFFS:
+        node = lay_cliff(model, world, blocked, rng, a, b)
+        if node is None: print('no cliff from', a, 'to', b); continue
+        world.update(node.cells)
+        for c in node.cells: ring(c % G, c // G, 2)			# lines keep apart
+        laid.append((a, b, len(node.cells)))
+    return laid
+
 BRIDGES_LAID = []
 
 def build(model, blocked, seed, road_blocked=None):
@@ -347,6 +388,26 @@ def build(model, blocked, seed, road_blocked=None):
         if road is None: return world, 'no road from bridge %d to %s' % (k, target)
         world.update(road.cells)
     return world, None
+
+if __name__ == '__main__' and sys.argv[1:2] == ['cliffs']:
+    # python td_terrain.py cliffs: add the cliff lines to the river and roads already in war_terrain.json
+    import time
+    tpl = templates()
+    model = Model(tpl, shipped_maps(tpl))
+    data = json.loads(OUT.read_text())
+    world = {c: (t, i) for c, t, i in data['cells']}
+    rocks = {t for t in family(tpl, 'S') if tpl[t]['name'][1:].isdigit()}
+    world = {c: v for c, v in world.items() if v[0] not in rocks}		# lay them afresh
+    t0 = time.time()
+    laid = add_cliffs(model, world, data.get('seed', 7))
+    print('cliffs', laid, 'in %.1fs' % (time.time() - t0))
+    bad = validate(model, world)
+    print('seam errors', len(bad))
+    if not bad:
+        data['cells'] = sorted([c, t, i] for c, (t, i) in world.items())
+        OUT.write_text(json.dumps(data, separators=(',', ':')))
+        print('wrote', OUT)
+    sys.exit(0)
 
 if __name__ == '__main__':
     import time

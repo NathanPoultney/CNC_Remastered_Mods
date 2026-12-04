@@ -1,7 +1,7 @@
 """python tools/mapgen/make_war_map.py: generate the war map, "Mercenary: Playground of Tiberium".
 
 128 by 128 cells (the mod's engine takes maps four times the stock size). GDI holds a base in the south-west, Nod one in
-the north-east; between them are five civilian villages, two Tiberium fields, mission ruins, a Nod bio lab, an outpost
+the north-east; between them are six civilian villages, eleven hamlets, two Tiberium fields, mission ruins, a Nod bio lab, an outpost
 and a forward firebase for each side. The player picks a side at the start and arrives in that base. The DLL places
 everything listed in [OpsObjects] once the match starts (the lobby's own houses are cleared first), and uses [OpsAreas]
 for officers, patrols and contracts.
@@ -29,6 +29,7 @@ def ground():
     return {c: (t, i) for c, t, i in data['cells']}
 
 RIVER_FIRST, RIVER_LAST = 136, 172		# TEMPLATE_RIVER1 .. TEMPLATE_BRIDGE4D: water and bridges
+CLIFF_FIRST, CLIFF_LAST = 13, 50			# TEMPLATE_SLOPE1 .. TEMPLATE_SLOPE38 (S01-S38): cliffs
 
 # Each base and place is drawn round its own origin and moved into position.
 GDI_AT, NOD_AT = (10, 60), (62, 4)
@@ -58,6 +59,9 @@ AREAS = [
 POST = (116, 116, 126, 126)		# the radar post's wall ring: x1, y1, x2, y2
 RADAR_POST = (('HQ', 117, 117), ('NUK2', 120, 117), ('SAM', 123, 117), ('SAM', 123, 119), ('SAM', 117, 121),
               ('SAM', 120, 121))
+
+# Hamlets out in the open country (centres), clear of roads, the river and the places
+HAMLETS = [(40, 8), (72, 10), (112, 40), (116, 86), (66, 84), (8, 80), (8, 36), (50, 30), (36, 74), (84, 60), (30, 90)]
 
 def objects():
     """House, type, x, y, role (G guard, S parked, I informant, C civilian, P the player's own)."""
@@ -127,6 +131,16 @@ def objects():
     for kind, x, y, role in (('C2', 103, 103, 'C'), ('C7', 104, 105, 'I'), ('C4', 102, 104, 'C')):
         add(c, kind, x, y, role)
     add(c, 'APC', 108, 109, 'S')
+    # Hamlets: a few houses and their folk out in the open country between the places (scenery, not contract areas)
+    at(0, 0)
+    houses = ['V01', 'V02', 'V03', 'V04', 'V05', 'V06', 'V07', 'V08', 'V09', 'V10', 'V11', 'V12', 'V13', 'V14', 'V15',
+              'V16', 'V17', 'V18']
+    folk = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C10']
+    for k, (hx, hy) in enumerate(HAMLETS):
+        for j, (dx, dy) in enumerate(((-2, -1), (1, -2), (-1, 2), (2, 1))):
+            add(c, houses[(k * 5 + j * 7) % len(houses)], hx + dx, hy + dy)
+        add(c, folk[k % len(folk)], hx, hy, 'C')
+        add(c, folk[(k + 3) % len(folk)], hx + 1, hy + 1, 'C')
     # Places of interest
     add(c, 'MISS', 40, 22)					# mission ruins
     at(45, 17)								# bio lab
@@ -225,7 +239,7 @@ def write():
     if clash: raise SystemExit('roads or river run into the radar post: %s' % clash[:5])
     for c in laid: terrain.pop(c, None)
     for c, (t, _) in laid.items():
-        if RIVER_FIRST <= t <= RIVER_LAST: overlay.pop(c, None)
+        if RIVER_FIRST <= t <= RIVER_LAST or CLIFF_FIRST <= t <= CLIFF_LAST: overlay.pop(c, None)
     starts = [cell(*START_GDI), cell(*START_NOD)]
     lines = ['[CommandoOps]', 'Version=1', 'Factions=1', 'StartGDI=%d' % cell(*START_GDI), 'StartNod=%d' % cell(*START_NOD),
              'Cash=2000', 'Officers=7', '',
@@ -249,7 +263,8 @@ def write():
     # Preview: green ground, darker woods, Tiberium, blue GDI, red Nod, sand villages
     S = 512
     colour = {}
-    for c, (t, _) in laid.items(): colour[c] = (50, 90, 170) if RIVER_FIRST <= t <= RIVER_LAST else (150, 130, 100)
+    for c, (t, _) in laid.items():
+        colour[c] = (50, 90, 170) if RIVER_FIRST <= t <= RIVER_LAST else ((95, 85, 75) if CLIFF_FIRST <= t <= CLIFF_LAST else (150, 130, 100))
     for c, v in overlay.items(): colour[c] = (60, 200, 60) if v.startswith('TI') else (170, 160, 130)
     for c in terrain: colour[c] = (30, 64, 30)
     side = {'GoodGuy': (90, 130, 220), 'BadGuy': (210, 60, 50), 'Neutral': (200, 180, 120)}

@@ -1,0 +1,14 @@
+# args: @map=Mercenary --ai 1 --frames 80
+# Rockets fly at the crosshair: fired north from inside the GDI base.
+4 side 1
+5 teleport 20 112
+6 weapon 4
+10 aim 0 -1536
+12 keys 32
+13 keys 0
+14 bullets
+18 bullets
+24 bullets
+32 bullets
+40 bullets
+50 bullets

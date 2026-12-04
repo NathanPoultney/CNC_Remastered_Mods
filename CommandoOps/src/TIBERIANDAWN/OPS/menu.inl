@@ -414,12 +414,14 @@ static void Hud_World(OpsView & v, HouseClass * player)
 		}
 	}
 	if (Side == HOUSE_NONE) return;
-	if (v.LineCount < 6) sprintf(v.Lines[v.LineCount++], "%s standing %d: %s", Side_Name(Side), Standing, Standing_Word());
+	if (v.LineCount < 6) sprintf(v.Lines[v.LineCount++], "%s standing	%d, %s", Side_Name(Side), Standing, Standing_Word());
 	COORDINATE from = Hero_Alive() ? Body()->Center_Coord() : 0;
 	TechnoClass * wanted = Wanted.Who != TARGET_NONE ? Alive(Wanted.Who) : NULL;
 	if (from) {									// the compass: the way he faces, and where things are
 		TechnoClass * body = Body();
 		v.Heading = Is_Flyer(body) ? (int)((AircraftClass *)body)->SecondaryFacing.Current() : (int)body->PrimaryFacing.Current();
+		COORDINATE look;
+		if (Aim_Point(look) && Distance(from, look) > 0x0020) v.Heading = Direction256(from, look);	// the way the cursor points
 		auto mark = [&](COORDINATE at, int kind, char const * label) {
 			if (at == 0 || v.MarkerCount >= OPS_MARKERS) return;
 			OpsMarker & m = v.Markers[v.MarkerCount++];
@@ -471,6 +473,7 @@ static void World_AI(HouseClass * player)
 	}
 	Blasts_AI();
 	Strikes_AI(player);
+	if (Frame % Second == 0) Keep_Flags();
 	if (Side == HOUSE_NONE) {
 		if (MenuOpen == MENU_NONE) Open_Menu(ViewChosen ? MENU_SIDE : MENU_VIEW, TARGET_NONE);
 #ifndef OPS_TEST

@@ -174,7 +174,19 @@ static void Draw_Panel(HDC dc, int w, int h, const OpsView & v)
 		sprintf(hp, riding ? "VEHICLE %d / %d" : "%d / %d", health, most);
 		Text(dc, hp, bx + u / 2, by, bw, bh, u, RGB(10, 10, 10), FW_BOLD);
 	}
-	for (int i = 0; i < v.LineCount && i < 6; i++) Text(dc, v.Lines[i], u, 9 * u / 2 + i * 2 * u, w - 2 * u, 2 * u, u * 6 / 5, DIM, FW_NORMAL);
+	// The stats: "label<tab>value" rows, the label dim on the left and the value bright on the right.
+	for (int i = 0; i < v.LineCount && i < 6; i++) {
+		char label[96];
+		strncpy(label, v.Lines[i], sizeof(label) - 1);
+		label[sizeof(label) - 1] = 0;
+		char * value = strchr(label, '	');
+		int y = 9 * u / 2 + i * 2 * u;
+		if (value != NULL) {
+			*value++ = 0;
+			Text(dc, label, u, y, w - 2 * u, 2 * u, u * 6 / 5, DIM, FW_NORMAL);
+			Text(dc, value, u, y, w - 2 * u, 2 * u, u * 6 / 5, TEXT, FW_SEMIBOLD, DT_RIGHT);
+		} else Text(dc, label, u, y, w - 2 * u, 2 * u, u * 6 / 5, DIM, FW_NORMAL);
+	}
 }
 
 // One hotbar slot: key hint, name, a big value, and a bar along the bottom (reload, or ammunition left).
@@ -564,6 +576,25 @@ static LRESULT CALLBACK Key_Hook(int code, WPARAM wp, LPARAM lp)
 	return CallNextHookEx(KeyHook, code, wp, lp);
 }
 
+/*
+** The hook gets a thread of its own that does nothing but wait for keys. Windows hands a low-level hook each key and
+** waits only so long: on the overlay's busy thread a slow moment let a key's release go by unseen, and the key stayed
+** held for good (the Commando walked on with nothing pressed).
+*/
+static DWORD WINAPI Hook_Thread(LPVOID module)
+{
+	KeyHook = SetWindowsHookExA(WH_KEYBOARD_LL, Key_Hook, (HINSTANCE)module, 0);	// NULL: keys simply also reach the game
+	MSG msg;
+	while (GetMessageA(&msg, NULL, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageA(&msg); }
+	return 0;
+}
+
+// Forget every key held: the game lost the keyboard, so their releases may go elsewhere.
+static void Forget_Keys(void)
+{
+	for (int i = 0; i < 256; i++) { InterlockedExchange(&HookDown[i], 0); Taken[i] = false; }
+}
+
 // A Commando key held: the hook's record when the hook is running, otherwise the system's.
 static bool Held(int vk) { return KeyHook != NULL ? (HookDown[vk & 0xFF] != 0 || Down(vk)) : Down(vk); }
 
@@ -600,7 +631,9 @@ static DWORD WINAPI Thread(LPVOID module)
 	if (Choice != NULL) SetLayeredWindowAttributes(Choice, 0, 235, LWA_ALPHA);	// seen, and clickable
 	if (Capture == NULL || Panel == NULL || Bar == NULL || Hint == NULL || Goals == NULL || Choice == NULL || Compass == NULL) { InterlockedExchange(&Running, 0); return 0; }
 	int cursor_size = 32;
-	KeyHook = SetWindowsHookExA(WH_KEYBOARD_LL, Key_Hook, (HINSTANCE)module, 0);	// NULL: keys simply also reach the game
+	HANDLE hook_thread = CreateThread(NULL, 0, Hook_Thread, module, 0, NULL);
+	if (hook_thread != NULL) CloseHandle(hook_thread);
+	bool focused_was = false;
 
 	OpsView drawn;
 	memset(&drawn, 0, sizeof(drawn));
@@ -650,6 +683,8 @@ static DWORD WINAPI Thread(LPVOID module)
 		memset(&in, 0, sizeof(in));
 		in.Size = sizeof(in);
 		in.Focused = focused && usable;
+		if (focused_was && !focused) Forget_Keys();
+		focused_was = focused;
 		POINT at = {0, 0};
 		bool have_cursor = usable && GetCursorPos(&at) != 0;
 		if (usable) {

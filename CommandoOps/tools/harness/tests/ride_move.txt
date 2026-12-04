@@ -1,0 +1,12 @@
+# args: @map=Mercenary --ai 1 --frames 120
+# A jeep fires while it drives: north at full speed, gun aimed east.
+4 side 1
+5 teleport 22 116
+6 use
+7 expect_riding 1
+8 aim 1536 0
+10 keys 1
+20 keys 33
+60 keys 1
+61 expect_ride_fired 2
+62 keys 0

@@ -170,6 +170,19 @@ static void Mark_Officer(TechnoClass * t)
 	flag->Attach_To(t);
 }
 
+// Whether a live officer still carries his flag (one fading out at its end does not count).
+static bool Has_Flag(TechnoClass const * t)
+{
+	ObjectTypeClass const * flag = &AnimTypeClass::As_Reference(ANIM_FLAG);
+	for (int i = 0; i < Anims.Count(); i++) {
+		AnimClass * a = Anims.Ptr(i);
+		if (a->IsActive && a->Object == t && &a->Class_Of() == flag) return true;
+	}
+	return false;
+}
+
+static void Keep_Flags(void);
+
 static CELL Near(CELL c, int spread)
 {
 	return XY_Cell(max(Map.MapCellX + 1, min(Map.MapCellX + Map.MapCellWidth - 2, Cell_X(c) + Roll(-spread, spread))),
@@ -231,6 +244,16 @@ static void Make_Officers(void)
 			Guard_Squad(Foe, Areas[base].Cell, 4, 100);
 			OfficerCount++;
 		}
+	}
+}
+
+// Every second: any live officer who has lost his flag (the game drops attached animations now and then) gets a new one.
+static void Keep_Flags(void)
+{
+	for (int i = 0; i < OfficerCount; i++) {
+		if (Officers[i].Dead) continue;
+		TechnoClass * t = Alive(Officers[i].Who);
+		if (t != NULL && !t->IsInLimbo && !Has_Flag(t)) Mark_Officer(t);
 	}
 }
 
