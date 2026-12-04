@@ -5,6 +5,7 @@
 ** creeping toward the nearest player building, the fields thicken, and the densest cells give birth to Visceroids.
 */
 #include "../FUNCTION.H"
+#include "../SidebarGlyphx.h"
 #include <math.h>
 #include "bloom.h"
 #include "../../hud/hud_api.h"
@@ -326,7 +327,10 @@ struct CardDef { char const * Asset; char const * Name; char const * Effect; cha
 
 enum CardType {
 	CARD_CASH, CARD_REPAIR, CARD_FIRE, CARD_ARMOR, CARD_SPEED, CARD_CHEAP, CARD_ROF, CARD_SCORCH, CARD_WARNING,
-	CARD_THIN, CARD_BOUNTY, CARD_HERO_RETURN, CARD_HERO_POWER, CARD_PURGE, CARD_COUNT
+	CARD_THIN, CARD_BOUNTY, CARD_HERO_RETURN, CARD_HERO_POWER, CARD_PURGE,
+	CARD_ION, CARD_NUKE, CARD_AIRSTRIKE, CARD_REINFORCE, CARD_ARMOR_DROP, CARD_ENGINEERS, CARD_ROCKETS, CARD_FLAMERS,
+	CARD_INCOME, CARD_OVERTIME, CARD_MARKSMAN, CARD_BODY_ARMOR, CARD_STIMS, CARD_LAST_STAND, CARD_FORTRESS, CARD_WAR_MACHINE,
+	CARD_MEDICS, CARD_CLEANSE, CARD_WILDFIRE, CARD_PESTICIDE, CARD_ROOT_KILLER, CARD_COUNT
 };
 
 static CardDef const Cards[CARD_COUNT] = {
@@ -344,6 +348,27 @@ static CardDef const Cards[CARD_COUNT] = {
 	{"B_RETURN", "Quick Return", "Commander returns 20 s sooner", "Your Commando comes back faster after falling. Stacks.", COMMON, 2},
 	{"B_SURGE", "Power Surge", "Commander power 25% sooner", "Scorch recharges faster. Stacks.", RARE, 2},
 	{"B_PURGE", "Purge", "Every Visceroid dies, fields thin", "All Visceroids on the map die, and Tiberium near your base is cleared.", LEGENDARY, 0},
+	{"B_ION", "Ion Cannon", "One free shot, ready now", "A charged Ion Cannon joins your special weapons. Fire it wherever you like.", LEGENDARY, 0},
+	{"B_NUKE", "Nuclear Strike", "One free launch, ready now", "A ready nuclear missile joins your special weapons. Aim it wherever you like.", LEGENDARY, 0},
+	{"B_AIR", "Airstrike", "One A-10 bombing run", "A ready airstrike joins your special weapons. Point it at a field or a pack of Visceroids.", RARE, 0},
+	{"B_REINF", "Reinforcements", "Six Minigunners at your yard", "A squad of six Minigunners arrives at your Construction Yard.", COMMON, 0},
+	{"B_TANKS", "Armour Drop", "Two tanks for your side", "GDI gets a Mammoth and a Medium Tank, Nod a Flame Tank and a Light Tank.", RARE, 0},
+	{"B_ENGINEERS", "Engineer Team", "Two Engineers at your yard", "Two Engineers arrive at your Construction Yard. Handy for a Sample run.", COMMON, 0},
+	{"B_ROCKETS", "Rocket Squad", "Four Bazooka soldiers", "Four rocket soldiers arrive at your Construction Yard.", COMMON, 0},
+	{"B_FLAMERS", "Flame Squad", "Four Flamethrowers", "Four Flamethrower soldiers arrive at your Construction Yard. Fire clears Tiberium.", COMMON, 0},
+	{"B_INCOME", "War Bonds", "+$3 every second", "A steady income for the rest of the run. Stacks.", COMMON, 3},
+	{"B_OVERTIME", "Refinery Overtime", "+15% harvest income", "Every load your harvesters bring in pays 15% more. Stacks.", RARE, 3},
+	{"B_MARKSMAN", "Marksman", "Commander +25% damage", "Your Commando's shots hit harder. Stacks.", COMMON, 3},
+	{"B_BODYARMOR", "Body Armour", "Commander 25% less damage", "Your Commando shrugs off more. Stacks.", COMMON, 2},
+	{"B_STIMS", "Stimulants", "Commander heals 3% a second", "Your Commando slowly heals himself. Stacks.", COMMON, 2},
+	{"B_LASTSTAND", "Last Stand", "Commander survives a fatal blow", "Once each life, a hit that would kill your Commando leaves him standing. Stacks.", RARE, 2},
+	{"B_FORTRESS", "Fortress", "Buildings repair themselves", "Every building you own slowly repairs itself. Stacks.", RARE, 2},
+	{"B_WARMACHINE", "War Machine", "Vehicles repair themselves", "Every vehicle you own slowly repairs itself. Stacks.", RARE, 2},
+	{"B_MEDICS", "Field Medics", "Soldiers heal themselves", "Every soldier you own slowly heals. Stacks.", COMMON, 2},
+	{"B_CLEANSE", "Cleansing Fire", "Dead Visceroids burn the ground", "Each Visceroid killed burns away the Tiberium around it. More reach with each stack.", RARE, 2},
+	{"B_WILDFIRE", "Wildfire", "Scorch reaches 2 cells further", "Your Commando's Scorch burns a wider circle. Stacks.", COMMON, 2},
+	{"B_PESTICIDE", "Pesticide", "Visceroids take 12% more damage", "Every Visceroid is easier to kill. Stacks.", COMMON, 3},
+	{"B_ROOTKILL", "Root Killer", "Visceroids hatch 25% slower", "Blossom fields take longer to hatch each Visceroid. Stacks.", RARE, 2},
 };
 
 enum { MAX_TRACKED = 48, MAX_TREES = 24, MAX_BONDS = 3 };
@@ -397,6 +422,8 @@ static struct Progress {
 	long Seconds;							// time survived since the start screens
 	bool Over;								// beaten: the summary is up
 	int OverRank;							// place in the best scores, 0 = not placed
+	int LastStandUsed;						// Last Stands spent in the Commando's current life
+	unsigned long LastHarvested;			// harvest income seen, for Refinery Overtime
 } Pro;
 
 static void Reset_Progress(void)
@@ -433,6 +460,8 @@ static int Card_Weight(int c)
 	CardDef const & d = Cards[c];
 	if (Pro.Banished[c] || (d.MaxStacks != 0 && Pro.Stacks[c] >= d.MaxStacks)) return 0;
 	if (Pro.RareOpen && d.Rare == COMMON) return 0;
+	HouseClass * h = Player();
+	if (h != NULL && ((c == CARD_ION && h->IonCannon.Is_Present()) || (c == CARD_NUKE && h->NukeStrike.Is_Present()) || (c == CARD_AIRSTRIKE && h->AirStrike.Is_Present()))) return 0;
 	return d.Rare == COMMON ? 10 : (d.Rare == RARE ? 3 : 1);
 }
 
@@ -502,6 +531,48 @@ static void Clear_Around(CELL center, int reach)
 
 static void Refill(TechnoClass * t) { t->Strength = t->Techno_Type_Class()->MaxStrength; t->Mark(MARK_CHANGE); }
 
+static BuildingClass * Yard(void);
+static InfantryClass * Put_Soldier(InfantryType type, CELL at);
+static void Put_Unit(TechnoClass * t, CELL around);
+static void Scale_Visceroids(void);
+
+// A one-time special weapon, charged and on the sidebar at once.
+static void Grant_Special(HouseClass * h, SuperClass & weapon, SpecialWeaponType type)
+{
+	weapon.Enable(true, h == PlayerPtr, false);
+	weapon.Forced_Charge(h == PlayerPtr);
+	Sidebar_Glyphx_Add(RTTI_SPECIAL, type, h);
+}
+
+static void Drop_Soldiers(InfantryType type, int count)
+{
+	BuildingClass * yard = Yard();
+	if (yard == NULL) return;
+	CELL at = Coord_Cell(yard->Center_Coord());
+	// The yard's surroundings fill up: look further out for room, a ring at a time.
+	for (int i = 0; i < count; i++) {
+		bool placed = false;
+		for (int r = 0; r <= 6 && !placed; r++) for (int tries = 0; tries < 6 && !placed; tries++) {
+			CELL c = r == 0 ? at : Random_Near(at, r);
+			placed = c != 0 && Put_Soldier(type, c) != NULL;
+		}
+	}
+}
+
+static void Drop_Vehicle(UnitType type, HouseClass * h)
+{
+	BuildingClass * yard = Yard();
+	if (yard == NULL) return;
+	CELL at = Coord_Cell(yard->Center_Coord());
+	for (int r = 0; r <= 6; r++) for (int tries = 0; tries < 6; tries++) {
+		CELL c = r == 0 ? at : Random_Near(at, r);
+		UnitClass * u = c ? new UnitClass(type, h->Class->House) : NULL;
+		if (u == NULL) continue;
+		if (Scan_Place_Object(u, c)) return;
+		delete u;
+	}
+}
+
 static void Apply_Card(int c)
 {
 	HouseClass * h = Player();
@@ -526,6 +597,19 @@ static void Apply_Card(int c)
 			}
 			for (int i = 0; i < Buildings.Count(); i++) if (Buildings.Ptr(i)->House == h) Clear_Around(Coord_Cell(Buildings.Ptr(i)->Center_Coord()), 4);
 			break;
+		case CARD_ION: Grant_Special(h, h->IonCannon, SPC_ION_CANNON); break;
+		case CARD_NUKE: Grant_Special(h, h->NukeStrike, SPC_NUCLEAR_BOMB); break;
+		case CARD_AIRSTRIKE: Grant_Special(h, h->AirStrike, SPC_AIR_STRIKE); break;
+		case CARD_REINFORCE: Drop_Soldiers(INFANTRY_E1, 6); break;
+		case CARD_ENGINEERS: Drop_Soldiers(INFANTRY_E7, 2); break;
+		case CARD_ROCKETS: Drop_Soldiers(INFANTRY_E3, 4); break;
+		case CARD_FLAMERS: Drop_Soldiers(INFANTRY_E4, 4); break;
+		case CARD_ARMOR_DROP:
+			if (h->ActLike == HOUSE_BAD) { Drop_Vehicle(UNIT_FTANK, h); Drop_Vehicle(UNIT_LTANK, h); }
+			else { Drop_Vehicle(UNIT_HTANK, h); Drop_Vehicle(UNIT_MTANK, h); }
+			break;
+		case CARD_OVERTIME: Pro.LastHarvested = h->HarvestedCredits; break;
+		case CARD_PESTICIDE: Scale_Visceroids(); break;
 	}
 	char text[80];
 	sprintf(text, "Upgrade: %s.", Cards[c].Name);
@@ -550,6 +634,10 @@ void On_Kill(TechnoClass * victim, TechnoClass * source)
 		Add_XP(VISCEROID_XP);
 		HouseClass * h = Player();
 		if (h != NULL && Pro.Stacks[CARD_BOUNTY] > 0) h->Refund_Money(40 * Pro.Stacks[CARD_BOUNTY]);
+		if (Pro.Stacks[CARD_CLEANSE] > 0) {
+			Clear_Around(Coord_Cell(victim->Center_Coord()), Pro.Stacks[CARD_CLEANSE]);
+			new AnimClass(ANIM_NAPALM1, victim->Center_Coord());
+		}
 	}
 	(void)source;
 }
@@ -582,6 +670,7 @@ static void Tick_Hero(void)
 	if (hero == NULL) return;
 	if (!Scan_Place_Object(hero, Coord_Cell(yard->Center_Coord()))) { delete hero; Pro.HeroBack = Frame + 5 * Second; return; }
 	Pro.Hero = hero->As_Target();
+	Pro.LastStandUsed = 0;
 	Pro.PowerReady = Frame + 10 * Second;
 	Tell("Your Commando is ready. Press ` to Scorch the ground around him.", 6);
 }
@@ -592,14 +681,41 @@ static bool Use_Power(void)
 	TechnoClass * hero = As_Techno(Pro.Hero);
 	if (hero == NULL || Frame < Pro.PowerReady) return false;
 	CELL at = Coord_Cell(hero->Center_Coord());
-	Clear_Around(at, SCORCH_REACH);
+	int reach = SCORCH_REACH + 2 * Pro.Stacks[CARD_WILDFIRE];
+	Clear_Around(at, reach);
 	for (int i = 0; i < Units.Count(); i++) {
 		UnitClass * u = Units.Ptr(i);
-		if (*u == UNIT_VICE && Cells_Apart(Coord_Cell(u->Center_Coord()), at) <= SCORCH_REACH + 1) { int d = 400; u->Take_Damage(d, 0, WARHEAD_FIRE, hero); }
+		if (*u == UNIT_VICE && Cells_Apart(Coord_Cell(u->Center_Coord()), at) <= reach + 1) { int d = 400; u->Take_Damage(d, 0, WARHEAD_FIRE, hero); }
 	}
 	new AnimClass(ANIM_NAPALM3, hero->Center_Coord());
 	Pro.PowerReady = Frame + Power_Cooldown() * Second;
 	return true;
+}
+
+static void Heal(TechnoClass * t, int percent)
+{
+	int full = t->Techno_Type_Class()->MaxStrength;
+	if (t->Strength >= full || t->Strength <= 0) return;
+	t->Strength = min(full, t->Strength + max(1, full * percent / 100));
+	t->Mark(MARK_CHANGE);
+}
+
+// Once a second: steady income and the self-repair cards.
+static void Tick_Upkeep_Cards(void)
+{
+	HouseClass * h = Player();
+	if (h == NULL) return;
+	if (Pro.Stacks[CARD_INCOME] > 0) h->Refund_Money(3 * Pro.Stacks[CARD_INCOME]);
+	if (h->HarvestedCredits > Pro.LastHarvested) {
+		unsigned long gained = h->HarvestedCredits - Pro.LastHarvested;
+		if (Pro.Stacks[CARD_OVERTIME] > 0) h->Refund_Money(gained * 15 * Pro.Stacks[CARD_OVERTIME] / 100);
+	}
+	Pro.LastHarvested = h->HarvestedCredits;
+	TechnoClass * hero = As_Techno(Pro.Hero);
+	if (hero != NULL && Pro.Stacks[CARD_STIMS] > 0) Heal(hero, 3 * Pro.Stacks[CARD_STIMS]);
+	if (Pro.Stacks[CARD_FORTRESS] > 0 && Frame % (2 * Second) == 0) for (int i = 0; i < Buildings.Count(); i++) if (Buildings.Ptr(i)->House == h) Heal(Buildings.Ptr(i), Pro.Stacks[CARD_FORTRESS]);
+	if (Pro.Stacks[CARD_WAR_MACHINE] > 0) for (int i = 0; i < Units.Count(); i++) if (Units.Ptr(i)->House == h) Heal(Units.Ptr(i), Pro.Stacks[CARD_WAR_MACHINE]);
+	if (Pro.Stacks[CARD_MEDICS] > 0) for (int i = 0; i < Infantry.Count(); i++) if (Infantry.Ptr(i)->House == h) Heal(Infantry.Ptr(i), 2 * Pro.Stacks[CARD_MEDICS]);
 }
 
 static void Tick_Progress(void)
@@ -609,6 +725,7 @@ static void Tick_Progress(void)
 		if (Pro.TiberiumSeen > now) { Pro.Cleared += Pro.TiberiumSeen - now; Add_XP((int)(Pro.TiberiumSeen - now)); }
 		Pro.TiberiumSeen = now;
 	}
+	if (Frame % Second == 0) Tick_Upkeep_Cards();
 	if (Pro.Stacks[CARD_SCORCH] > 0 && Frame >= Pro.NextScorch) {
 		Pro.NextScorch = Frame + 20 * Second;
 		HouseClass * h = Player();
@@ -672,7 +789,7 @@ static void Scale_Visceroids(void)
 	static float const early_armor[5] = {2.2f, 2.2f, 1.8f, 1.5f, 1.25f};		// damage taken, blooms 0-4
 	float armor = b < 5 ? early_armor[b] : (b < 8 ? 1.0f : max(0.5f, 1.0f - 0.04f * (b - 7)));
 	float fire = b < 5 ? 0.5f + 0.125f * max(0, b - 1) : 1.0f + 0.05f * (b - 5);
-	jp->ArmorBias = Pro.BaseArmor * armor;
+	jp->ArmorBias = Pro.BaseArmor * armor * (1.0f + 0.12f * Pro.Stacks[CARD_PESTICIDE]);
 	jp->FirepowerBias = Pro.BaseFire * fire;
 }
 
@@ -810,7 +927,23 @@ void Overflow(HouseClass * house, long lost)
 // In a run his rifle hits everything as hard as it hits a man.
 int Hero_Damage(TechnoClass const * target, TechnoClass const * source, WarheadType warhead, int damage)
 {
-	if (!Enabled || damage <= 0 || source == NULL || Pro.Hero == TARGET_NONE || source != As_Techno(Pro.Hero)) return damage;
+	if (!Enabled || damage <= 0 || Pro.Hero == TARGET_NONE) return damage;
+	TechnoClass * hero = As_Techno(Pro.Hero);
+	if (hero == NULL) return damage;
+	if (target == hero) {
+		damage = damage * 100 / (100 + 33 * Pro.Stacks[CARD_BODY_ARMOR]);		// 25% less per stack
+		if (Pro.Stacks[CARD_LAST_STAND] > Pro.LastStandUsed) {
+			int hurt = Modify_Damage(damage, warhead, target->Techno_Type_Class()->Armor, 0);
+			if (hurt >= target->Strength && target->Strength > 1) {
+				damage = max(0, (int)((long)damage * (target->Strength - 1) / hurt));
+				Pro.LastStandUsed++;
+				Tell("Last Stand: your Commando shrugs off a fatal blow.", 5);
+			}
+		}
+		return damage;
+	}
+	if (source != hero) return damage;
+	damage = damage * (100 + 25 * Pro.Stacks[CARD_MARKSMAN]) / 100;
 	if (target->What_Am_I() == RTTI_INFANTRY) return damage;
 	unsigned mod = Warheads[warhead].Modifier[target->Techno_Type_Class()->Armor];
 	if (mod == 0 || mod >= 0x100) return damage;
@@ -2108,7 +2241,7 @@ void AI(void)
 		for (int i = 0; i < Run.SourceCount; i++) Spore_From(Run.Sources[i], Target_For(Run.Sources[i]));
 	}
 	if (Frame >= Run.NextBirth) {
-		Run.NextBirth = Frame + max(4, 12 - Run.Bloom) * Second * BirthPercent[Pro.Difficulty] / 100;
+		Run.NextBirth = Frame + max(4, 12 - Run.Bloom) * Second * BirthPercent[Pro.Difficulty] / 100 * (100 + 25 * Pro.Stacks[CARD_ROOT_KILLER]) / 100;
 		for (int i = 0; i < Run.SourceCount; i++) Birth_Near(Run.Sources[i]);
 	}
 	if (Frame >= Run.PhaseEnd) {
@@ -2308,6 +2441,44 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 	if (!strcmp(cmd, "expect_offer")) { _snprintf(out, size, "%d serial=%d", Pro.OfferCount, Pro.OfferSerial); return Pro.OfferCount == a; }
 	if (!strcmp(cmd, "expect_picked")) { int n = 0; for (int c = 0; c < CARD_COUNT; c++) n += Pro.Stacks[c]; _snprintf(out, size, "%d", n); return n >= a; }
 	if (!strcmp(cmd, "give")) { Apply_Card(a); return 1; }
+	if (!strcmp(cmd, "expect_special")) {		// a: 0 ion cannon, 1 nuke, 2 airstrike; ready to fire
+		HouseClass * h = Player();
+		SuperClass * s = h == NULL ? NULL : a == 0 ? &h->IonCannon : a == 1 ? &h->NukeStrike : &h->AirStrike;
+		bool ready = s != NULL && s->Is_Present() && s->Is_Ready();
+		_snprintf(out, size, "present=%d ready=%d", s ? (int)s->Is_Present() : -1, (int)ready);
+		return ready;
+	}
+	if (!strcmp(cmd, "expect_army")) {			// at least a soldiers and b vehicles of yours
+		HouseClass * h = Player();
+		int men = 0, cars = 0;
+		for (int i = 0; i < Infantry.Count(); i++) men += Infantry.Ptr(i)->House == h;
+		for (int i = 0; i < Units.Count(); i++) cars += Units.Ptr(i)->House == h;
+		_snprintf(out, size, "%d soldiers, %d vehicles", men, cars);
+		return men >= a && cars >= b;
+	}
+	if (!strcmp(cmd, "expect_offered")) {		// card a is never in a draft (b = 0) or may be
+		int weight = Card_Weight(a);
+		_snprintf(out, size, "weight %d", weight);
+		return (weight > 0) == (b != 0);
+	}
+	if (!strcmp(cmd, "hurthero")) {				// hits the Commando for a; reports what is left
+		TechnoClass * t = As_Techno(Pro.Hero);
+		if (t == NULL) return 0;
+		int d = a;
+		t->Take_Damage(d, 0, WARHEAD_SA, NULL);
+		t = As_Techno(Pro.Hero);
+		_snprintf(out, size, "strength %d", t ? (int)t->Strength : 0);
+		return (t != NULL) == (b != 0);
+	}
+	if (!strcmp(cmd, "expect_credits_rise")) {	// money went up by at least a since the last check
+		static long before = 0;
+		HouseClass * h = Player();
+		long now = h ? h->Available_Money() : 0;
+		bool up = now - before >= a;
+		_snprintf(out, size, "%ld -> %ld", before, now);
+		before = now;
+		return up || a == 0;
+	}
 	if (!strcmp(cmd, "cash")) { HouseClass * h = Player(); if (h) h->Refund_Money(a); return h != NULL; }
 	if (!strcmp(cmd, "expect_bias")) {			// a: 0 firepower, 1 armour, 2 speed, 3 cost, 4 rate of fire; b: expected x100
 		HouseClass * h = Player();

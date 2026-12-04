@@ -116,7 +116,7 @@ Tiberium is drawn exactly as in the stock game. The renderer and its shaders are
 
 ### Progress
 - Phase 1 done: the DLL builds with the game's 43 exports and no build paths inside, and the test harness runs it headless.
-- Working in the harness: blooms, creeping spread, Visceroids, XP, 14 upgrade cards with reroll and banish, the Commando and Scorch, the panel, the difficulty and economy screens, all of Complex Economy, and walls being eaten and jumped by spores.
+- Working in the harness: blooms, creeping spread, Visceroids, XP, 35 upgrade cards (stat boosts, Commander upgrades, self-repair, income, unit drops and one-shot Ion Cannon, Nuclear Strike and Airstrike) with reroll and banish, the Commando and Scorch, the panel, the difficulty and economy screens, all of Complex Economy, and walls being eaten and jumped by spores.
 - The overlay is a copy of Antpocalypse's with Tiberian Dawn colours (dark field-green metal, Tiberium-green trim, amber headings) and a clickable shop for the selected refinery or silo.
 - Card pictures are Tiberian Dawn build icons cut from your install by `scripts/make_icons.py` when the mod is installed.
 - Also working: mutations, clearing bounties, contracts, bonds and the Research Lab, the stock market, the five side missions, rare-only drafts, the run summary with best scores per difficulty (and per day for Daily Runs) in `%APPDATA%\TiberiumBloom\profile.ini`, and the run carried inside saved games.
