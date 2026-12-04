@@ -1534,7 +1534,8 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Advance_Instance(uint64 player
 	*/
 	//Skip this block of code on first update of single-player games. This helps prevents trigger generated messages on the first update from being lost during loading screen or movie. - LLL
 	static bool FirstUpdate = GameToPlay != GAME_GLYPHX_MULTIPLAYER;;
-	if (!FirstUpdate)
+	bool bloom_paused = !FirstUpdate && Bloom::Pause_Tick();		// BLOOM: upgrade choice on screen
+	if (!FirstUpdate && !bloom_paused)
 	{
 		HouseClass *old_player_ptr = PlayerPtr;
 		Logic.Clear_Recently_Created_Bits();

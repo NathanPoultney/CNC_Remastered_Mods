@@ -1,0 +1,12 @@
+# args: --frames 60
+1 god 1
+10 give 2
+11 expect_bias 0 110
+12 give 3
+13 expect_bias 1 92
+14 give 4
+15 expect_bias 2 110
+16 give 5
+17 expect_bias 3 92
+18 give 6
+19 expect_bias 4 90

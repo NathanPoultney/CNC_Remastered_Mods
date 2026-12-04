@@ -112,6 +112,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include "BLOOM/bloom.h"
 
 
 /***************************************************************************
@@ -3091,6 +3092,8 @@ int TechnoTypeClass::Max_Passengers(void) const
  *=============================================================================================*/
 void TechnoClass::Record_The_Kill(TechnoClass * source)
 {
+	Bloom::On_Kill(this, source);
+
 	/*
 	**	Handle any trigger event associated with this object.
 	*/

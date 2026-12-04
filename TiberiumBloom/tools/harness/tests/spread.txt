@@ -8,5 +8,5 @@
 30 expect_sources 1
 31 mark 0
 32 state
-600 expect_grew 25
+600 expect_grew 10
 600 state

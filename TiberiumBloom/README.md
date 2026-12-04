@@ -68,19 +68,23 @@ Cycling the Tiberium growth frames was tried and dropped: it looked like crystal
 ### Phases
 1. Tiberian Dawn source building unchanged, with the test harness. **Build done**: the DLL has the game's 43 exports.
 2. Spread, hazards and Visceroids with no upgrades, to find out whether fighting the map is fun. Try the glow sprite here. **In progress.**
-3. XP, cards, Commander and panel.
+3. XP, cards, Commander and panel. **In progress.**
 4. Economy: purity, contracts, silos, clearing bounties and investments.
 5. Stock market.
 6. Mutations, map generator, Workshop and website.
 
 ### Progress
 - Phase 1 done: the DLL builds with the game's 43 exports and no build paths inside, and the test harness runs it headless.
-- Phase 2 in progress: blooms from blossom trees, spread that creeps toward your buildings, and Visceroids from dense fields work in the harness. Not yet tried in the game. Test runs are not fully repeatable yet: deploying the MCV sometimes fails, even with a fixed seed.
+- Phase 2, in the harness: blooms from blossom trees, spread that creeps toward your buildings, and Visceroids from dense fields. Still to do: the glow sprite and trying it in the game.
+- Phase 3, in the harness: XP from Visceroid kills and cleared Tiberium; 14 upgrade cards on the overlay with reroll and banish, the game paused while you choose; the Commando as Commander, returning a minute after he falls, with Scorch on the ` key; and the panel showing the bloom, Visceroids, countdown, direction and Tiberium coverage.
+- The overlay is a copy of Antpocalypse's with Tiberian Dawn colours: dark field-green metal, Tiberium-green trim and amber headings.
+- Not yet: save and load of the run, card pictures, tuning, and anything tried in the game.
 
 ## Build
 
     scripts/build.ps1          release DLL (build/Release/TiberianDawn.dll)
     scripts/build.ps1 -Test    test build
+    scripts/build_hud.ps1      overlay (build/Release/BloomHud.dll) and preview tool
     scripts/harness.ps1        test driver
     scripts/make_testmap.py    test map, from a stock community map in your install
     scripts/test.ps1           every scenario
