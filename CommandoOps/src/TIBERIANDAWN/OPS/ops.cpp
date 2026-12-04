@@ -39,6 +39,7 @@ static struct Tuning {
 	int Cash, Bounty;			// starting cash; paid per enemy killed
 	int CameraBox;				// smooth camera: leptons off its target it may sit without moving
 	int CameraLerp, CameraLead;	// percent of the gap closed each frame; frames of his motion it looks ahead
+	int Regen;					// health the Commando gets back a second
 	int Officers;				// the war: enemy officers to kill, besides their general
 	int PatrolEvery, PatrolCap;	// frames between patrols leaving each base; most patrol soldiers out per side
 	int SlowMo;					// slow motion runs the game this many times slower
@@ -189,6 +190,7 @@ void Read_Scenario(char const * ini_buffer)
 		Tune.CameraLerp = max(5, min(100, Ini_Int(ini_buffer, "CameraLerp", 20)));
 		Tune.CameraLead = Ini_Int(ini_buffer, "CameraLead", 8);
 		StartCell = (CELL)Ini_Int(ini_buffer, "Start", 0);
+		Tune.Regen = Ini_Int(ini_buffer, "Regen", 2);
 		Tune.Officers = Ini_Int(ini_buffer, "Officers", 5);
 		Tune.PatrolEvery = Ini_Int(ini_buffer, "PatrolEvery", 45 * Second);
 		Tune.PatrolCap = Ini_Int(ini_buffer, "PatrolCap", 16);
@@ -979,6 +981,14 @@ void AI(void)
 		Hud_Send(player);
 		return;
 	}
+	// Health comes back slowly, in a vehicle too.
+	static int regen;
+	regen += Tune.Regen;
+	if (regen >= Second) {
+		int max_hp = Hero->Class_Of().MaxStrength;
+		if (Hero->Strength < max_hp) Hero->Strength = (short)min(max_hp, Hero->Strength + regen / Second);
+		regen %= Second;
+	}
 	if (Pressed & OPS_KEY_USE) Use(player);
 	if (HijackOf != TARGET_NONE) Hijack(player);
 	Support_Keys(Pressed);
@@ -1170,6 +1180,8 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		for (int i = 0; i < Aircraft.Count(); i++) show(Aircraft.Ptr(i));
 		return 1;
 	}
+	if (!strcmp(cmd, "hurt")) { if (!Hero_Alive()) return 0; Hero->Strength = (short)max(1, Hero->Strength - a); return 1; }
+	if (!strcmp(cmd, "expect_hp")) { int hp = Hero_Alive() ? Hero->Strength : -1; _snprintf(out, size, "hp=%d", hp); return hp >= a && (b == 0 || hp <= b); }
 	if (!strcmp(cmd, "click")) { return Mouse(INPUT_REQUEST_MOUSE_LEFT_CLICK, Cell_Coord(XY_Cell(a, b))) ? 1 : 0; }	// click X Y: the game reports a click on that cell
 	if (!strcmp(cmd, "probe")) {				// probe DX DY: the direction a shot toward that offset from the Commando takes
 		if (!Hero_Alive()) return 0;

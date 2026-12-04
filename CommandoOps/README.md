@@ -70,8 +70,8 @@ and cash. Every enemy killed pays a $100 bounty.
 Accuracy falls off with distance: the pistol hits 95% out to the usual infantry range of two cells, down to 55% at its
 full range of nine. Sniper rifles barely fall off, machine guns most. Firing on the move costs 15%. Enemy fire at the
 Commando follows the same rules. Every ranged enemy reaches further than in the original game: infantry 3.5 times (flamethrowers and chem troopers keep their own reach),
-vehicles twice and buildings 1.5 times. Enemies only fire with a clear line of sight. The Commando takes 35% damage and
-comes back 3 seconds after dying. Destroying every enemy does not end the match: quit from the menu.
+vehicles twice and buildings 1.5 times. Enemies only fire with a clear line of sight. The Commando takes 35% damage, gets back
+2 health a second (`Regen`), and comes back 3 seconds after dying. Destroying every enemy does not end the match: quit from the menu.
 
 Tuning lives in the map's `[CommandoOps]` section: `Speed`, `RunSpeed` (leptons a frame, 256 to a cell), `Rate`
 (frames between shots, 15 a second), `Damage`, `Range`, `Spread`, `HitNear`, `HitFar`, `HitMoving` (percent), `Sight`

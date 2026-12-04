@@ -1,0 +1,6 @@
+# args: --ai 1 --frames 200
+# The Commando gets 2 health back a second.
+5 teleport 6 6
+6 hurt 40
+7 expect_hp 30 45
+157 expect_hp 58 62
