@@ -98,6 +98,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include "BLOOM/bloom.h"
 
 /*
 ** New sidebar for GlyphX multiplayer. ST - 3/26/2019 12:24PM
@@ -4181,7 +4182,8 @@ void HouseClass::MPlayer_Defeated(void)
 	- Find all players' indices in the MPlayerScore array
 	- Tally up scores for this game
 	------------------------------------------------------------------------*/
-	if (num_alive == 1 || num_humans == 0) {
+	// BLOOM: in solo the player is the only house, so the run ends only when the player is beaten.
+	if (Bloom::Active() ? num_humans == 0 : (num_alive == 1 || num_humans == 0)) {
 		if (PlayerPtr->IsDefeated) {
 			PlayerLoses = true;
 		} else {

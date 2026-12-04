@@ -1,0 +1,2 @@
+# args: --frames 60
+5 expect_pulse

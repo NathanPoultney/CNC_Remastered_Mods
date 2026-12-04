@@ -1,0 +1,8 @@
+# args: --frames 9000
+1 god 1
+2 deploy
+20 bloom
+3000 state
+6000 state
+8990 expect_vice_max 25
+8990 state

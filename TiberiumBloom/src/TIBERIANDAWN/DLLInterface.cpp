@@ -35,6 +35,7 @@
 #include "Gadget.h"
 #include "defines.h" // VOC_COUNT, VOX_COUNT
 #include "SidebarGlyphx.h"
+#include "BLOOM/bloom.h"
 
 
 
@@ -440,6 +441,11 @@ void On_Speech(int speech_index, HouseClass *house)
 	}
 }
 
+
+void Bloom_Message(HouseClass * house, const char * text, float seconds)
+{
+	DLLExportClass::On_Message(house, text, seconds, MESSAGE_TYPE_DIRECT, -1);
+}
 
 void On_Ping(const HouseClass* player_ptr, COORDINATE coord)
 {
@@ -1527,6 +1533,7 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Advance_Instance(uint64 player
 		HouseClass *old_player_ptr = PlayerPtr;
 		Logic.Clear_Recently_Created_Bits();
 		Logic.AI();
+		Bloom::AI();
 		DLLExportClass::Logic_Switch_Player_Context(old_player_ptr);
 	}
 	FirstUpdate = false;
@@ -5969,6 +5976,7 @@ void DLLExportClass::Cell_Class_Draw_It(CNCDynamicMapStruct *dynamic_map, int &e
 			overlay_entry.CellX = Cell_X(cell);
 			overlay_entry.CellY = Cell_Y(cell);
 			overlay_entry.ShapeIndex = cell_ptr->OverlayData;
+			if (cell_ptr->Overlay >= OVERLAY_TIBERIUM1 && cell_ptr->Overlay <= OVERLAY_TIBERIUM12) overlay_entry.ShapeIndex = Bloom::Tiberium_Shape(cell, cell_ptr->OverlayData);
 			overlay_entry.IsSmudge = false;
 			overlay_entry.IsOverlay = true;
 			overlay_entry.IsResource = overlay_entry.Type >= OVERLAY_TIBERIUM1 && overlay_entry.Type <= OVERLAY_TIBERIUM12;
