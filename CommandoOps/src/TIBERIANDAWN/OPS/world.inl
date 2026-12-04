@@ -145,7 +145,6 @@ static char const * const Ranks[] = {"Lieutenant", "Captain", "Major", "Colonel"
 static char const * const Surnames[] = {"Vance", "Okafor", "Marsh", "Kessler", "Ibarra", "Strand", "Volkov", "Achebe", "Reyes", "Thorne",
 	"Hollis", "Nakamura", "Draper", "Sokolov", "Mbeki", "Larsen", "Quaid", "Petrov", "Calloway", "Duarte"};
 
-static InfantryType Officer_Type(HousesType h) { return h == HOUSE_BAD ? INFANTRY_CHAN : INFANTRY_DELPHI; }
 
 static InfantryType Soldier_Type(HousesType h)
 {
@@ -159,6 +158,16 @@ static UnitType Escort_Vehicle(HousesType h)
 	static UnitType const gdi[] = {UNIT_JEEP, UNIT_APC, UNIT_MTANK};
 	static UnitType const nod[] = {UNIT_BUGGY, UNIT_BIKE, UNIT_LTANK};
 	return h == HOUSE_BAD ? nod[Roll(0, 2)] : gdi[Roll(0, 2)];
+}
+
+// Officers look like any other soldier of their side; a red flag over them marks them out. It follows them about and
+// goes when they die.
+static void Mark_Officer(TechnoClass * t)
+{
+	AnimClass * flag = new AnimClass(ANIM_FLAG, t->Center_Coord(), 0, 1, true);
+	if (flag == NULL) return;
+	flag->Set_Owner(HOUSE_BAD);				// Nod's colour: red
+	flag->Attach_To(t);
 }
 
 static CELL Near(CELL c, int spread)
@@ -199,8 +208,9 @@ static void Make_Officers(void)
 		o.Area = area;
 		o.Known = o.Dead = o.General = false;
 		CELL at = Near(Areas[area].Cell, 1);
-		TechnoClass * t = Put(Foe, InfantryTypeClass::As_Reference(Officer_Type(Foe)).IniName, at, MISSION_GUARD);
+		TechnoClass * t = Put(Foe, InfantryTypeClass::As_Reference(Soldier_Type(Foe)).IniName, at, MISSION_GUARD);
 		if (t == NULL) continue;
+		Mark_Officer(t);
 		o.Who = t->As_Target();
 		Guard_Squad(Foe, at, Roll(3, 5), 45);
 		OfficerCount++;
@@ -214,8 +224,9 @@ static void Make_Officers(void)
 		g.Known = true;					// everyone knows where the general sits
 		g.Dead = false;
 		g.General = true;
-		TechnoClass * t = Put(Foe, InfantryTypeClass::As_Reference(Officer_Type(Foe)).IniName, Near(Areas[base].Cell, 1), MISSION_GUARD);
+		TechnoClass * t = Put(Foe, InfantryTypeClass::As_Reference(Soldier_Type(Foe)).IniName, Near(Areas[base].Cell, 1), MISSION_GUARD);
 		if (t != NULL) {
+			Mark_Officer(t);
 			g.Who = t->As_Target();
 			Guard_Squad(Foe, Areas[base].Cell, 4, 100);
 			OfficerCount++;

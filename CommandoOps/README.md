@@ -11,7 +11,7 @@ a fishing village, a farmstead, an oil town, a crossroads with a hospital, a Tib
 lab and an outpost for each side. GDI and Nod fight each other; patrols leave both bases every 45 seconds.
 
 At the start a menu asks which side you fight for (1 GDI, 2 Nod). You arrive in that base with a pistol and $1500. The
-other side has five officers spread over the map, each with bodyguards and sometimes a vehicle, and a general in their
+other side has five officers spread over the map (ordinary soldiers with a red flag over them), each with bodyguards and sometimes a vehicle, and a general in their
 base. Names and ranks are new every match. Kill all of them to win.
 
 | Key | What it does |

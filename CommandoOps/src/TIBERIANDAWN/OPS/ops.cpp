@@ -1113,6 +1113,12 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 	if (!strcmp(cmd, "cash")) { HouseClass * p = Player(); if (!p) return 0; p->Credits = a; return 1; }
 	if (!strcmp(cmd, "expect_owned")) { _snprintf(out, size, "owned=%d gun=%d", Owned, CurGun); return (Owned & a) == a; }
 	if (!strcmp(cmd, "expect_officers")) { _snprintf(out, size, "officers=%d dead=%d won=%d", OfficerCount, OfficersDead, Won); return OfficerCount >= a && OfficersDead >= b; }
+	if (!strcmp(cmd, "expect_flags")) {			// expect_flags N: N officer flags on the map
+		int n = 0;
+		for (int i = 0; i < Anims.Count(); i++) if (*Anims.Ptr(i) == ANIM_FLAG && Anims.Ptr(i)->IsActive) n++;
+		_snprintf(out, size, "flags=%d", n);
+		return n == a;
+	}
 	if (!strcmp(cmd, "kill_officers")) {		// kill_officers N: the first N officers drop dead
 		for (int i = 0; i < OfficerCount && i < a; i++) { TechnoClass * t = Alive(Officers[i].Who); if (t) { int d = 10000; t->Take_Damage(d, 0, WARHEAD_HE, Hero); } }
 		return 1;
