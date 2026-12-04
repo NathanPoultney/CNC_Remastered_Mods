@@ -35,6 +35,7 @@
 #include "Gadget.h"
 #include "defines.h" // VOC_COUNT, VOX_COUNT
 #include "SidebarGlyphx.h"
+#include "OPS/ops.h"
 
 
 
@@ -427,6 +428,16 @@ void On_Sound_Effect(int sound_index, int variation, COORDINATE coord)
 	#endif
 
 	DLLExportClass::On_Sound_Effect(PlayerPtr, sound_index, ext, variation, coord);
+}
+
+void Ops_Message(HouseClass * house, const char * text, float seconds)
+{
+	DLLExportClass::On_Message(house, text, seconds, MESSAGE_TYPE_DIRECT, -1);
+}
+
+void Ops_Center_Camera(HouseClass * house, COORDINATE where)
+{
+	DLLExportClass::On_Center_Camera(house, Coord_X(where), Coord_Y(where));
 }
 
 void On_Speech(int speech_index, HouseClass *house)
@@ -1527,6 +1538,7 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Advance_Instance(uint64 player
 		HouseClass *old_player_ptr = PlayerPtr;
 		Logic.Clear_Recently_Created_Bits();
 		Logic.AI();
+		Ops::AI();
 		DLLExportClass::Logic_Switch_Player_Context(old_player_ptr);
 	}
 	FirstUpdate = false;
@@ -1582,6 +1594,7 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Advance_Instance(uint64 player
 		InMainLoop = false;
 
 		GlyphX_Debug_Print("PlayerWins = true");
+		Ops::Match_Ended(true);		// OPS: hide the overlay with the match
 
 		if (GameToPlay == GAME_GLYPHX_MULTIPLAYER) {
 			DLLExportClass::On_Multiplayer_Game_Over();
@@ -1601,6 +1614,7 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Advance_Instance(uint64 player
 
 		//Do_Lose(); //Old C&C code
 		GlyphX_Debug_Print("PlayerLoses = true");
+		Ops::Match_Ended(true);		// OPS: hide the overlay with the match
 		if (GameToPlay == GAME_GLYPHX_MULTIPLAYER) {
 			DLLExportClass::On_Multiplayer_Game_Over();
 		} else {
@@ -3515,6 +3529,16 @@ extern "C" __declspec(dllexport) void __cdecl CNC_Handle_Input(InputRequestEnum 
 	
 	if (!DLLExportClass::Set_Player_Context(player_id)) {
 		return;
+	}
+
+	// OPS: clicks aim and fire instead of giving orders
+	if (Ops::Active() && input_event != INPUT_REQUEST_SPECIAL_KEYS && input_event != INPUT_REQUEST_MOUSE_MOVE) {
+		COORDINATE where = 0;
+		if (input_event != INPUT_REQUEST_MOUSE_AREA && input_event != INPUT_REQUEST_MOUSE_AREA_ADDITIVE) {
+			DLLExportClass::Adjust_Internal_View();
+			where = Map.Pixel_To_Coord(x1, y1);
+		}
+		if (Ops::Mouse(input_event, where)) return;
 	}
 
 	switch (input_event) {

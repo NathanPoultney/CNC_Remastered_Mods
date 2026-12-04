@@ -46,6 +46,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include "OPS/ops.h"
 
 /************************************* Prototypes *********************************************/
 static void Assign_Houses(void);
@@ -219,6 +220,7 @@ bool Read_Scenario_Ini(char *root, bool fresh)
 	int len;
 	unsigned char val;
 
+	Ops::Read_Scenario(NULL);		// stock maps never run the mod
 	ScenarioInit++;
 
 	/*
@@ -728,6 +730,7 @@ bool Read_Scenario_Ini_File(char *scenario_file_name, char* bin_file_name, const
 
 		file.Read(buffer, _ShapeBufferSize - 1);
 	}
+	Ops::Read_Scenario(buffer);
 
 	/*
 	** Init the Scenario CRC value
@@ -1095,6 +1098,7 @@ bool Read_Movies_From_Scenario_Ini(char *root, bool fresh)
 	int len;
 	unsigned char val;
 
+	Ops::Read_Scenario(NULL);		// stock maps never run the mod
 	ScenarioInit++;
 
 	/*
@@ -1167,6 +1171,7 @@ bool Read_Movies_From_Scenario_Ini(char *root, bool fresh)
 
 		file.Read(buffer, _ShapeBufferSize - 1);
 	}
+	Ops::Read_Scenario(buffer);
 
 	/*
 	** Init the Scenario CRC value

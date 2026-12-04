@@ -98,6 +98,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include "OPS/ops.h"
 
 /*
 ** New sidebar for GlyphX multiplayer. ST - 3/26/2019 12:24PM
@@ -1442,7 +1443,7 @@ void HouseClass::AI(void)
 	** may not properly set IScan etc for each house; you have to go
 	** through each object's AI before it will be properly set.
 	*/
-	if (GameToPlay != GAME_NORMAL && !IsDefeated &&
+	if (GameToPlay != GAME_NORMAL && !IsDefeated && !Ops::Keep_House(this) &&		// OPS: the Commando comes back
 		!ActiveBScan && !ActiveAScan && !UScan && !ActiveIScan && Frame > 0) {
 		MPlayer_Defeated();
 	}
@@ -4181,7 +4182,8 @@ void HouseClass::MPlayer_Defeated(void)
 	- Find all players' indices in the MPlayerScore array
 	- Tally up scores for this game
 	------------------------------------------------------------------------*/
-	if (num_alive == 1 || num_humans == 0) {
+	// OPS: the match only ends when the player quits
+	if (Ops::Active() ? num_humans == 0 : (num_alive == 1 || num_humans == 0)) {
 		if (PlayerPtr->IsDefeated) {
 			PlayerLoses = true;
 		} else {
@@ -4805,7 +4807,7 @@ void HouseClass::Check_Pertinent_Structures(void)
 	** Game is over when no pertinent structures remain
 	*/
 
-	if (!Special.IsEarlyWin) {
+	if (!Special.IsEarlyWin || Ops::Keep_House(this)) {		// OPS: the player owns no buildings
 		return;
 	}
 		  

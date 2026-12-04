@@ -112,6 +112,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include "OPS/ops.h"
 
 
 /***************************************************************************
@@ -2093,6 +2094,7 @@ FireErrorType TechnoClass::Can_Fire(TARGET target, int which) const
 	if (!Target_Legal(target)) {
 		return(FIRE_ILLEGAL);
 	}
+	if (Ops::Sight_Blocked(this, target)) return(FIRE_RANGE);		// OPS: no shooting through walls
 
 	ObjectClass * object = As_Object(target);
 
@@ -3007,6 +3009,7 @@ ResultType TechnoClass::Take_Damage(int & damage, int distance, WarheadType warh
 	*/
 	if (damage > 0) {
 		damage = damage * House->ArmorBias;
+		damage = Ops::Scale_Damage(this, damage);		// OPS: the Commando is tougher
 	}
 
 	ResultType result = ObjectClass::Take_Damage(damage, distance, warhead, source);

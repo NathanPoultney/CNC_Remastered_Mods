@@ -1,0 +1,25 @@
+// Commando Ops: you are the Commando, moved with W A S D and firing where the mouse points.
+// Every hook does nothing unless the map has a [CommandoOps] section.
+#ifndef OPS_H
+#define OPS_H
+
+class HouseClass;
+class TechnoClass;
+
+namespace Ops {
+
+bool Active(void);
+void Read_Scenario(char const * ini_buffer);		// from Read_Scenario_Ini_File, before anything is placed
+void AI(void);										// once per game frame, after Logic.AI()
+bool Mouse(int input_event, COORDINATE where);		// a mouse input from the game; true: used here, the game ignores it
+bool Sight_Blocked(TechnoClass const * shooter, TARGET target);	// enemies only fire with a clear line
+int Scale_Damage(TechnoClass const * target, int damage);
+bool Keep_House(HouseClass const * house);			// the player owns no buildings: never defeated for that
+void Match_Ended(bool ended);
+
+}
+
+void Ops_Message(HouseClass * house, const char * text, float seconds);
+void Ops_Center_Camera(HouseClass * house, COORDINATE where);
+
+#endif

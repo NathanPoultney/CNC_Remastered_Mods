@@ -1,0 +1,10 @@
+# args: --ai 1 --frames 120
+# W A S D: east for 30 frames from the start cell (16,30), then north.
+5 hero
+10 keys 8
+40 keys 0
+41 expect_x_above 4600
+42 keys 1
+72 keys 0
+73 hero
+100 expect_running

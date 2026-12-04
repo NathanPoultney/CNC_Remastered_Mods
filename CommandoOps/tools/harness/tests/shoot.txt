@@ -1,0 +1,9 @@
+# args: --ai 1 --frames 400
+# From (24,40), fire east at the soldier on (30,40).
+5 teleport 24 40
+6 aim 1536 0
+10 keys 32
+300 keys 0
+301 expect_shots 20 3
+301 expect_enemies 7
+302 hero

@@ -798,6 +798,8 @@ typedef enum BulletType : char {
 	BULLET_NUKE_LOB,		// Nuke projectile
 #endif //PETROGLYPH_EXAMPLE_MOD
 
+	BULLET_TRACER,		// OPS: the Commando's visible rounds
+
 	BULLET_COUNT,
 	BULLET_FIRST=0
 } BulletType;

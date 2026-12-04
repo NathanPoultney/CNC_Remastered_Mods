@@ -1,0 +1,10 @@
+# args: --ai 1 --frames 140
+# Walking into the compound's west wall stops at the wall; holding up as well slides along it.
+5 teleport 32 24
+10 keys 8
+70 expect_x_below 8704
+70 expect_x_above 8300
+71 keys 9
+110 keys 0
+111 expect_x_below 8704
+111 hero
