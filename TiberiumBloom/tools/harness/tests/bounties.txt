@@ -1,0 +1,10 @@
+# args: --frames 200
+# Tiberium cleared next to the base pays a bounty.
+0 hud 1
+1 skipsetup
+2 god 1
+2 deploy
+60 build 1 6
+62 tibnext
+100 clearnear
+130 expect_bounty 20

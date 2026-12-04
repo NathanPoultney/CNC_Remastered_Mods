@@ -1,0 +1,17 @@
+# args: --frames 400
+# Bonds and the Research Lab are bought with the Construction Yard selected; bonds pay when a bloom ends.
+0 hud 1
+1 skipsetup
+2 god 1
+2 deploy
+60 cash 6000
+61 selectyard
+62 select
+70 shop 0
+80 expect_bonds 1 0
+81 shop 1
+90 expect_bonds 1 1
+100 bloom
+110 endbloom
+120 pick 3
+130 expect_money 250

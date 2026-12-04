@@ -17,6 +17,7 @@ void On_Harvest(class TechnoClass * harvester, int density, int amount);	// Comp
 int Refinery_Bail(class BuildingClass * refinery, class TechnoClass * harvester, int bail);
 void Overflow(class HouseClass * house, long lost);
 int Scale_Damage(class TechnoClass const * target, int damage);
+int Hero_Damage(class TechnoClass const * target, class TechnoClass const * source, WarheadType warhead, int damage);
 
 }
 

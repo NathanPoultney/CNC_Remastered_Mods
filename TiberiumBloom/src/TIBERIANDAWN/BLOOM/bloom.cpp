@@ -257,6 +257,7 @@ static int Source_Count(void)
 }
 
 static void Scale_Visceroids(void);
+static void On_Bloom_Begins(void);
 
 static void Begin_Bloom(void)
 {
@@ -264,6 +265,7 @@ static void Begin_Bloom(void)
 	Run.Phase = PHASE_BLOOM;
 	Run.WallWarned = false;
 	Scale_Visceroids();
+	On_Bloom_Begins();
 	Run.PhaseEnd = Frame + (BLOOM_SECONDS + 5 * min(Run.Bloom, 8)) * Second;
 	Run.SourceCount = 0;
 	CELL trees[64];
@@ -318,7 +320,7 @@ static CardDef const Cards[CARD_COUNT] = {
 	{"B_PURGE", "Purge", "Every Visceroid dies, fields thin", "All Visceroids on the map die, and Tiberium near your base is cleared.", LEGENDARY, 0},
 };
 
-enum { MAX_TRACKED = 48 };
+enum { MAX_TRACKED = 48, MAX_TREES = 24, MAX_BONDS = 3 };
 struct Tracked { TARGET Target; int Heat; bool Hot; int Upgrade; long Weighted, Amount; CELL Cell; };	// refineries, silos and harvesters
 
 enum { REROLL_COST = 300, BANISH_COST = 750, VISCEROID_XP = 20, HERO_RESPAWN = 60, POWER_SECONDS = 45, SCORCH_REACH = 3 };
@@ -339,6 +341,16 @@ static struct Progress {
 	bool Complex;							// Complex Economy
 	Tracked Track[MAX_TRACKED];
 	long CapacityBonus, Spilled;
+	int Mutations;							// Mutation bits
+	long NearBaseSeen, BountyPaid;
+	int TreeCount;
+	CELL Trees[MAX_TREES];
+	int TreeField[MAX_TREES];
+	int Contract, ContractTarget, ContractEndBloom, ContractsWon;
+	long ContractStart;
+	bool ContractBroken;
+	int Bonds[MAX_BONDS];					// blooms left to pay on each bond
+	bool Lab;
 	int LastPurity;
 } Pro;
 
@@ -484,6 +496,7 @@ void On_Kill(TechnoClass * victim, TechnoClass * source)
 	if (!Enabled || victim == NULL) return;
 	if (victim->What_Am_I() == RTTI_UNIT && *(UnitClass *)victim == UNIT_VICE) {
 		Pro.Kills++;
+		if (Pro.Mutations & 2) Explosion_Damage(victim->Center_Coord(), 60, NULL, WARHEAD_FIRE);		// volatile
 		Add_XP(VISCEROID_XP);
 		HouseClass * h = Player();
 		if (h != NULL && Pro.Stacks[CARD_BOUNTY] > 0) h->Refund_Money(40 * Pro.Stacks[CARD_BOUNTY]);
@@ -563,7 +576,7 @@ static void Tick_Progress(void)
 /*
 ** ---------------------------------------------------------------- start choices: difficulty, then economy
 */
-enum Offer { OFFER_UPGRADE, OFFER_DIFFICULTY, OFFER_ECONOMY };
+enum Offer { OFFER_UPGRADE, OFFER_DIFFICULTY, OFFER_ECONOMY, OFFER_CONTRACT };
 enum Difficulty { RECRUIT, VETERAN, NIGHTMARE };
 
 static CardDef const Choices[6] = {
@@ -611,9 +624,12 @@ static void Scale_Visceroids(void)
 	jp->FirepowerBias = Pro.BaseFire * fire;
 }
 
+static void Find_Trees(void);
+
 static void Setup_Done(void)
 {
 	Pro.Setup = 2;
+	Find_Trees();
 	if (Pro.BaseArmor == 0) Apply_Difficulty(Pro.Difficulty);
 	Scale_Visceroids();
 	Run.PhaseEnd = Frame + FIRST_CALM_SECONDS * Second;
@@ -698,12 +714,14 @@ static int Purity(Tracked const * t)
 // One bail of Tiberium is being paid out at a refinery.
 int Refinery_Bail(BuildingClass * refinery, TechnoClass * harvester, int bail)
 {
-	if (!Enabled || !Pro.Complex || bail <= 0) return bail;
+	if (!Enabled || bail <= 0) return bail;
+	if (!Pro.Complex) return Pro.Lab ? bail * 110 / 100 : bail;			// the Tiberium Lab works with either economy
 	Tracked * h = Track(harvester, false);
 	Tracked * r = Track(refinery, true);
 	int purity = Purity(h);
 	if (r != NULL && r->Upgrade == UP_PURIFIER) purity = max(purity, 100);
-	int paid = bail * purity / 100;
+	purity += 10 * ((Pro.Mutations & 1) != 0) + 10 * ((Pro.Mutations & 2) != 0) + 10 * ((Pro.Mutations & 4) != 0);	// mutated Tiberium is richer
+	int paid = bail * purity / 100 * (Pro.Lab ? 110 : 100) / 100;
 	if (r != NULL) {
 		if (r->Hot) paid /= 2;
 		r->Heat = min(r->Heat + HEAT_PER_BAIL, 150);
@@ -733,6 +751,17 @@ void Overflow(HouseClass * house, long lost)
 		CELL c = Random_Near(at, 3);
 		if (c != 0 && Can_Take_Tiberium(&Map[c])) { Place_Tiberium(&Map[c], 3); cells--; }
 	}
+}
+
+// The Commando's sniper round barely scratches anything but infantry (1/32 against a Visceroid's hide).
+// In a run his rifle hits everything as hard as it hits a man.
+int Hero_Damage(TechnoClass const * target, TechnoClass const * source, WarheadType warhead, int damage)
+{
+	if (!Enabled || damage <= 0 || source == NULL || Pro.Hero == TARGET_NONE || source != As_Techno(Pro.Hero)) return damage;
+	if (target->What_Am_I() == RTTI_INFANTRY) return damage;
+	unsigned mod = Warheads[warhead].Modifier[target->Techno_Type_Class()->Armor];
+	if (mod == 0 || mod >= 0x100) return damage;
+	return (int)min(30000L, (long)damage * 0x100 / mod);
 }
 
 int Scale_Damage(TechnoClass const * target, int damage)
@@ -808,7 +837,7 @@ static BuildingClass * Selected_Building(void)
 		if (found != NULL) return NULL;
 		found = b;
 	}
-	return found != NULL && (*found == STRUCT_REFINERY || Is_Silo(found)) ? found : NULL;
+	return found != NULL && (*found == STRUCT_REFINERY || Is_Silo(found) || *found == STRUCT_CONST) ? found : NULL;
 }
 
 static int Shop_Item(BuildingClass const * b, int slot)
@@ -818,10 +847,14 @@ static int Shop_Item(BuildingClass const * b, int slot)
 	return *b == STRUCT_REFINERY ? refinery[slot] : silo[slot];
 }
 
+static bool Buy_Investment(int slot);
+static void Fill_Yard_Shop(HudView & v);
+
 static bool Buy_Upgrade(int slot)
 {
 	BuildingClass * b = Selected_Building();
 	HouseClass * h = Player();
+	if (b != NULL && *b == STRUCT_CONST) return Buy_Investment(slot);
 	if (!Pro.Complex || b == NULL || h == NULL || slot < 0 || slot > 2) return false;
 	int up = Shop_Item(b, slot);
 	Tracked * t = Track(b, true);
@@ -837,6 +870,7 @@ static bool Buy_Upgrade(int slot)
 static void Fill_Shop(HudView & v)
 {
 	BuildingClass * b = Selected_Building();
+	if (b != NULL && *b == STRUCT_CONST) { Fill_Yard_Shop(v); return; }
 	if (!Pro.Complex || b == NULL) return;
 	Tracked * t = Track(b, false);
 	bool refinery = *b == STRUCT_REFINERY;
@@ -858,6 +892,267 @@ static void Fill_Shop(HudView & v)
 		v.ShopCost[i] = Upgrades[up].Cost;
 		v.ShopCount++;
 	}
+}
+
+/*
+** ---------------------------------------------------------------- mutations
+**
+** Every third bloom the Tiberium gains a trait it keeps for the rest of the run.
+*/
+enum Mutation { MUT_CORROSIVE = 1, MUT_VOLATILE = 2, MUT_CREEPING = 4, MUT_ALL = 7 };
+
+static char const * Mutation_Name(int m) { return m == MUT_CORROSIVE ? "Corrosive" : m == MUT_VOLATILE ? "Volatile" : "Creeping"; }
+
+static int Mutation_Count(void) { return ((Pro.Mutations & 1) != 0) + ((Pro.Mutations & 2) != 0) + ((Pro.Mutations & 4) != 0); }
+
+static void Mutate(void)
+{
+	if (Pro.Mutations == MUT_ALL) return;
+	int m;
+	do { m = 1 << Roll(0, 2); } while (Pro.Mutations & m);
+	Pro.Mutations |= m;
+	static char const * const what[8] = {"", "it now eats at buildings it touches", "Visceroids now burst when they die", "", "it now spreads faster toward your base"};
+	char text[128];
+	sprintf(text, "The Tiberium has mutated: %s, %s.", Mutation_Name(m), what[m]);
+	Tell(text, 10);
+}
+
+// Corrosive Tiberium damages player buildings standing next to it.
+static void Tick_Corrosion(void)
+{
+	if (!(Pro.Mutations & MUT_CORROSIVE) || Run.Phase != PHASE_BLOOM || Frame % (2 * Second) != 0) return;
+	HouseClass * h = Player();
+	for (int i = Buildings.Count() - 1; i >= 0; i--) {
+		BuildingClass * b = Buildings.Ptr(i);
+		if (b->House != h || b->IsInLimbo) continue;
+		CELL c = Coord_Cell(b->Center_Coord());
+		bool touching = false;
+		for (int y = -2; y <= 2 && !touching; y++) for (int x = -2; x <= 2 && !touching; x++) touching = Is_Tiberium(XY_Cell(Cell_X(c) + x, Cell_Y(c) + y));
+		if (touching) { int d = 6; b->Take_Damage(d, 0, WARHEAD_HE, NULL); }
+	}
+}
+
+/*
+** ---------------------------------------------------------------- clearing bounties
+**
+** Tiberium cleared close to your buildings pays a little; a blossom tree's whole field cleared pays well.
+*/
+enum { BOUNTY_PER_CELL = 4, BOUNTY_REACH = 10, FIELD_BOUNTY = 250, FIELD_XP = 30 };
+
+static bool Near_Base(CELL c, HouseClass * h)
+{
+	for (int i = 0; i < Buildings.Count(); i++) {
+		BuildingClass * b = Buildings.Ptr(i);
+		if (b->House == h && !b->IsInLimbo && Cells_Apart(Coord_Cell(b->Center_Coord()), c) <= BOUNTY_REACH) return true;
+	}
+	return false;
+}
+
+static void Tick_Bounties(void)
+{
+	if (Frame % Second != 0) return;
+	HouseClass * h = Player();
+	if (h == NULL) return;
+	// Near the base: count once a second, pay for what has gone.
+	long near_base = 0;
+	for (int y = 0; y < Map.MapCellHeight; y += 1) for (int x = 0; x < Map.MapCellWidth; x++) {
+		CELL c = XY_Cell(Map.MapCellX + x, Map.MapCellY + y);
+		if (Is_Tiberium(c) && Near_Base(c, h)) near_base++;
+	}
+	if (Pro.NearBaseSeen > near_base && Pro.NearBaseSeen - near_base < 60) {			// a sudden drop is a building lost, not clearing
+		long cleared = Pro.NearBaseSeen - near_base;
+		h->Refund_Money(cleared * BOUNTY_PER_CELL);
+		Pro.BountyPaid += cleared * BOUNTY_PER_CELL;
+	}
+	Pro.NearBaseSeen = near_base;
+	// Blossom fields: once a field around a tree is gone, it pays out until the tree grows it back.
+	for (int i = 0; i < Pro.TreeCount; i++) {
+		int n = 0;
+		for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) n += Is_Tiberium(XY_Cell(Cell_X(Pro.Trees[i]) + x, Cell_Y(Pro.Trees[i]) + y));
+		if (n == 0 && Pro.TreeField[i] > 3) {
+			h->Refund_Money(FIELD_BOUNTY);
+			Pro.BountyPaid += FIELD_BOUNTY;
+			Add_XP(FIELD_XP);
+			Tell("A blossom tree's field is cleared: $250 bounty.", 5);
+		}
+		Pro.TreeField[i] = n;
+	}
+}
+
+static void Find_Trees(void)
+{
+	Pro.TreeCount = 0;
+	for (int i = 0; i < Terrains.Count() && Pro.TreeCount < MAX_TREES; i++) {
+		TerrainClass * t = Terrains.Ptr(i);
+		if (t->IsActive && !t->IsInLimbo && t->Class->IsTiberiumSpawn) Pro.Trees[Pro.TreeCount++] = Coord_Cell(t->Center_Coord());
+	}
+}
+
+/*
+** ---------------------------------------------------------------- contracts
+**
+** When a bloom fades, three contracts are offered, or none. Each runs until the next bloom ends.
+*/
+enum ContractType { CON_NONE, CON_DELIVER, CON_CLEAR, CON_HUNT, CON_KEEP, CON_COUNT };
+
+static CardDef const Contracts[CON_COUNT] = {
+	{"B_NOCON", "No Contract", "Carry on", "Take no contract this time.", COMMON, 0},
+	{"B_DELIVER", "Delivery", "Refine Tiberium worth the target", "Refine the target amount before the next bloom ends. Pays cash.", COMMON, 0},
+	{"B_CLEAR", "Groundskeeper", "Clear Tiberium cells", "Clear the target number of Tiberium cells before the next bloom ends. Pays a free upgrade.", COMMON, 0},
+	{"B_HUNT", "Pest Control", "Kill Visceroids", "Kill the target number of Visceroids before the next bloom ends. Pays cash.", COMMON, 0},
+	{"B_KEEP", "Clean Yard", "Keep your yard clear", "No Tiberium within 6 cells of your Construction Yard until the next bloom ends. Pays a free upgrade.", RARE, 0},
+};
+
+static int Contract_Target(int type)
+{
+	int b = Run.Bloom;
+	switch (type) {
+		case CON_DELIVER: return 1200 + 300 * b;
+		case CON_CLEAR: return 30 + 5 * b;
+		case CON_HUNT: return 4 + b;
+		default: return 0;
+	}
+}
+
+static int Contract_Cash(int type) { return type == CON_DELIVER ? 600 + 200 * Run.Bloom : type == CON_HUNT ? 500 + 150 * Run.Bloom : 0; }
+
+static long Contract_Progress(void)
+{
+	HouseClass * h = Player();
+	switch (Pro.Contract) {
+		case CON_DELIVER: return h ? (long)h->HarvestedCredits - Pro.ContractStart : 0;
+		case CON_CLEAR: return Pro.Cleared - Pro.ContractStart;
+		case CON_HUNT: return Pro.Kills - Pro.ContractStart;
+		default: return 0;
+	}
+}
+
+static int Yard_Clean_Count(void)
+{
+	BuildingClass * yard = Yard();
+	if (yard == NULL) return 0;
+	CELL c = Coord_Cell(yard->Center_Coord());
+	int n = 0;
+	for (int y = -6; y <= 6; y++) for (int x = -6; x <= 6; x++) n += Is_Tiberium(XY_Cell(Cell_X(c) + x, Cell_Y(c) + y));
+	return n;
+}
+
+static void Offer_Contracts(void)
+{
+	if (Pro.OfferCount > 0) return;
+	int pool[4] = {CON_DELIVER, CON_CLEAR, CON_HUNT, CON_KEEP};
+	for (int i = 3; i > 0; i--) { int j = Roll(0, i); int s = pool[i]; pool[i] = pool[j]; pool[j] = s; }
+	Pro.OfferKind = OFFER_CONTRACT;
+	Pro.Offer[0] = pool[0]; Pro.Offer[1] = pool[1]; Pro.Offer[2] = pool[2]; Pro.Offer[3] = CON_NONE;
+	Pro.OfferCount = 4;
+	Pro.OfferSerial++;
+}
+
+static void Take_Contract(int type)
+{
+	HouseClass * h = Player();
+	Pro.Contract = type;
+	Pro.ContractTarget = Contract_Target(type);
+	Pro.ContractBroken = false;
+	Pro.ContractEndBloom = Run.Bloom + 1;
+	Pro.ContractStart = type == CON_DELIVER ? (h ? (long)h->HarvestedCredits : 0) : type == CON_CLEAR ? Pro.Cleared : type == CON_HUNT ? Pro.Kills : 0;
+	if (type != CON_NONE) {
+		char text[96];
+		sprintf(text, "Contract taken: %s.", Contracts[type].Name);
+		Tell(text, 5);
+	}
+}
+
+static void Pay_Contract(bool won)
+{
+	HouseClass * h = Player();
+	int type = Pro.Contract;
+	Pro.Contract = CON_NONE;
+	if (!won) { Tell("Contract failed.", 5); return; }
+	Pro.ContractsWon++;
+	if (Contract_Cash(type) > 0 && h != NULL) {
+		h->Refund_Money(Contract_Cash(type));
+		char text[64];
+		sprintf(text, "Contract complete: $%d.", Contract_Cash(type));
+		Tell(text, 6);
+	} else {
+		Pro.Queued++;
+		Tell("Contract complete: a free upgrade.", 6);
+	}
+}
+
+static void Tick_Contract(void)
+{
+	if (Pro.Contract == CON_NONE || Frame % Second != 0) return;
+	if (Pro.Contract == CON_KEEP) {
+		if (Yard_Clean_Count() > 0) { Pro.ContractBroken = true; Pay_Contract(false); return; }
+	} else if (Contract_Progress() >= Pro.ContractTarget) {
+		Pay_Contract(true);
+		return;
+	}
+	// Ends with the bloom after the one it was taken before.
+	if (Run.Bloom >= Pro.ContractEndBloom && Run.Phase == PHASE_CALM) Pay_Contract(Pro.Contract == CON_KEEP);
+}
+
+static void Contract_Line(char * out, int size)
+{
+	if (Pro.Contract == CON_NONE) return;
+	if (Pro.Contract == CON_KEEP) _snprintf(out, size, "Contract: keep your yard clear");
+	else _snprintf(out, size, "Contract: %s %ld / %d", Contracts[Pro.Contract].Name, min(Contract_Progress(), (long)Pro.ContractTarget), Pro.ContractTarget);
+}
+
+/*
+** ---------------------------------------------------------------- investments, bought with the Construction Yard selected
+*/
+enum { BOND_COST = 1500, BOND_PAY = 250, BOND_TERM = 8, LAB_COST = 2500 };
+
+static void Pay_Bonds(void)
+{
+	HouseClass * h = Player();
+	if (h == NULL) return;
+	int paid = 0;
+	for (int i = 0; i < MAX_BONDS; i++) if (Pro.Bonds[i] > 0) { Pro.Bonds[i]--; paid += BOND_PAY; }
+	if (paid) {
+		h->Refund_Money(paid);
+		char text[64];
+		sprintf(text, "Bonds pay out: $%d.", paid);
+		Tell(text, 5);
+	}
+}
+
+static int Bonds_Held(void) { int n = 0; for (int i = 0; i < MAX_BONDS; i++) n += Pro.Bonds[i] > 0; return n; }
+
+static bool Buy_Investment(int slot)
+{
+	HouseClass * h = Player();
+	if (h == NULL) return false;
+	if (slot == 0) {
+		if (Bonds_Held() >= MAX_BONDS || h->Available_Money() < BOND_COST) return false;
+		h->Spend_Money(BOND_COST);
+		for (int i = 0; i < MAX_BONDS; i++) if (Pro.Bonds[i] == 0) { Pro.Bonds[i] = BOND_TERM; break; }
+		Tell("Bond bought: $250 after each of the next 8 blooms.", 6);
+		return true;
+	}
+	if (slot == 1) {
+		if (Pro.Lab || h->Available_Money() < LAB_COST) return false;
+		h->Spend_Money(LAB_COST);
+		Pro.Lab = true;
+		Tell("Tiberium Lab funded: refineries pay 10% more.", 6);
+		return true;
+	}
+	return false;
+}
+
+static void Fill_Yard_Shop(HudView & v)
+{
+	strcpy(v.ShopTitle, "INVESTMENTS");
+	sprintf(v.ShopNote, "Bonds %d / %d   Lab %s", Bonds_Held(), (int)MAX_BONDS, Pro.Lab ? "funded" : "not funded");
+	sprintf(v.ShopItem[0], "Bond: $250 after each of 8 blooms");
+	v.ShopCost[0] = Bonds_Held() < MAX_BONDS ? BOND_COST : 0;
+	if (v.ShopCost[0] == 0) strcpy(v.ShopItem[0], "Bonds: the most you can hold");
+	sprintf(v.ShopItem[1], Pro.Lab ? "Tiberium Lab: refineries pay 10%% more" : "Tiberium Lab: refineries pay 10%% more");
+	v.ShopCost[1] = Pro.Lab ? 0 : LAB_COST;
+	v.ShopCount = 2;
 }
 
 /*
@@ -947,6 +1242,8 @@ static void Hud_Send(void)
 	long cells = (long)Map.MapCellWidth * Map.MapCellHeight;
 	sprintf(v.Field, "Tiberium covers %ld%%", cells ? Pro.TiberiumSeen * 100 / cells : 0);
 	strcpy(v.PowerName, "Scorch");
+	for (int m = 1; m <= 4; m <<= 1) if (Pro.Mutations & m) sprintf(v.Curse + strlen(v.Curse), "%s%s", v.Curse[0] ? ", " : "", Mutation_Name(m));
+	Contract_Line(v.Banked, sizeof(v.Banked));
 	v.PowerSeconds = Pro.Hero == TARGET_NONE ? -1 : max(0L, (Pro.PowerReady - Frame + Second - 1) / Second);
 	v.AlertDir = -1;
 	HouseClass * h = Player();
@@ -955,17 +1252,25 @@ static void Hud_Send(void)
 		v.OfferSerial = Pro.OfferSerial;
 		v.CardCount = Pro.OfferCount;
 		bool setup = Pro.OfferKind != OFFER_UPGRADE;
-		strcpy(v.Title, Pro.OfferKind == OFFER_DIFFICULTY ? "CHOOSE A DIFFICULTY" : Pro.OfferKind == OFFER_ECONOMY ? "CHOOSE AN ECONOMY" : "CHOOSE AN UPGRADE");
+		bool contract = Pro.OfferKind == OFFER_CONTRACT;
+		strcpy(v.Title, Pro.OfferKind == OFFER_DIFFICULTY ? "CHOOSE A DIFFICULTY" : Pro.OfferKind == OFFER_ECONOMY ? "CHOOSE AN ECONOMY" : contract ? "CHOOSE A CONTRACT" : "CHOOSE AN UPGRADE");
 		v.RerollCost = !setup && Pro.Rerolls < 10 ? Reroll_Cost() : 0;
 		v.BanishCost = setup ? 0 : BANISH_COST;
 		for (int i = 0; i < Pro.OfferCount; i++) {
-			CardDef const & d = setup ? Choices[Pro.Offer[i]] : Cards[Pro.Offer[i]];
+			CardDef const & d = contract ? Contracts[Pro.Offer[i]] : setup ? Choices[Pro.Offer[i]] : Cards[Pro.Offer[i]];
 			HudCard & c = v.Cards[i];
 			strncpy(c.Asset, d.Asset, sizeof(c.Asset) - 1);
 			strncpy(c.Name, d.Name, sizeof(c.Name) - 1);
 			strncpy(c.Effect, d.Effect, sizeof(c.Effect) - 1);
 			strncpy(c.Desc, d.Desc, sizeof(c.Desc) - 1);
-			c.Rarity = setup ? 5 : d.Rare;
+			c.Rarity = contract ? d.Rare : setup ? 5 : d.Rare;
+			if (contract) {
+				int type = Pro.Offer[i], target = Contract_Target(type), cash = Contract_Cash(type);
+				if (type == CON_DELIVER) sprintf(c.Effect, "Refine $%d: pays $%d", target, cash);
+				else if (type == CON_CLEAR) sprintf(c.Effect, "Clear %d cells: free upgrade", target);
+				else if (type == CON_HUNT) sprintf(c.Effect, "Kill %d Visceroids: pays $%d", target, cash);
+				else if (type == CON_KEEP) strcpy(c.Effect, "Keep 6 cells clear: free upgrade");
+			}
 		}
 	}
 	Fill_Shop(v);
@@ -996,7 +1301,10 @@ bool Pause_Tick(void)
 	}
 	if (Pro.OfferCount > 0) {
 		int pick = Poll(Pro.OfferSerial);
-		if (Pro.OfferKind != OFFER_UPGRADE) { if (pick >= 0 && pick < Pro.OfferCount) Pick_Choice(pick); }
+		if (Pro.OfferKind == OFFER_CONTRACT) {
+			if (pick >= 0 && pick < Pro.OfferCount) { Take_Contract(Pro.Offer[pick]); Pro.OfferCount = 0; Pro.OfferKind = OFFER_UPGRADE; Pro.OfferSerial++; }
+		}
+		else if (Pro.OfferKind != OFFER_UPGRADE) { if (pick >= 0 && pick < Pro.OfferCount) Pick_Choice(pick); }
 		else if (pick == HUD_REROLL) Reroll();
 		else if (pick >= HUD_BANISH && pick < HUD_BANISH + 4) Banish(pick - HUD_BANISH);
 		else if (pick >= 0 && pick < Pro.OfferCount) Pick(pick);
@@ -1080,9 +1388,16 @@ static void Tick_Setup(void)
 	else if (Frame - Pro.SetupSince > 20 * Second) Setup_Done();
 }
 
+static void On_Bloom_Begins(void)
+{
+	if (Run.Bloom % 3 == 0) Mutate();
+}
+
 static void Start(void)
 {
 	Run.Started = true;
+	// Only blooms spread Tiberium: the game's own spreading between them would bury the base. Fields still thicken.
+	Special.IsTSpread = false;
 	Run.Phase = PHASE_CALM;
 	Run.PhaseEnd = 0x7FFFFFFF;				// set once the start choices are made
 	// The Visceroids are everyone's enemy.
@@ -1124,19 +1439,22 @@ void AI(void)
 	if (Pro.Setup < 2) { Tick_Setup(); return; }
 	Tick_Progress();
 	Tick_Economy();
+	Tick_Corrosion();
+	Tick_Bounties();
+	Tick_Contract();
 	if (Run.Phase == PHASE_CALM) {
 		if (Frame >= Run.PhaseEnd) Begin_Bloom();
 		return;
 	}
 
 	// Blooming: a few spreads a second from each source, more with every bloom.
-	int per_second = max(1, (1 + Run.Bloom / 2) * (10 - 2 * Pro.Stacks[CARD_THIN]) * SpreadPercent[Pro.Difficulty] / 1000);
+	int per_second = max(1, (1 + Run.Bloom / 3) * (10 - 2 * Pro.Stacks[CARD_THIN]) * SpreadPercent[Pro.Difficulty] * (Pro.Mutations & 4 ? 15 : 10) / 10000);
 	if (Frame >= Run.NextSpread) {
-		Run.NextSpread = Frame + max(1, Second / per_second);
+		Run.NextSpread = Frame + max(1, Second * 3 / 2 / per_second);		// one spread every 1.5 s per source in the first blooms
 		for (int i = 0; i < Run.SourceCount; i++) Spread_From(Run.Sources[i], Target_For(Run.Sources[i]));
 	}
-	if (Run.Bloom >= 2 && Frame >= Run.NextSpore) {
-		Run.NextSpore = Frame + SPORE_SECONDS * Second;
+	if (Run.Bloom >= 3 && Frame >= Run.NextSpore) {
+		Run.NextSpore = Frame + (Pro.Mutations & 4 ? 6 : SPORE_SECONDS) * Second;
 		for (int i = 0; i < Run.SourceCount; i++) Spore_From(Run.Sources[i], Target_For(Run.Sources[i]));
 	}
 	if (Frame >= Run.NextBirth) {
@@ -1147,6 +1465,8 @@ void AI(void)
 		Run.Phase = PHASE_CALM;
 		Run.PhaseEnd = Frame + (CALM_SECONDS + 10 * Pro.Stacks[CARD_WARNING]) * Second;
 		Tell("The bloom fades.", 6);
+		Pay_Bonds();
+		if (Pro.Contract == CON_NONE && Hud_Driving()) Offer_Contracts();
 	}
 }
 
@@ -1221,6 +1541,28 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 		_snprintf(out, size, "%d cells from the middle", d);
 		return d <= a;
 	}
+	if (!strcmp(cmd, "mutate")) { if (a) Pro.Mutations |= a; else Mutate(); _snprintf(out, size, "%d", Pro.Mutations); return 1; }
+	if (!strcmp(cmd, "expect_mutations")) { _snprintf(out, size, "%d (bits %d)", Mutation_Count(), Pro.Mutations); return Mutation_Count() == a; }
+	if (!strcmp(cmd, "tibnext")) {			// Tiberium in every free cell around the test building
+		BuildingClass * b = As_Building(TestBuilt);
+		if (b == NULL) return 0;
+		CELL c = Coord_Cell(b->Center_Coord());
+		int n = 0;
+		for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) { CellClass & cell = Map[XY_Cell(Cell_X(c) + x, Cell_Y(c) + y)]; if (Can_Take_Tiberium(&cell)) { Place_Tiberium(&cell, 6); n++; } }
+		_snprintf(out, size, "%d", n);
+		return n > 0;
+	}
+	if (!strcmp(cmd, "expect_hurt")) { BuildingClass * b = As_Building(TestBuilt); _snprintf(out, size, "%d/%d", b ? b->Strength : -1, b ? b->Class->MaxStrength : -1); return b != NULL && (b->Strength < b->Class->MaxStrength) == (a != 0); }
+	if (!strcmp(cmd, "clearnear")) { BuildingClass * b = As_Building(TestBuilt); if (b) Clear_Around(Coord_Cell(b->Center_Coord()), 3); return b != NULL; }
+	if (!strcmp(cmd, "expect_bounty")) { _snprintf(out, size, "%ld", Pro.BountyPaid); return Pro.BountyPaid >= a; }
+	if (!strcmp(cmd, "expect_contract_offer")) { _snprintf(out, size, "kind=%d count=%d", Pro.OfferKind, Pro.OfferCount); return Pro.OfferKind == OFFER_CONTRACT && Pro.OfferCount == 4; }
+	if (!strcmp(cmd, "contract")) { Take_Contract(a); return 1; }
+	if (!strcmp(cmd, "expect_contract")) { _snprintf(out, size, "contract=%d won=%d progress=%ld/%d", Pro.Contract, Pro.ContractsWon, Contract_Progress(), Pro.ContractTarget); return Pro.Contract == a && Pro.ContractsWon >= b; }
+	if (!strcmp(cmd, "addkills")) { Pro.Kills += a; return 1; }
+	if (!strcmp(cmd, "selectyard")) { TestBuilt = Yard() ? Yard()->As_Target() : TARGET_NONE; return TestBuilt != TARGET_NONE; }
+	if (!strcmp(cmd, "expect_bonds")) { _snprintf(out, size, "bonds=%d lab=%d", Bonds_Held(), Pro.Lab); return Bonds_Held() == a && Pro.Lab == (b != 0); }
+	if (!strcmp(cmd, "endbloom")) { Run.PhaseEnd = Frame; return Run.Phase == PHASE_BLOOM; }
+	if (!strcmp(cmd, "expect_money")) { HouseClass * h = Player(); _snprintf(out, size, "%ld", h ? h->Available_Money() : -1); return h != NULL && h->Available_Money() >= a; }
 	if (!strcmp(cmd, "expect_daily")) { _snprintf(out, size, "%lu", Pro.DailySeed); return (Pro.DailySeed != 0) == (a != 0); }
 	if (!strcmp(cmd, "roll")) { _snprintf(out, size, "%d", Roll(0, 1000000)); return 1; }
 	if (!strcmp(cmd, "expect_economy")) { _snprintf(out, size, "complex=%d difficulty=%d", Pro.Complex, Pro.Difficulty); return Pro.Complex == (a != 0) && Pro.Difficulty == b; }

@@ -1,0 +1,12 @@
+# args: --frames 400
+# Corrosive Tiberium eats at a building it touches during a bloom.
+0 hud 1
+1 skipsetup
+2 deploy
+60 build 1 6
+62 tibnext
+63 mutate 1
+64 expect_mutations 1
+65 expect_hurt 0
+66 bloom
+250 expect_hurt 1

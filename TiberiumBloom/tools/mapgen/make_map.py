@@ -35,7 +35,7 @@ def generate(seed):
     count = 12
     for k in range(count):
         a = 2 * math.pi * k / count + rnd.uniform(-0.18, 0.18)
-        r = rnd.uniform(17, 26)
+        r = rnd.uniform(21, 27)
         x, y = int(round(CX + r * math.cos(a))), int(round(CY + r * math.sin(a)))
         for dx, dy in ((0, 0), (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, -1)):
             if free(x + dx, y + dy, 1, 1, 2):
@@ -44,7 +44,18 @@ def generate(seed):
                 take(x, y, 1, 1)
                 blossoms.append((x, y))
                 break
-    # A field of Tiberium around each, thicker near the tree.
+    # One plain field just outside the base for the first harvests. It has no tree, so it never blooms.
+    a = rnd.uniform(0, 2 * math.pi)
+    hx, hy = int(round(CX + 14 * math.cos(a))), int(round(CY + 14 * math.sin(a)))
+    home = []
+    for j in range(hy - 3, hy + 4):
+        for i in range(hx - 3, hx + 4):
+            if math.hypot(i - hx, j - hy) <= 2.8 and X0 <= i < X0 + W and Y0 <= j < Y0 + H and cell(i, j) not in used:
+                overlay[cell(i, j)] = 'ti%d' % rnd.randint(1, 12)
+                home.append(cell(i, j))
+    for j in range(hy - 4, hy + 5):
+        for i in range(hx - 4, hx + 5): used.add(cell(i, j))
+    # A field of Tiberium around each blossom tree, thicker near the tree.
     for bx, by in blossoms:
         reach = rnd.uniform(2.6, 3.8)
         for j in range(by - 4, by + 5):
@@ -67,10 +78,10 @@ def generate(seed):
         terrain[cell(x, y)] = rnd.choice(TREE_CLUMP if clump else TREE_SINGLE)
         take(x, y, w, h)
         placed += 1
-    return blossoms, terrain, overlay
+    return blossoms, terrain, overlay, home
 
 def write(seed):
-    blossoms, terrain, overlay = generate(seed)
+    blossoms, terrain, overlay, home = generate(seed)
     starts = [cell(CX, CY), cell(CX + 2, CY + 2)]		# the mod builds the base in the middle whichever is used
     lines = ['[TiberiumBloom]', 'Version=1', '', '[Basic]', 'Name=Tiberium Bloom', 'Author=Dr Sharkie', 'CarryOverCap=-1', 'CarryOverMoney=0',
              'Theme=No Theme', 'Percent=100', 'Player=GoodGuy', 'BuildLevel=1', 'SoloMission=False', '',
@@ -102,7 +113,7 @@ def write(seed):
             tga += bytes((b, g, r, 255))
     (out / (NAME + '.tga')).write_bytes(bytes(tga))
     (out / (NAME + '.json')).write_text(json.dumps({'MapTileX': X0, 'MapTileY': Y0, 'MapTileWidth': W, 'MapTileHeight': H, 'Theater': 'TEMPERATE', 'Waypoints': starts}, separators=(',', ':')))
-    print('%d blossom trees, %d Tiberium cells, %d trees -> %s' % (len(blossoms), len(overlay), len(terrain) - len(blossoms), out / (NAME + '.ini')))
+    print('%d blossom trees, %d Tiberium cells (%d in the home field), %d trees -> %s' % (len(blossoms), len(overlay), len(home), len(terrain) - len(blossoms), out / (NAME + '.ini')))
     return len(blossoms)
 
 if __name__ == '__main__':
