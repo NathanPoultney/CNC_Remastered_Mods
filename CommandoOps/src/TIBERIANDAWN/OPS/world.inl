@@ -403,7 +403,6 @@ static bool Job_Done(Contract const & j)
 	return false;
 }
 
-static void Slow_Motion(int seconds_x10);
 
 static void Officers_And_Jobs(HouseClass * player)
 {
@@ -415,7 +414,6 @@ static void Officers_And_Jobs(HouseClass * player)
 		char text[128];
 		sprintf(text, "%s is dead. %d of %d %s officers eliminated.", o.Name, OfficersDead, OfficerCount, Side_Name(Foe));
 		Tell(text, 5);
-		Slow_Motion(20);
 	}
 	for (int k = 0; k < MAX_JOBS; k++) {
 		Contract & j = Jobs[k];
@@ -436,7 +434,6 @@ static void Officers_And_Jobs(HouseClass * player)
 		sprintf(text, "Every %s officer is dead. The war is yours. You win!", Side_Name(Foe));
 		Tell(text, 12);
 		Speak(VOX_ACCOMPLISHED, player);
-		Slow_Motion(40);
 	}
 	// Remind where the jobs are now and then.
 	if (Frame >= NextPing) {

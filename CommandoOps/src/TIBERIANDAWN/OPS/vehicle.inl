@@ -89,7 +89,6 @@ static void Get_In(TechnoClass * v, HouseClass * player)
 	char text[96];
 	sprintf(text, "In the %s. Left mouse fires, right mouse the second weapon. E to get out.", Name_Of(v));
 	Tell(text, 4);
-	CameraAt = 0;
 }
 
 // Out of the ride, on the ground beside it. 'forced': it blew up, so wherever there is room.
@@ -120,7 +119,6 @@ static bool Get_Out(bool forced)
 		f->Assign_Mission(MISSION_GUARD);
 		f->Commence();
 	}
-	CameraAt = 0;
 	return true;
 }
 
@@ -312,8 +310,7 @@ static bool Ride_AI(HouseClass * player)
 			delete Hero;
 			Hero = NULL;
 		}
-		CameraAt = 0;
-		Landing = false;
+			Landing = false;
 		return false;
 	}
 	RideLast = v->Center_Coord();

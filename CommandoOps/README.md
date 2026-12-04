@@ -41,7 +41,7 @@ weapon's own range, rate and accuracy. Tanks run soldiers over. Helicopters clim
 see further, and land with E. If the ride is destroyed the Commando crawls out hurt. A vehicle that hits the Commando
 knocks him aside instead of squashing him.
 
-Air support and officer kills play in slow motion for a moment as they land.
+Air support you call in plays in slow motion for a moment as it lands.
 
 ## The controls test
 
@@ -51,7 +51,7 @@ Air support and officer kills play in slow motion for a moment as they land.
 | Left mouse button (hold) | Fire toward the cursor. Tracer rounds fly until they hit something. |
 | 1 2 3 4, Q | Pistol, SMG, assault rifle, sniper rifle; Q picks the next one |
 | Right mouse button or G | Throw a grenade toward the cursor. It arcs over walls; the further the cursor from the centre, the further it goes. |
-| F5 | Camera: follows smoothly (moves only when he nears the screen's edge), follows tightly, free |
+| F5 | Camera: follows smoothly (eases after him and looks a little ahead; `CameraLerp`, `CameraLead`, `CameraBox` tune it), follows tightly, free |
 | F6 | Sight: line of sight (out of sight goes dark), explored ground stays open, off (the game's own) |
 | F7 | Hand the mouse to the game (sidebar, menus) and back. Esc hands it over too; W A S D takes it back. |
 
@@ -69,7 +69,7 @@ and cash. Every enemy killed pays a $100 bounty.
 
 Accuracy falls off with distance: the pistol hits 95% out to the usual infantry range of two cells, down to 55% at its
 full range of nine. Sniper rifles barely fall off, machine guns most. Firing on the move costs 15%. Enemy fire at the
-Commando follows the same rules. Every ranged enemy reaches further than in the original game: infantry 3.5 times,
+Commando follows the same rules. Every ranged enemy reaches further than in the original game: infantry 3.5 times (flamethrowers and chem troopers keep their own reach),
 vehicles twice and buildings 1.5 times. Enemies only fire with a clear line of sight. The Commando takes 35% damage and
 comes back 3 seconds after dying. Destroying every enemy does not end the match: quit from the menu.
 

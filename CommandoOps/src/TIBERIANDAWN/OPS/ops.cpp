@@ -37,7 +37,8 @@ static struct Tuning {
 	int GrenadeRange;			// leptons, with the cursor at the window's edge
 	int GrenadeDamage, GrenadeRate;
 	int Cash, Bounty;			// starting cash; paid per enemy killed
-	int CameraBox, CameraEvery;	// smooth camera: leptons the Commando may stray from its centre; frames between moves
+	int CameraBox;				// smooth camera: leptons off its target it may sit without moving
+	int CameraLerp, CameraLead;	// percent of the gap closed each frame; frames of his motion it looks ahead
 	int Officers;				// the war: enemy officers to kill, besides their general
 	int PatrolEvery, PatrolCap;	// frames between patrols leaving each base; most patrol soldiers out per side
 	int SlowMo;					// slow motion runs the game this many times slower
@@ -184,8 +185,9 @@ void Read_Scenario(char const * ini_buffer)
 		Tune.GrenadeRate = Ini_Int(ini_buffer, "GrenadeRate", 3 * Second / 2);
 		Tune.Cash = Ini_Int(ini_buffer, "Cash", 0);
 		Tune.Bounty = Ini_Int(ini_buffer, "Bounty", 100);
-		Tune.CameraBox = Ini_Int(ini_buffer, "CameraBox", 0x0180);
-		Tune.CameraEvery = Ini_Int(ini_buffer, "CameraEvery", 3);
+		Tune.CameraBox = Ini_Int(ini_buffer, "CameraBox", 0x0018);
+		Tune.CameraLerp = max(5, min(100, Ini_Int(ini_buffer, "CameraLerp", 20)));
+		Tune.CameraLead = Ini_Int(ini_buffer, "CameraLead", 8);
 		StartCell = (CELL)Ini_Int(ini_buffer, "Start", 0);
 		Tune.Officers = Ini_Int(ini_buffer, "Officers", 5);
 		Tune.PatrolEvery = Ini_Int(ini_buffer, "PatrolEvery", 45 * Second);
@@ -305,13 +307,20 @@ bool Sight_Blocked(TechnoClass const * shooter, TARGET target)
 	return !Clear_Line(shooter->Center_Coord(), object->Center_Coord());
 }
 
-// Ranges fit a screen you can see across: soldiers fire 3.5 times as far, vehicles twice, defences half as far again.
+// Ranges fit a screen you can see across: soldiers fire 3.5 times as far (not flamethrowers or chem sprayers), vehicles
+// twice (not flame tanks), defences and aircraft half as far again.
 int Weapon_Range(TechnoClass const * shooter, int range)
 {
 	if (!Enabled || shooter == NULL || range <= 0) return range;
 	switch (shooter->What_Am_I()) {
-		case RTTI_INFANTRY: return min(range * 7 / 2, 0x0900);
-		case RTTI_UNIT: return min(range * 2, 0x0A00);
+		case RTTI_INFANTRY: {
+			WeaponType w = ((InfantryClass const *)shooter)->Class->Primary;
+			if (w == WEAPON_FLAMETHROWER || w == WEAPON_CHEMSPRAY) return range;	// flamers and chem troopers keep the game's own reach
+			return min(range * 7 / 2, 0x0900);
+		}
+		case RTTI_UNIT:
+			if (((UnitClass const *)shooter)->Class->Primary == WEAPON_FLAME_TONGUE) return range;	// flame tanks too
+			return min(range * 2, 0x0A00);
 		case RTTI_BUILDING: return min(range * 3 / 2, 0x0A00);
 		case RTTI_AIRCRAFT: return min(range * 3 / 2, 0x0A00);
 		default: return range;
@@ -842,10 +851,13 @@ static bool Aim(COORDINATE & at, bool & exact)
 }
 
 /*
-** The game moves its camera only when told, and only once a game frame (15 a second), so following every step looks
-** jittery. Smooth mode lets the Commando move about a box in the middle of the screen with the camera still, and only
-** when he leaves it moves the camera, a few frames' walk ahead of him, at most 5 times a second.
+** The game moves its camera only when told, at most once a game frame (15 a second). Smooth mode eases the camera
+** toward a point a little ahead of where the Commando is heading: each frame it covers CameraLerp percent of the gap,
+** so it speeds up and slows down gently instead of jumping. It sits still while he stands still.
 */
+static int CamX, CamY;				// smooth camera centre, in 1/16ths of a lepton
+static int VelX, VelY;				// his motion, smoothed, 1/16ths of a lepton a frame
+static COORDINATE LastBody;
 static void Camera(HouseClass * player)
 {
 	if (CameraMode == CAMERA_FREE) return;
@@ -854,15 +866,26 @@ static void Camera(HouseClass * player)
 		if (c != LastCamera) { Ops_Center_Camera(player, c); LastCamera = c; }
 		return;
 	}
-	if (CameraAt == 0) { CameraAt = c; Ops_Center_Camera(player, c); CameraSent = Frame; return; }
-	int box = Tune.CameraBox;
-	int dx = Coord_X(c) - Coord_X(CameraAt), dy = Coord_Y(c) - Coord_Y(CameraAt);
-	if (abs(dx) <= box && abs(dy) <= box) return;
-	if (Frame - CameraSent < Tune.CameraEvery) return;
-	// Recentre a little past the Commando, in the direction he is going, so the next move is a while off.
-	int lead = box / 2;
-	int lx = dx > box ? lead : (dx < -box ? -lead : 0), ly = dy > box ? lead : (dy < -box ? -lead : 0);
-	CameraAt = XY_Coord(Coord_X(c) + lx, Coord_Y(c) + ly);
+	int mx = (Coord_X(c) - Coord_X(LastBody)) * 16, my = (Coord_Y(c) - Coord_Y(LastBody)) * 16;
+	if (CameraAt == 0 || abs(mx) > 0x0200 * 16 || abs(my) > 0x0200 * 16) {		// start, respawn, teleport: snap
+		CamX = Coord_X(c) * 16; CamY = Coord_Y(c) * 16;
+		VelX = VelY = 0;
+		LastBody = CameraAt = c;
+		Ops_Center_Camera(player, c);
+		CameraSent = Frame;
+		return;
+	}
+	LastBody = c;
+	VelX += (mx - VelX) / 4;
+	VelY += (my - VelY) / 4;
+	int tx = Coord_X(c) * 16 + VelX * Tune.CameraLead, ty = Coord_Y(c) * 16 + VelY * Tune.CameraLead;
+	int dx = tx - CamX, dy = ty - CamY;
+	if (abs(dx) <= Tune.CameraBox * 16 && abs(dy) <= Tune.CameraBox * 16) return;	// close enough: hold still
+	CamX += dx * Tune.CameraLerp / 100;
+	CamY += dy * Tune.CameraLerp / 100;
+	COORDINATE want = XY_Coord(CamX / 16, CamY / 16);
+	if (Distance(want, CameraAt) < 3) return;
+	CameraAt = want;
 	Ops_Center_Camera(player, CameraAt);
 	CameraSent = Frame;
 }
