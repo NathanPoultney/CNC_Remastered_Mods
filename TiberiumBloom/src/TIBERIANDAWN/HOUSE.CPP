@@ -1722,6 +1722,7 @@ void HouseClass::Harvested(unsigned tiberium)
 
 	Tiberium += tiberium;
 	if (Tiberium > Capacity) {
+		Bloom::Overflow(this, Tiberium - Capacity);		// BLOOM: Complex Economy spills it
 		Tiberium = Capacity;
 		IsMaxedOut = true;
 	}

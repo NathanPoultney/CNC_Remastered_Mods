@@ -100,6 +100,7 @@
 ** New sidebar for GlyphX multiplayer. ST - 3/26/2019 12:24PM
 */
 #include "SidebarGlyphx.h"
+#include "BLOOM/bloom.h"
 
 
 enum SAMState {
@@ -4509,6 +4510,7 @@ int BuildingClass::Mission_Harvest(void)
 				FootClass * techno = Attached_Object();
 				if (techno) {
 					int bail = techno->Offload_Tiberium_Bail();
+					bail = Bloom::Refinery_Bail(this, techno, bail);		// BLOOM: purity and heat
 
 					if (bail) {
 						House->Harvested(bail);

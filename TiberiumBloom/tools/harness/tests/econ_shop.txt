@@ -1,0 +1,18 @@
+# args: --frames 300
+1 god 1
+2 deploy
+3 complex 1
+0 hud 1
+1 skipsetup
+60 cash 5000
+61 build 0 4
+62 select
+70 shop 1
+80 expect_upgrade 2
+81 bail 100 0
+82 expect_paid 100
+90 build 1 9
+91 select
+100 shop 0
+110 expect_upgrade 4
+111 expect_damage 50

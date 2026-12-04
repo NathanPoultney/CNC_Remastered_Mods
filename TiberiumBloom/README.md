@@ -29,16 +29,47 @@ In development: nothing is playable yet.
 
 Singleplayer only.
 
-### Economy
-Tiberium is both the money and the enemy, so the economy is built around that.
+### Start of a run
+After the difficulty screen (Recruit, Veteran, Nightmare), players pick an economy:
 
+| Choice | What it is |
+|---|---|
+| Original Economy | Refineries and silos work as they always have. |
+| Complex Economy | Adds the refinery and silo mechanics below. |
+
+Both keep the economy upgrade cards and the stock market. Without the overlay, a run starts on Veteran with Original Economy.
+
+### Complex Economy
+| Mechanic | How it works |
+|---|---|
+| Purity | Each harvester load is graded by how dense the Tiberium it lifted was: 70% for the thinnest up to 125% for the densest. |
+| Refinery heat | Every unload heats the refinery. Past 100% it overheats and pays half until it cools under 40%. Two full loads close together are enough, so spreading harvesters across refineries pays. |
+| Refinery upgrades | One per refinery, bought on the overlay with the refinery selected: Coolant Loop (cools twice as fast), Purifier (low-grade loads sell as standard) or Storage Tanks (+1000 storage). |
+| Silo upgrades | One per silo: Reinforced (takes half damage) or Pressurised (+50% storage, bursts into Tiberium if destroyed). |
+| Silo network | Each silo next to another holds 10% more, for up to two neighbours. |
+| Overflow | Credits that do not fit spill back onto the ground as Tiberium around the refinery. |
+
+### Economy for everyone
 | Idea | How it works |
 |---|---|
-| Purity | Tiberium earns more the denser and more mutated it is. The richest fields are the ones hatching Visceroids and creeping at your base. |
 | Contracts | Between blooms, pick one of three short contracts, such as "deliver 3,000 credits of Tiberium in 60 s" or "clear 40 cells near the north tree", each paying cash or a card. |
-| Silos that matter | Storage caps the bank. Overflow spills and seeds new Tiberium beside the refinery. |
 | Clearing bounties | Burning or scrubbing Tiberium near your base pays a small bounty; clearing a blossom tree's field pays a large one. |
 | Investments | Buildings that pay back over time, such as a Tiberium Lab that refines slower but at a higher price. |
+| Economy cards | Cards like War Chest and Visceroid Bounty, as in Antpocalypse. |
+
+### Walls
+Walling the base off is not a safe answer. Spreading Tiberium that is blocked by a wall facing the base eats into it: sandbags give way quickly, concrete holds out longer, nothing lasts forever. From the second bloom, dense fields also throw a spore every 10 seconds up to 4 cells further toward the base, which can land behind a wall.
+
+### Side missions
+Like Antpocalypse's objectives, one at a time between blooms, each waiting safely until your units arrive:
+
+| Mission | What you do |
+|---|---|
+| Evacuation | Civilians in a village being overrun; bring them back to your base. |
+| Rescue | A stranded team inside a growing field; reach them before it closes in. |
+| Sample run | An Engineer takes a sample from a mutated field and brings it home, for a rare card. |
+| Hold the lab | Keep a research station standing through a bloom. |
+| Clear the road | Clear Tiberium off a road so a supply convoy can reach you. |
 
 ### Stock market (optional)
 A Market panel on a hotkey, in the same overlay as the cards. Players who never open it lose nothing.
@@ -66,19 +97,19 @@ The renderer and its shaders are not part of EA's open source release, so there 
 Cycling the Tiberium growth frames was tried and dropped: it looked like crystals popping in and out, not a glow.
 
 ### Phases
-1. Tiberian Dawn source building unchanged, with the test harness. **Build done**: the DLL has the game's 43 exports.
-2. Spread, hazards and Visceroids with no upgrades, to find out whether fighting the map is fun. Try the glow sprite here. **In progress.**
+1. Tiberian Dawn source building unchanged, with the test harness. **Done.**
+2. Spread, hazards and Visceroids, to find out whether fighting the map is fun, and the glow sprite. **In progress.**
 3. XP, cards, Commander and panel. **In progress.**
-4. Economy: purity, contracts, silos, clearing bounties and investments.
+4. Economy: difficulty and economy choice, Complex Economy, walls. **In progress.** Then contracts, clearing bounties and investments.
 5. Stock market.
-6. Mutations, map generator, Workshop and website.
+6. Side missions.
+7. Mutations, map generator, Workshop and website.
 
 ### Progress
 - Phase 1 done: the DLL builds with the game's 43 exports and no build paths inside, and the test harness runs it headless.
-- Phase 2, in the harness: blooms from blossom trees, spread that creeps toward your buildings, and Visceroids from dense fields. Still to do: the glow sprite and trying it in the game.
-- Phase 3, in the harness: XP from Visceroid kills and cleared Tiberium; 14 upgrade cards on the overlay with reroll and banish, the game paused while you choose; the Commando as Commander, returning a minute after he falls, with Scorch on the ` key; and the panel showing the bloom, Visceroids, countdown, direction and Tiberium coverage.
-- The overlay is a copy of Antpocalypse's with Tiberian Dawn colours: dark field-green metal, Tiberium-green trim and amber headings.
-- Not yet: save and load of the run, card pictures, tuning, and anything tried in the game.
+- Working in the harness: blooms, creeping spread, Visceroids, XP, 14 upgrade cards with reroll and banish, the Commando and Scorch, the panel, the difficulty and economy screens, all of Complex Economy, and walls being eaten and jumped by spores.
+- The overlay is a copy of Antpocalypse's with Tiberian Dawn colours (dark field-green metal, Tiberium-green trim, amber headings) and a clickable shop for the selected refinery or silo.
+- Not yet: the glow sprite, save and load of a run, card pictures, tuning, and anything tried in the game.
 
 ## Build
 

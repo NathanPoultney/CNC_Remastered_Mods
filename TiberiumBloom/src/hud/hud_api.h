@@ -49,10 +49,15 @@ struct HudView {
 	char Lines[8][56];
 	int BestCount, BestRank;
 	char Best[5][48];
+	char ShopTitle[24];		// the selected refinery or silo (Complex Economy); empty hides the shop
+	char ShopNote[96];
+	int ShopCount;
+	char ShopItem[3][80];
+	int ShopCost[3];
 };
 
 // What Hud_Poll returns besides a card index.
-enum { HUD_REROLL = 100, HUD_BANISH = 200, HUD_CLOSE = 900, HUD_POWER = 901, HUD_POWER_SERIAL = -2 };
+enum { HUD_REROLL = 100, HUD_BANISH = 200, HUD_SHOP = 300, HUD_CLOSE = 900, HUD_POWER = 901, HUD_POWER_SERIAL = -2 };	// shop clicks come back on the power serial
 #pragma pack(pop)
 
 typedef int (__cdecl * Hud_Start_Proc)(const char * art_dir);

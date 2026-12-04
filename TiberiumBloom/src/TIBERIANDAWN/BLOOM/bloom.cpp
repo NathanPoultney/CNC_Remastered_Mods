@@ -12,6 +12,8 @@
 namespace Bloom {
 
 enum {
+	WALL_BITE = 6,					// damage a blocked spread does to a wall; sandbags give way faster than concrete
+	SPORE_SECONDS = 10, SPORE_REACH = 4,
 	FIRST_CALM_SECONDS = 45,
 	CALM_SECONDS = 30,
 	BLOOM_SECONDS = 40,
@@ -23,6 +25,11 @@ enum {
 
 enum Phase { PHASE_CALM, PHASE_BLOOM };
 
+// By difficulty: Recruit, Veteran, Nightmare.
+static int const SpreadPercent[3] = {75, 100, 130};
+static int const BirthPercent[3] = {150, 100, 70};		// time between births
+static int const VisceroidCap[3] = {18, 25, 32};
+
 static struct State {
 	bool Started;
 	int Phase;
@@ -32,6 +39,8 @@ static struct State {
 	CELL Sources[MAX_SOURCES];
 	long NextSpread, NextBirth;
 	long Spread, Births;			// totals, for the test console
+	long WallBites, Spores, NextSpore;
+	bool WallWarned;				// told the player this bloom that walls are being eaten
 } Run;
 
 static bool Enabled;
@@ -140,16 +149,30 @@ static void Spread_From(CELL source, CELL target)
 	}
 	if (best == 0) best = source;
 	CellClass * from = &Map[best];
-	CellClass * pick = NULL;
-	int pickdist = 0x7FFFFFFF;
+	CellClass * pick = NULL, * wall = NULL;
+	int pickdist = 0x7FFFFFFF, walldist = 0x7FFFFFFF;
 	FacingType offset = (FacingType)Random_Pick(FACING_N, FACING_NW);
 	for (FacingType f = FACING_N; f < FACING_COUNT; f++) {
 		CellClass * n = from->Adjacent_Cell((FacingType)((f + offset) & 7));
-		if (!Can_Take_Tiberium(n)) continue;
+		if (n == NULL) continue;
 		int d = target != 0 ? Cells_Apart(n->Cell_Number(), target) : 0;
-		if (d < pickdist) { pickdist = d; pick = n; }
+		if (n->Overlay != OVERLAY_NONE && OverlayTypeClass::As_Reference(n->Overlay).IsWall) {
+			if (d < walldist) { walldist = d; wall = n; }
+			continue;
+		}
+		if (Can_Take_Tiberium(n) && d < pickdist) { pickdist = d; pick = n; }
 	}
-	if (pick != NULL) Place_Tiberium(pick, Random_Pick(1, 3));
+	// A wall between the field and its target is eaten rather than walked around.
+	if (wall != NULL && target != 0 && walldist < pickdist && walldist < Cells_Apart(from->Cell_Number(), target)) {
+		wall->Reduce_Wall(WALL_BITE);
+		Run.WallBites++;
+		if (!Run.WallWarned) {
+			Run.WallWarned = true;
+			Tell("The Tiberium is eating through your walls.", 6);
+		}
+	} else if (pick != NULL) {
+		Place_Tiberium(pick, Random_Pick(1, 3));
+	}
 	// The field thickens as it spreads.
 	for (int i = 0; i < 3; i++) {
 		CELL c = Random_Near(source, SOURCE_REACH);
@@ -157,6 +180,27 @@ static void Spread_From(CELL source, CELL target)
 			Map[c].OverlayData++;
 			Map[c].Redraw_Objects();
 		}
+	}
+}
+
+static void Spore_From(CELL source, CELL target)
+{
+	if (target == 0) return;
+	CELL front = 0;
+	int best = 0x7FFFFFFF;
+	for (int tries = 0; tries < 40; tries++) {
+		CELL c = Random_Near(source, SOURCE_REACH);
+		if (c == 0 || !Is_Tiberium(c) || Map[c].OverlayData < 4) continue;
+		int d = Cells_Apart(c, target);
+		if (d < best) { best = d; front = c; }
+	}
+	if (front == 0) return;
+	for (int tries = 0; tries < 20; tries++) {
+		CELL c = Random_Near(front, SPORE_REACH);
+		if (c == 0 || Cells_Apart(c, target) >= best || !Can_Take_Tiberium(&Map[c])) continue;
+		Place_Tiberium(&Map[c], 2);
+		Run.Spores++;
+		return;
 	}
 }
 
@@ -171,9 +215,11 @@ static int Live_Visceroids_Count(void)
 	return n;
 }
 
+static int Difficulty_Now(void);
+
 static bool Birth_Near(CELL source)
 {
-	if (Live_Visceroids() >= MAX_VISCEROIDS) return false;
+	if (Live_Visceroids() >= VisceroidCap[Difficulty_Now()]) return false;
 	for (int tries = 0; tries < 30; tries++) {
 		CELL c = Random_Near(source, SOURCE_REACH);
 		if (c == 0 || !Is_Tiberium(c) || Map[c].OverlayData < DENSE || Map[c].Cell_Object() != NULL) continue;
@@ -199,6 +245,7 @@ static void Begin_Bloom(void)
 {
 	Run.Bloom++;
 	Run.Phase = PHASE_BLOOM;
+	Run.WallWarned = false;
 	Run.PhaseEnd = Frame + (BLOOM_SECONDS + 5 * min(Run.Bloom, 8)) * Second;
 	Run.SourceCount = 0;
 	CELL trees[64];
@@ -253,6 +300,9 @@ static CardDef const Cards[CARD_COUNT] = {
 	{"B_PURGE", "Purge", "Every Visceroid dies, fields thin", "All Visceroids on the map die, and Tiberium near your base is cleared.", LEGENDARY, 0},
 };
 
+enum { MAX_TRACKED = 48 };
+struct Tracked { TARGET Target; int Heat; bool Hot; int Upgrade; long Weighted, Amount; CELL Cell; };	// refineries, silos and harvesters
+
 enum { REROLL_COST = 300, BANISH_COST = 750, VISCEROID_XP = 20, HERO_RESPAWN = 60, POWER_SECONDS = 45, SCORCH_REACH = 3 };
 
 static struct Progress {
@@ -264,19 +314,28 @@ static struct Progress {
 	long HeroBack, PowerReady, NextScorch;
 	long TiberiumSeen;
 	long Kills, Cleared;
+	int OfferKind, Setup, Difficulty;		// Setup: 0 choosing difficulty, 1 economy, 2 playing
+	bool Complex;							// Complex Economy
+	Tracked Track[MAX_TRACKED];
+	long CapacityBonus, Spilled;
+	int LastPurity;
 } Pro;
 
 static void Reset_Progress(void)
 {
 	memset(&Pro, 0, sizeof(Pro));
 	Pro.Hero = TARGET_NONE;
+	Pro.Difficulty = 1;
+	for (int i = 0; i < MAX_TRACKED; i++) Pro.Track[i].Target = TARGET_NONE;
 }
+
+static int XPPercent_Of(int d);
 
 static int XP_Needed(void) { return 80 + 30 * Pro.Level + 6 * Pro.Level * Pro.Level; }
 
 static void Add_XP(int amount)
 {
-	Pro.XP += amount;
+	Pro.XP += amount * XPPercent_Of(Pro.Difficulty) / 100;
 	while (Pro.XP >= XP_Needed()) {
 		Pro.XP -= XP_Needed();
 		Pro.Level++;
@@ -481,6 +540,277 @@ static void Tick_Progress(void)
 }
 
 /*
+** ---------------------------------------------------------------- start choices: difficulty, then economy
+*/
+enum Offer { OFFER_UPGRADE, OFFER_DIFFICULTY, OFFER_ECONOMY };
+enum Difficulty { RECRUIT, VETERAN, NIGHTMARE };
+
+static CardDef const Choices[5] = {
+	{"B_RECRUIT", "Recruit", "Slower blooms, fewer Visceroids", "Tiberium spreads more slowly, fewer Visceroids hatch and they are weaker. 80% XP.", COMMON, 0},
+	{"B_VETERAN", "Veteran", "The standard fight", "Blooms and Visceroids as intended.", COMMON, 0},
+	{"B_NIGHTMARE", "Nightmare", "Faster blooms, more Visceroids", "Tiberium spreads faster, more Visceroids hatch and they hit harder. 130% XP.", COMMON, 0},
+	{"B_ORIGINAL", "Original Economy", "Classic refineries and silos", "Refineries and silos work as they always have. Economy upgrade cards and the stock market are still available.", COMMON, 0},
+	{"B_COMPLEX", "Complex Economy", "Purity, heat and building upgrades", "Loads are graded by purity, refineries overheat, refineries and silos take upgrades, linked silos hold more, and overflow spills back onto the ground. Economy cards and the stock market are still available.", COMMON, 0},
+};
+
+static int const XPPercent[3] = {80, 100, 130};
+static int XPPercent_Of(int d) { return XPPercent[d]; }
+static int Difficulty_Now(void) { return Pro.Difficulty; }
+
+static void Offer_Choices(int kind)
+{
+	Pro.OfferKind = kind;
+	Pro.OfferCount = kind == OFFER_DIFFICULTY ? 3 : 2;
+	for (int i = 0; i < Pro.OfferCount; i++) Pro.Offer[i] = (kind == OFFER_DIFFICULTY ? 0 : 3) + i;
+	Pro.OfferSerial++;
+}
+
+static void Apply_Difficulty(int d)
+{
+	Pro.Difficulty = d;
+	HouseClass * jp = HouseClass::As_Pointer(HOUSE_JP);
+	if (jp != NULL && d != VETERAN) {
+		jp->ArmorBias *= d == RECRUIT ? 1.3f : 0.8f;			// higher takes more damage
+		jp->FirepowerBias *= d == RECRUIT ? 0.8f : 1.25f;
+	}
+}
+
+static void Setup_Done(void)
+{
+	Pro.Setup = 2;
+	Run.PhaseEnd = Frame + FIRST_CALM_SECONDS * Second;
+	char text[128];
+	sprintf(text, "%s, %s. The blossom trees are stirring: the first bloom comes in %d seconds.",
+		Choices[Pro.Difficulty].Name, Pro.Complex ? "Complex Economy" : "Original Economy", (int)FIRST_CALM_SECONDS);
+	Tell(text, 10);
+}
+
+// A start choice was picked: slot is the card's place in the offer.
+static void Pick_Choice(int slot)
+{
+	int id = Pro.Offer[slot];
+	Pro.OfferCount = 0;
+	Pro.OfferSerial++;
+	if (Pro.OfferKind == OFFER_DIFFICULTY) {
+		Apply_Difficulty(id);
+		Offer_Choices(OFFER_ECONOMY);
+		return;
+	}
+	Pro.Complex = id == 4;
+	Pro.OfferKind = OFFER_UPGRADE;
+	Setup_Done();
+}
+
+/*
+** ---------------------------------------------------------------- Complex Economy: purity, heat, upgrades, silos
+*/
+enum { HEAT_PER_BAIL = 2, HEAT_LIMIT = 100, HEAT_SAFE = 40, OVERFLOW_PER_CELL = 50 };
+enum Upgrade { UP_NONE, UP_COOLANT, UP_PURIFIER, UP_TANKS, UP_REINFORCED, UP_PRESSURISED };
+
+static struct UpgradeDef { char const * Name; char const * Effect; int Cost; } const Upgrades[6] = {
+	{"", "", 0},
+	{"Coolant Loop", "Cools twice as fast", 800},
+	{"Purifier", "Low-grade loads sell as standard", 1000},
+	{"Storage Tanks", "+1000 storage", 600},
+	{"Reinforced", "Takes half damage", 400},
+	{"Pressurised", "+50% storage, bursts into Tiberium if destroyed", 500},
+};
+
+
+static Tracked * Track(TechnoClass const * t, bool add)
+{
+	TARGET target = t->As_Target();
+	for (int i = 0; i < MAX_TRACKED; i++) if (Pro.Track[i].Target == target) return &Pro.Track[i];
+	if (!add) return NULL;
+	for (int i = 0; i < MAX_TRACKED; i++) {
+		if (Pro.Track[i].Target != TARGET_NONE && As_Techno(Pro.Track[i].Target) != NULL) continue;
+		memset(&Pro.Track[i], 0, sizeof(Tracked));
+		Pro.Track[i].Target = target;
+		Pro.Track[i].Cell = Coord_Cell(t->Center_Coord());
+		return &Pro.Track[i];
+	}
+	return NULL;
+}
+
+// The harvester lifted `amount` steps from a cell of the given density.
+void On_Harvest(TechnoClass * harvester, int density, int amount)
+{
+	if (!Enabled || !Pro.Complex || amount <= 0) return;
+	Tracked * t = Track(harvester, true);
+	if (t == NULL) return;
+	t->Weighted += (long)density * amount;
+	t->Amount += amount;
+}
+
+// Purity of a load: 70% for the thinnest Tiberium up to 125% for the densest.
+static int Purity(Tracked const * t)
+{
+	if (t == NULL || t->Amount == 0) return 100;
+	return 70 + (int)(t->Weighted * 5 / t->Amount);
+}
+
+// One bail of Tiberium is being paid out at a refinery.
+int Refinery_Bail(BuildingClass * refinery, TechnoClass * harvester, int bail)
+{
+	if (!Enabled || !Pro.Complex || bail <= 0) return bail;
+	Tracked * h = Track(harvester, false);
+	Tracked * r = Track(refinery, true);
+	int purity = Purity(h);
+	if (r != NULL && r->Upgrade == UP_PURIFIER) purity = max(purity, 100);
+	int paid = bail * purity / 100;
+	if (r != NULL) {
+		if (r->Hot) paid /= 2;
+		r->Heat = min(r->Heat + HEAT_PER_BAIL, 150);
+		if (r->Heat >= HEAT_LIMIT && !r->Hot) {
+			r->Hot = true;			// stays hot until it is back under the safe level
+			Tell("A refinery has overheated: it pays half until it cools.", 6);
+		}
+	}
+	Pro.LastPurity = purity;
+	if (harvester->Tiberium_Load() <= 0 && h != NULL) { h->Weighted = 0; h->Amount = 0; }
+	return paid;
+}
+
+// Credits that did not fit in storage. Complex Economy spills them back as Tiberium around the refinery.
+void Overflow(HouseClass * house, long lost)
+{
+	if (!Enabled || !Pro.Complex || lost <= 0 || !house->IsHuman) return;
+	Pro.Spilled += lost;
+	CELL at = 0;
+	for (int i = 0; i < Buildings.Count(); i++) {
+		BuildingClass * b = Buildings.Ptr(i);
+		if (b->House == house && *b == STRUCT_REFINERY) { at = Coord_Cell(b->Center_Coord()); break; }
+	}
+	if (at == 0) return;
+	int cells = (int)min(6L, (lost + OVERFLOW_PER_CELL - 1) / OVERFLOW_PER_CELL);
+	for (int tries = 0; tries < 40 && cells > 0; tries++) {
+		CELL c = Random_Near(at, 3);
+		if (c != 0 && Can_Take_Tiberium(&Map[c])) { Place_Tiberium(&Map[c], 3); cells--; }
+	}
+}
+
+int Scale_Damage(TechnoClass const * target, int damage)
+{
+	if (!Enabled || !Pro.Complex || damage <= 0 || target->What_Am_I() != RTTI_BUILDING) return damage;
+	Tracked * t = Track(target, false);
+	return t != NULL && t->Upgrade == UP_REINFORCED ? damage / 2 : damage;
+}
+
+static bool Is_Silo(BuildingClass const * b) { return *b == STRUCT_STORAGE; }
+
+// Extra storage from Storage Tanks, Pressurised silos and silos built next to each other.
+static long Bonus_Capacity(HouseClass * h)
+{
+	long bonus = 0;
+	for (int i = 0; i < Buildings.Count(); i++) {
+		BuildingClass * b = Buildings.Ptr(i);
+		if (b->House != h || b->IsInLimbo) continue;
+		Tracked * t = Track(b, false);
+		if (t != NULL && t->Upgrade == UP_TANKS) bonus += 1000;
+		if (!Is_Silo(b)) continue;
+		long base = b->Class->Capacity;
+		if (t != NULL && t->Upgrade == UP_PRESSURISED) bonus += base / 2;
+		int neighbours = 0;
+		for (int k = 0; k < Buildings.Count() && neighbours < 2; k++) {
+			BuildingClass * o = Buildings.Ptr(k);
+			if (o != b && o->House == h && !o->IsInLimbo && Is_Silo(o) && Cells_Apart(Coord_Cell(o->Center_Coord()), Coord_Cell(b->Center_Coord())) <= 2) neighbours++;
+		}
+		bonus += base * neighbours / 10;
+	}
+	return bonus;
+}
+
+static void Tick_Economy(void)
+{
+	if (!Pro.Complex || Frame % Second != 0) return;
+	HouseClass * h = Player();
+	// Refineries cool down; a pressurised silo that is gone bursts.
+	for (int i = 0; i < MAX_TRACKED; i++) {
+		Tracked & t = Pro.Track[i];
+		if (t.Target == TARGET_NONE) continue;
+		TechnoClass * obj = As_Techno(t.Target);
+		if (obj == NULL) {
+			if (t.Upgrade == UP_PRESSURISED) {
+				for (int k = 0; k < 10; k++) { CELL c = Random_Near(t.Cell, 2); if (c != 0 && Can_Take_Tiberium(&Map[c])) Place_Tiberium(&Map[c], 8); }
+				Tell("A pressurised silo burst and seeded Tiberium.", 6);
+			}
+			t.Target = TARGET_NONE;
+			continue;
+		}
+		if (obj->What_Am_I() != RTTI_BUILDING) continue;
+		t.Heat = max(0, t.Heat - (t.Upgrade == UP_COOLANT ? 4 : 2));
+		if (t.Hot && t.Heat < HEAT_SAFE) t.Hot = false;
+	}
+	if (h != NULL) {
+		long want = Bonus_Capacity(h);
+		if (want != Pro.CapacityBonus) {
+			long lost = h->Adjust_Capacity((int)(want - Pro.CapacityBonus), true);
+			Pro.CapacityBonus = want;
+			if (lost > 0) Overflow(h, lost);
+		}
+	}
+}
+
+// The one refinery or silo the player has selected, if any.
+static BuildingClass * Selected_Building(void)
+{
+	HouseClass * h = Player();
+	BuildingClass * found = NULL;
+	for (int i = 0; i < Buildings.Count(); i++) {
+		BuildingClass * b = Buildings.Ptr(i);
+		if (b->House != h || !b->Is_Selected_By_Player(h)) continue;
+		if (found != NULL) return NULL;
+		found = b;
+	}
+	return found != NULL && (*found == STRUCT_REFINERY || Is_Silo(found)) ? found : NULL;
+}
+
+static int Shop_Item(BuildingClass const * b, int slot)
+{
+	static int const refinery[3] = {UP_COOLANT, UP_PURIFIER, UP_TANKS};
+	static int const silo[3] = {UP_REINFORCED, UP_PRESSURISED, UP_NONE};
+	return *b == STRUCT_REFINERY ? refinery[slot] : silo[slot];
+}
+
+static bool Buy_Upgrade(int slot)
+{
+	BuildingClass * b = Selected_Building();
+	HouseClass * h = Player();
+	if (!Pro.Complex || b == NULL || h == NULL || slot < 0 || slot > 2) return false;
+	int up = Shop_Item(b, slot);
+	Tracked * t = Track(b, true);
+	if (up == UP_NONE || t == NULL || t->Upgrade != UP_NONE || h->Available_Money() < Upgrades[up].Cost) return false;
+	h->Spend_Money(Upgrades[up].Cost);
+	t->Upgrade = up;
+	char text[80];
+	sprintf(text, "%s fitted.", Upgrades[up].Name);
+	Tell(text, 5);
+	return true;
+}
+
+static void Fill_Shop(HudView & v)
+{
+	BuildingClass * b = Selected_Building();
+	if (!Pro.Complex || b == NULL) return;
+	Tracked * t = Track(b, false);
+	bool refinery = *b == STRUCT_REFINERY;
+	strcpy(v.ShopTitle, refinery ? "REFINERY" : "SILO");
+	if (refinery) sprintf(v.ShopNote, "Heat %d%%%s   Last load %d%% pure", t ? t->Heat : 0, t && t->Hot ? " (overheated)" : "", Pro.LastPurity ? Pro.LastPurity : 100);
+	else sprintf(v.ShopNote, "Storage %ld", (long)b->Class->Capacity);
+	if (t != NULL && t->Upgrade != UP_NONE) {
+		sprintf(v.ShopNote + strlen(v.ShopNote), "   Fitted: %s", Upgrades[t->Upgrade].Name);
+		return;
+	}
+	for (int i = 0; i < 3; i++) {
+		int up = Shop_Item(b, i);
+		if (up == UP_NONE) break;
+		sprintf(v.ShopItem[i], "%s: %s", Upgrades[up].Name, Upgrades[up].Effect);
+		v.ShopCost[i] = Upgrades[up].Cost;
+		v.ShopCount++;
+	}
+}
+
+/*
 ** ---------------------------------------------------------------- overlay
 */
 static Hud_Update_Proc HudUpdate;
@@ -573,19 +903,21 @@ static void Hud_Send(void)
 	if (Pro.OfferCount > 0) {
 		v.OfferSerial = Pro.OfferSerial;
 		v.CardCount = Pro.OfferCount;
-		strcpy(v.Title, "CHOOSE AN UPGRADE");
-		v.RerollCost = Pro.Rerolls < 10 ? Reroll_Cost() : 0;
-		v.BanishCost = BANISH_COST;
+		bool setup = Pro.OfferKind != OFFER_UPGRADE;
+		strcpy(v.Title, Pro.OfferKind == OFFER_DIFFICULTY ? "CHOOSE A DIFFICULTY" : Pro.OfferKind == OFFER_ECONOMY ? "CHOOSE AN ECONOMY" : "CHOOSE AN UPGRADE");
+		v.RerollCost = !setup && Pro.Rerolls < 10 ? Reroll_Cost() : 0;
+		v.BanishCost = setup ? 0 : BANISH_COST;
 		for (int i = 0; i < Pro.OfferCount; i++) {
-			CardDef const & d = Cards[Pro.Offer[i]];
+			CardDef const & d = setup ? Choices[Pro.Offer[i]] : Cards[Pro.Offer[i]];
 			HudCard & c = v.Cards[i];
 			strncpy(c.Asset, d.Asset, sizeof(c.Asset) - 1);
 			strncpy(c.Name, d.Name, sizeof(c.Name) - 1);
 			strncpy(c.Effect, d.Effect, sizeof(c.Effect) - 1);
 			strncpy(c.Desc, d.Desc, sizeof(c.Desc) - 1);
-			c.Rarity = d.Rare;
+			c.Rarity = setup ? 5 : d.Rare;
 		}
 	}
+	Fill_Shop(v);
 	for (int c = 0; c < CARD_COUNT && v.BuffCount < 40; c++) {
 		if (Pro.Stacks[c] == 0 || c == CARD_CASH || c == CARD_REPAIR || c == CARD_PURGE) continue;
 		HudBuff & b = v.Buffs[v.BuffCount++];
@@ -608,18 +940,21 @@ bool Pause_Tick(void)
 	Hud_Send();
 	if (!Hud_Driving()) {
 		// No overlay: the first card is taken so the run never stalls.
-		if (Pro.OfferCount > 0) Pick(0);
+		if (Pro.OfferCount > 0) { if (Pro.OfferKind == OFFER_UPGRADE) Pick(0); else Pick_Choice(Pro.OfferKind == OFFER_DIFFICULTY ? 1 : 0); }
 		return false;
 	}
 	if (Pro.OfferCount > 0) {
 		int pick = Poll(Pro.OfferSerial);
-		if (pick == HUD_REROLL) Reroll();
+		if (Pro.OfferKind != OFFER_UPGRADE) { if (pick >= 0 && pick < Pro.OfferCount) Pick_Choice(pick); }
+		else if (pick == HUD_REROLL) Reroll();
 		else if (pick >= HUD_BANISH && pick < HUD_BANISH + 4) Banish(pick - HUD_BANISH);
 		else if (pick >= 0 && pick < Pro.OfferCount) Pick(pick);
 		Hud_Send();
 		return Pro.OfferCount > 0;
 	}
-	if (Poll(HUD_POWER_SERIAL) == HUD_POWER) Use_Power();
+	int poll = Poll(HUD_POWER_SERIAL);
+	if (poll == HUD_POWER) Use_Power();
+	else if (poll >= HUD_SHOP && poll < HUD_SHOP + 3) Buy_Upgrade(poll - HUD_SHOP);
 	return false;
 }
 
@@ -627,7 +962,7 @@ static void Start(void)
 {
 	Run.Started = true;
 	Run.Phase = PHASE_CALM;
-	Run.PhaseEnd = Frame + FIRST_CALM_SECONDS * Second;
+	Run.PhaseEnd = 0x7FFFFFFF;				// set once the start choices are made
 	// The Visceroids are everyone's enemy.
 	HouseClass * jp = HouseClass::As_Pointer(HOUSE_JP);
 	if (jp != NULL) {
@@ -636,7 +971,8 @@ static void Start(void)
 			if (other != NULL && other->IsActive) { jp->Make_Enemy(h); other->Make_Enemy(HOUSE_JP); }
 		}
 	}
-	Tell("The blossom trees are stirring. The first bloom comes in 45 seconds.", 10);
+	if (Hud_Driving()) Offer_Choices(OFFER_DIFFICULTY);
+	else Setup_Done();						// no overlay: Veteran, Original Economy
 }
 
 void AI(void)
@@ -651,20 +987,26 @@ void AI(void)
 #endif
 	if (!Run.Started) { Start(); return; }
 
+	if (Pro.Setup < 2) return;
 	Tick_Progress();
+	Tick_Economy();
 	if (Run.Phase == PHASE_CALM) {
 		if (Frame >= Run.PhaseEnd) Begin_Bloom();
 		return;
 	}
 
 	// Blooming: a few spreads a second from each source, more with every bloom.
-	int per_second = max(1, (1 + Run.Bloom / 2) * (10 - 2 * Pro.Stacks[CARD_THIN]) / 10);
+	int per_second = max(1, (1 + Run.Bloom / 2) * (10 - 2 * Pro.Stacks[CARD_THIN]) * SpreadPercent[Pro.Difficulty] / 1000);
 	if (Frame >= Run.NextSpread) {
 		Run.NextSpread = Frame + max(1, Second / per_second);
 		for (int i = 0; i < Run.SourceCount; i++) Spread_From(Run.Sources[i], Target_For(Run.Sources[i]));
 	}
+	if (Run.Bloom >= 2 && Frame >= Run.NextSpore) {
+		Run.NextSpore = Frame + SPORE_SECONDS * Second;
+		for (int i = 0; i < Run.SourceCount; i++) Spore_From(Run.Sources[i], Target_For(Run.Sources[i]));
+	}
 	if (Frame >= Run.NextBirth) {
-		Run.NextBirth = Frame + max(4, 12 - Run.Bloom) * Second;
+		Run.NextBirth = Frame + max(4, 12 - Run.Bloom) * Second * BirthPercent[Pro.Difficulty] / 100;
 		for (int i = 0; i < Run.SourceCount; i++) Birth_Near(Run.Sources[i]);
 	}
 	if (Frame >= Run.PhaseEnd) {
@@ -690,6 +1032,8 @@ int Tiberium_Shape(int cell, int shape)
 using namespace Bloom;
 
 static long Mark;
+static TARGET TestBuilt = TARGET_NONE;
+static int LastPaid;
 
 static long Tiberium_Cells(void)
 {
@@ -726,6 +1070,49 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 		return 1;
 	}
 	if (!strcmp(cmd, "hud")) { TestHud = a != 0; return 1; }
+	if (!strcmp(cmd, "expect_setup")) { _snprintf(out, size, "setup=%d kind=%d offer=%d", Pro.Setup, Pro.OfferKind, Pro.OfferCount); return Pro.Setup == a && (Pro.Setup == 2 || Pro.OfferKind == b); }
+	if (!strcmp(cmd, "expect_economy")) { _snprintf(out, size, "complex=%d difficulty=%d", Pro.Complex, Pro.Difficulty); return Pro.Complex == (a != 0) && Pro.Difficulty == b; }
+	if (!strcmp(cmd, "complex")) { Pro.Complex = a != 0; return 1; }
+	if (!strcmp(cmd, "skipsetup")) { if (Pro.Setup < 2) { Pro.OfferCount = 0; Pro.OfferKind = OFFER_UPGRADE; Setup_Done(); } return 1; }
+	if (!strcmp(cmd, "expect_purity")) {		// a: density of every step harvested; b: expected purity
+		static TechnoClass * dummy;
+		Tracked t; memset(&t, 0, sizeof(t)); t.Weighted = a * 10; t.Amount = 10;
+		int p = Purity(&t); (void)dummy;
+		_snprintf(out, size, "%d", p);
+		return p == b;
+	}
+	if (!strcmp(cmd, "build")) {				// a: 0 refinery, 1 silo, b cells east of the yard
+		BuildingClass * yard = Yard(); HouseClass * h = Player();
+		if (yard == NULL || h == NULL) return 0;
+		CELL at = Coord_Cell(yard->Center_Coord());
+		for (int r = 0; r < 10; r++) for (int dy = -r; dy <= r; dy++) {
+			BuildingClass * nb = new BuildingClass(a == 0 ? STRUCT_REFINERY : STRUCT_STORAGE, h->Class->House);
+			if (nb == NULL) return 0;
+			if (nb->Unlimbo(Cell_Coord(XY_Cell(Cell_X(at) + b + r, Cell_Y(at) + dy)))) { TestBuilt = nb->As_Target(); return 1; }
+			delete nb;
+		}
+		return 0;
+	}
+	if (!strcmp(cmd, "select")) { BuildingClass * b = As_Building(TestBuilt); HouseClass * h = Player(); if (b && h) { HouseClass * was = PlayerPtr; PlayerPtr = h; for (int i = 0; i < Buildings.Count(); i++) if (Buildings.Ptr(i)->House == h && Buildings.Ptr(i)->Is_Selected_By_Player(h)) Buildings.Ptr(i)->Unselect(); b->Select(); PlayerPtr = was; } return b != NULL && b->Is_Selected_By_Player(h); }
+	if (!strcmp(cmd, "shop")) { TestPick = HUD_SHOP + a; return 1; }
+	if (!strcmp(cmd, "expect_upgrade")) { BuildingClass * b = As_Building(TestBuilt); Tracked * tr = b ? Track(b, false) : NULL; _snprintf(out, size, "%d", tr ? tr->Upgrade : -1); return tr != NULL && tr->Upgrade == a; }
+	if (!strcmp(cmd, "expect_capacity")) { HouseClass * h = Player(); _snprintf(out, size, "capacity=%ld bonus=%ld", h ? h->Capacity : -1, Pro.CapacityBonus); return h != NULL && h->Capacity >= a; }
+	if (!strcmp(cmd, "expect_bonus")) { _snprintf(out, size, "%ld", Pro.CapacityBonus); return Pro.CapacityBonus == a; }
+	if (!strcmp(cmd, "bail")) {					// pay a bail of a credits at the test refinery from a harvester whose load has density b
+		BuildingClass * b2 = As_Building(TestBuilt); HouseClass * h = Player();
+		if (b2 == NULL || h == NULL) return 0;
+		UnitClass * hv = NULL;
+		for (int i = 0; i < Units.Count(); i++) if (Units.Ptr(i)->House == h && *Units.Ptr(i) == UNIT_HARVESTER) hv = Units.Ptr(i);
+		if (hv == NULL) { hv = new UnitClass(UNIT_HARVESTER, h->Class->House); if (hv == NULL || !Scan_Place_Object(hv, Coord_Cell(b2->Center_Coord()))) return 0; }
+		On_Harvest(hv, b, 10);
+		LastPaid = Refinery_Bail(b2, hv, a);
+		_snprintf(out, size, "paid %d", LastPaid);
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_paid")) { _snprintf(out, size, "%d", LastPaid); return LastPaid == a; }
+	if (!strcmp(cmd, "expect_hot")) { BuildingClass * b = As_Building(TestBuilt); Tracked * tr = b ? Track(b, false) : NULL; _snprintf(out, size, "heat=%d hot=%d", tr ? tr->Heat : -1, tr ? tr->Hot : -1); return tr != NULL && tr->Hot == (a != 0); }
+	if (!strcmp(cmd, "overflow")) { HouseClass * h = Player(); long before = Count_Tiberium(); Overflow(h, a); _snprintf(out, size, "%ld -> %ld", before, Count_Tiberium()); return Count_Tiberium() > before; }
+	if (!strcmp(cmd, "expect_damage")) { BuildingClass * b = As_Building(TestBuilt); int d = b ? Scale_Damage(b, 100) : -1; _snprintf(out, size, "%d", d); return d == a; }
 	if (!strcmp(cmd, "pick")) { TestPick = a; return 1; }
 	if (!strcmp(cmd, "addxp")) { Add_XP(a); return 1; }
 	if (!strcmp(cmd, "expect_level")) { _snprintf(out, size, "%d xp=%d/%d", Pro.Level, Pro.XP, XP_Needed()); return Pro.Level >= a; }
@@ -779,6 +1166,46 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 		_snprintf(out, size, "%d", n);
 		return n >= a;
 	}
+	if (!strcmp(cmd, "wallring")) {			// a ring of walls, type b (0 sandbag, 1 concrete), a cells from the yard
+		BuildingClass * yard = Yard();
+		if (yard == NULL) return 0;
+		CELL at = Coord_Cell(yard->Center_Coord());
+		int n = 0;
+		for (int y = -a; y <= a; y++) for (int x = -a; x <= a; x++) {
+			if (abs(x) != a && abs(y) != a) continue;
+			CELL c = XY_Cell(Cell_X(at) + x, Cell_Y(at) + y);
+			CellClass & cell = Map[c];
+			if (cell.Cell_Object() != NULL) continue;
+			if (cell.Overlay != OVERLAY_NONE) { cell.Overlay = OVERLAY_NONE; cell.OverlayData = 0; }
+			new OverlayClass(b ? OVERLAY_BRICK_WALL : OVERLAY_SANDBAG_WALL, c, Player()->Class->House);
+			n++;
+		}
+		_snprintf(out, size, "%d walls", n);
+		return n > 0;
+	}
+	if (!strcmp(cmd, "fieldnear")) {			// a dense field a cells east of the yard becomes the only bloom source
+		BuildingClass * yard = Yard();
+		if (yard == NULL) return 0;
+		CELL at = XY_Cell(Cell_X(Coord_Cell(yard->Center_Coord())) + a, Cell_Y(Coord_Cell(yard->Center_Coord())));
+		for (int y = -2; y <= 2; y++) for (int x = 0; x <= 3; x++) {
+			CellClass & cell = Map[XY_Cell(Cell_X(at) + x, Cell_Y(at) + y)];
+			if (Can_Take_Tiberium(&cell)) Place_Tiberium(&cell, 11);
+		}
+		Run.Sources[0] = XY_Cell(Cell_X(at) + 1, Cell_Y(at));
+		Run.SourceCount = 1;
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_inside")) {		// Tiberium cells less than a cells from the yard
+		BuildingClass * yard = Yard();
+		if (yard == NULL) return 0;
+		CELL at = Coord_Cell(yard->Center_Coord());
+		int n = 0;
+		for (int y = -(a - 1); y < a; y++) for (int x = -(a - 1); x < a; x++) n += Is_Tiberium(XY_Cell(Cell_X(at) + x, Cell_Y(at) + y));
+		_snprintf(out, size, "%d inside, bites=%ld spores=%ld", n, Run.WallBites, Run.Spores);
+		return n >= b;
+	}
+	if (!strcmp(cmd, "expect_bites")) { _snprintf(out, size, "%ld", Run.WallBites); return Run.WallBites >= a; }
+	if (!strcmp(cmd, "setbloom")) { Run.Bloom = a; return 1; }
 	if (!strcmp(cmd, "expect_active")) return Enabled == (a != 0);
 	if (!strcmp(cmd, "bloom")) { Run.PhaseEnd = Frame; if (Run.Phase == PHASE_BLOOM) Run.Phase = PHASE_CALM; return 1; }
 	if (!strcmp(cmd, "expect_phase")) { _snprintf(out, size, "%d", Run.Phase); return Run.Phase == a; }

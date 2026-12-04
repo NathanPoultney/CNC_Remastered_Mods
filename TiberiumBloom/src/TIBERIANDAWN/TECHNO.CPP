@@ -3008,6 +3008,7 @@ ResultType TechnoClass::Take_Damage(int & damage, int distance, WarheadType warh
 	*/
 	if (damage > 0) {
 		damage = damage * House->ArmorBias;
+		damage = Bloom::Scale_Damage(this, damage);		// BLOOM: reinforced silos
 	}
 
 	ResultType result = ObjectClass::Take_Damage(damage, distance, warhead, source);

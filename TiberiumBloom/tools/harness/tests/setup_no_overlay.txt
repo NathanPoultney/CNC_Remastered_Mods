@@ -1,0 +1,3 @@
+# args: --frames 60
+10 expect_setup 2 0
+10 expect_economy 0 1

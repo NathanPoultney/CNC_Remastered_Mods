@@ -13,6 +13,10 @@ void AI(void);										// once per game frame, after Logic.AI()
 int Tiberium_Shape(int cell, int shape);			// the frame drawn for a Tiberium cell
 bool Pause_Tick(void);								// every frame before the game logic; true holds the game still
 void On_Kill(class TechnoClass * victim, class TechnoClass * source);
+void On_Harvest(class TechnoClass * harvester, int density, int amount);	// Complex Economy hooks
+int Refinery_Bail(class BuildingClass * refinery, class TechnoClass * harvester, int bail);
+void Overflow(class HouseClass * house, long lost);
+int Scale_Damage(class TechnoClass const * target, int damage);
 
 }
 

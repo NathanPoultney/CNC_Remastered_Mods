@@ -1,0 +1,9 @@
+# args: --frames 300
+1 god 1
+2 deploy
+3 complex 1
+60 build 1 5
+62 build 1 6
+90 expect_bonus 300
+100 expect_capacity 1
+120 overflow 300

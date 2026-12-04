@@ -1,0 +1,9 @@
+# args: --frames 120
+1 god 1
+0 hud 1
+10 expect_setup 0 1
+12 pick 2
+14 expect_setup 0 2
+16 pick 1
+18 expect_setup 2 0
+18 expect_economy 1 2

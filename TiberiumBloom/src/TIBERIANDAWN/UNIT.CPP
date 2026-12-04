@@ -94,6 +94,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include "BLOOM/bloom.h"
 
 /*
 ** This contains the value of the Virtual Function Table Pointer
@@ -2477,9 +2478,11 @@ bool UnitClass::Harvesting(void)
 		**	is a partial level, then lift that instead. Never lift more
 		**	than the harvester can carry.
 		*/
+		int density = ptr->OverlayData;
 		int reducer = (ptr->OverlayData % 6) + 1;
 		reducer = ptr->Reduce_Tiberium(MIN(reducer, UnitTypeClass::STEP_COUNT-Tiberium));
 		Tiberium += reducer;
+		Bloom::On_Harvest(this, density, reducer);		// BLOOM: purity
 		Set_Stage(0);
 		Set_Rate(2);
 

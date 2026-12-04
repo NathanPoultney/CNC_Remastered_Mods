@@ -1,0 +1,9 @@
+# args: --frames 300
+1 god 1
+2 deploy
+60 build 1 5
+62 build 1 6
+62 build 0 9
+90 expect_bonus 0
+91 bail 100 11
+92 expect_paid 100
