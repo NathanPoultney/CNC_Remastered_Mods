@@ -63,7 +63,7 @@ int main(int argc, char** argv)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	std::string dll, data, dir, map, script;
-	int humans = 1, ais = 0, frames = 1000, house0 = 0, house1 = 2, credits = 10000, stateEvery = 15, mustEnd = 0;
+	int humans = 1, ais = 0, units = 1, frames = 1000, house0 = 0, house1 = 2, credits = 10000, stateEvery = 15, mustEnd = 0;
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i];
 		if (a == "-v") { Verbose = true; continue; }
@@ -76,6 +76,7 @@ int main(int argc, char** argv)
 		else if (a == "--script") script = v;
 		else if (a == "--humans") humans = atoi(v.c_str());
 		else if (a == "--ai") ais = atoi(v.c_str());
+		else if (a == "--units") units = atoi(v.c_str());		// the lobby's starting units setting
 		else if (a == "--frames") frames = atoi(v.c_str());
 		else if (a == "--house") house0 = atoi(v.c_str());
 		else if (a == "--house2") house1 = atoi(v.c_str());
@@ -114,7 +115,7 @@ int main(int argc, char** argv)
 	CNCMultiplayerOptionsStruct o;
 	memset(&o, 0, sizeof o);
 	o.MPlayerCount = humans; o.MPlayerBases = 1; o.MPlayerCredits = credits; o.MPlayerTiberium = 1;
-	o.EnableSuperweapons = true; o.MPlayerAftermathUnits = true; o.IsMCVDeploy = true; o.MPlayerUnitCount = 1;
+	o.EnableSuperweapons = true; o.MPlayerAftermathUnits = true; o.IsMCVDeploy = true; o.MPlayerUnitCount = units;
 	static CNCPlayerInfoStruct p[8];
 	for (int i = 0; i < humans + ais; ++i) {
 		sprintf(p[i].Name, "%s%d", i < humans ? "Player" : "AI", i);

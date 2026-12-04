@@ -992,7 +992,10 @@ static void Starting_Base(HouseClass * h)
 	CELL at = Coord_Cell(mcv->Center_Coord());
 	HousesType owner = h->Class->House;
 	bool nod = h->ActLike == HOUSE_BAD;
-	delete mcv;
+	// Whatever the lobby's starting units setting handed out goes too: everyone starts with the same base.
+	for (int i = Units.Count() - 1; i >= 0; i--) if (Units.Ptr(i)->House == h) delete Units.Ptr(i);
+	for (int i = Infantry.Count() - 1; i >= 0; i--) if (Infantry.Ptr(i)->House == h) delete Infantry.Ptr(i);
+	for (int i = Aircraft.Count() - 1; i >= 0; i--) if (Aircraft.Ptr(i)->House == h) delete Aircraft.Ptr(i);
 
 	BuildingClass * yard = Put_Building(STRUCT_CONST, owner, at, -1, -1);
 	if (yard == NULL) return;
@@ -1296,7 +1299,7 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 			h->ActLike == HOUSE_BAD ? "Nod" : "GDI", count[STRUCT_CONST], count[STRUCT_POWER], count[STRUCT_BARRACKS], count[STRUCT_HAND], count[STRUCT_REFINERY],
 			count[STRUCT_GTOWER], count[STRUCT_TURRET], harvesters, tanks, gunners, flamers, mcv);
 		return (h->ActLike == HOUSE_BAD) == nod && count[STRUCT_CONST] == 1 && count[STRUCT_POWER] == 2 && count[STRUCT_REFINERY] == 1 && harvesters >= 1 && tanks == 1 && mcv == 0
-			&& (nod ? count[STRUCT_HAND] == 1 && count[STRUCT_TURRET] == 2 && gunners >= 3 && flamers == 2 : count[STRUCT_BARRACKS] == 1 && count[STRUCT_GTOWER] == 2 && gunners >= 4);
+			&& (nod ? count[STRUCT_HAND] == 1 && count[STRUCT_TURRET] == 2 && gunners == 3 && flamers == 2 : count[STRUCT_BARRACKS] == 1 && count[STRUCT_GTOWER] == 2 && gunners == 4) && harvesters == 1 && tanks == 1;
 	}
 	if (!strcmp(cmd, "expect_active")) return Enabled == (a != 0);
 	if (!strcmp(cmd, "bloom")) { Run.PhaseEnd = Frame; if (Run.Phase == PHASE_BLOOM) Run.Phase = PHASE_CALM; return 1; }

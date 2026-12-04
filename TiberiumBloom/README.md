@@ -38,7 +38,7 @@ Play as GDI or Nod, picked in the lobby. The MCV becomes a small base for that s
 | Defences | 2 Guard Towers | 2 Turrets |
 | Units | 4 Minigunners, a Medium Tank | 3 Minigunners, 2 Flamethrowers, a Light Tank |
 
-The AI opponent the Skirmish lobby asks for is removed at the start.
+The AI opponent the Skirmish lobby asks for is removed at the start, and so are the units from its starting units setting, so every run starts the same.
 
 After the difficulty screen (Recruit, Veteran, Nightmare), players pick an economy:
 
