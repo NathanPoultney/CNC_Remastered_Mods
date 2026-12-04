@@ -1,0 +1,4 @@
+# args: --frames 1500 --ai 1
+10 expect_ai_gone 1
+1400 expect_ai_gone 1
+1400 state

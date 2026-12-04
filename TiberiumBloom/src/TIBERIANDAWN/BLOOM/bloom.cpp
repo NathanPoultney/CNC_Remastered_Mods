@@ -44,6 +44,7 @@ static struct State {
 } Run;
 
 static bool Enabled;
+static int AIRemoved;			// opponents the lobby added, sent home
 #ifdef BLOOM_TEST
 static bool God;				// test builds: the player's things never fall below full health
 #endif
@@ -971,6 +972,17 @@ static void Start(void)
 			if (other != NULL && other->IsActive) { jp->Make_Enemy(h); other->Make_Enemy(HOUSE_JP); }
 		}
 	}
+	// The Skirmish lobby asks for at least one AI opponent. It has no place here: it leaves the match at once.
+	for (HousesType h = HOUSE_MULTI1; h <= HOUSE_MULTI6; h++) {
+		HouseClass * ai = HouseClass::As_Pointer(h);
+		if (ai == NULL || !ai->IsActive || ai->IsHuman) continue;
+		for (int i = Units.Count() - 1; i >= 0; i--) if (Units.Ptr(i)->House == ai) delete Units.Ptr(i);
+		for (int i = Infantry.Count() - 1; i >= 0; i--) if (Infantry.Ptr(i)->House == ai) delete Infantry.Ptr(i);
+		for (int i = Buildings.Count() - 1; i >= 0; i--) if (Buildings.Ptr(i)->House == ai) delete Buildings.Ptr(i);
+		for (int i = Aircraft.Count() - 1; i >= 0; i--) if (Aircraft.Ptr(i)->House == ai) delete Aircraft.Ptr(i);
+		ai->IsDefeated = true;
+		AIRemoved++;
+	}
 	if (Hud_Driving()) Offer_Choices(OFFER_DIFFICULTY);
 	else Setup_Done();						// no overlay: Veteran, Original Economy
 }
@@ -1206,6 +1218,14 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 	}
 	if (!strcmp(cmd, "expect_bites")) { _snprintf(out, size, "%ld", Run.WallBites); return Run.WallBites >= a; }
 	if (!strcmp(cmd, "setbloom")) { Run.Bloom = a; return 1; }
+	if (!strcmp(cmd, "expect_ai_gone")) {
+		int left = 0;
+		for (int i = 0; i < Units.Count(); i++) left += !Units.Ptr(i)->House->IsHuman && Units.Ptr(i)->House->Class->House != HOUSE_JP;
+		for (int i = 0; i < Buildings.Count(); i++) left += !Buildings.Ptr(i)->House->IsHuman && Buildings.Ptr(i)->House->Class->House != HOUSE_JP && Buildings.Ptr(i)->House->Class->House != HOUSE_NEUTRAL;
+		for (int i = 0; i < Infantry.Count(); i++) left += !Infantry.Ptr(i)->House->IsHuman && Infantry.Ptr(i)->House->Class->House != HOUSE_NEUTRAL;
+		_snprintf(out, size, "removed=%d left=%d", AIRemoved, left);
+		return AIRemoved >= a && left == 0;
+	}
 	if (!strcmp(cmd, "expect_active")) return Enabled == (a != 0);
 	if (!strcmp(cmd, "bloom")) { Run.PhaseEnd = Frame; if (Run.Phase == PHASE_BLOOM) Run.Phase = PHASE_CALM; return 1; }
 	if (!strcmp(cmd, "expect_phase")) { _snprintf(out, size, "%d", Run.Phase); return Run.Phase == a; }
