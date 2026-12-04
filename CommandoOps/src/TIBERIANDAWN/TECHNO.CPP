@@ -3010,7 +3010,7 @@ ResultType TechnoClass::Take_Damage(int & damage, int distance, WarheadType warh
 	*/
 	if (damage > 0) {
 		damage = damage * House->ArmorBias;
-		damage = Ops::Scale_Damage(this, damage);		// OPS: the Commando is tougher
+		damage = Ops::Scale_Damage(this, damage, source);		// OPS: the Commando is tougher
 	}
 
 	ResultType result = ObjectClass::Take_Damage(damage, distance, warhead, source);

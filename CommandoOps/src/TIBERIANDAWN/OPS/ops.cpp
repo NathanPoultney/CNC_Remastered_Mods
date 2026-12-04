@@ -44,6 +44,7 @@ static struct Tuning {
 	int Officers;				// the war: enemy officers to kill, besides their general
 	int PatrolEvery, PatrolCap;	// frames between patrols leaving each base; most patrol soldiers out per side
 	int SlowMo;					// slow motion runs the game this many times slower
+	int Obelisk;				// percent of the Commando's damage an obelisk's laser does to him
 	int Radar;					// 1: the radar map shows from the start, with no communications centre
 	int RefillEvery, RetakeEvery;	// the war: frames between garrisons getting a soldier back; between squads sent to take cleared places
 } Tune;
@@ -210,6 +211,7 @@ void Read_Scenario(char const * ini_buffer)
 		Tune.PatrolCap = Ini_Int(ini_buffer, "PatrolCap", 16);
 		Tune.SlowMo = Ini_Int(ini_buffer, "SlowMo", 3);
 		Tune.Radar = Ini_Int(ini_buffer, "Radar", 1);
+		Tune.Obelisk = Ini_Int(ini_buffer, "Obelisk", 75);
 		Tune.RefillEvery = max(Second, Ini_Int(ini_buffer, "RefillEvery", 40 * Second));
 		Tune.RetakeEvery = max(Second, Ini_Int(ini_buffer, "RetakeEvery", 60 * Second));
 		Read_World(ini_buffer);
@@ -346,11 +348,12 @@ int Weapon_Range(TechnoClass const * shooter, int range)
 	}
 }
 
-int Scale_Damage(TechnoClass const * target, int damage)
+int Scale_Damage(TechnoClass const * target, int damage, TechnoClass const * source)
 {
 	if (Keep_Building(target)) return 0;					// the radar post can't be knocked out
 	if (!Enabled || target == NULL || target != Hero || damage <= 0) return damage;
 	int d = max(1, damage * Tune.Armour / 100);
+	if (source != NULL && source->What_Am_I() == RTTI_BUILDING && *(BuildingClass const *)source == STRUCT_OBELISK) d = max(1, d * Tune.Obelisk / 100);
 	if (ArmourPoints > 0) {
 		int soak = min(ArmourPoints, d / 2);
 		ArmourPoints -= soak;
@@ -1353,6 +1356,15 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		};
 		for (int i = 0; i < Units.Count(); i++) show(Units.Ptr(i));
 		for (int i = 0; i < Aircraft.Count(); i++) show(Aircraft.Ptr(i));
+		return 1;
+	}
+	if (!strcmp(cmd, "laser")) {				// laser: the obelisk's laser hits the Commando once, wherever he is
+		BuildingClass * ob = NULL;
+		for (int i = 0; i < Buildings.Count(); i++) if (*Buildings.Ptr(i) == STRUCT_OBELISK) ob = Buildings.Ptr(i);
+		if (!Hero_Alive() || ob == NULL) return 0;
+		int d = Weapons[WEAPON_OBELISK_LASER].Attack;
+		Hero->Take_Damage(d, 0, WARHEAD_LASER, ob);
+		_snprintf(out, size, "damage=%d", d);
 		return 1;
 	}
 	if (!strcmp(cmd, "hurt")) { if (!Hero_Alive()) return 0; Hero->Strength = (short)max(1, Hero->Strength - a); return 1; }

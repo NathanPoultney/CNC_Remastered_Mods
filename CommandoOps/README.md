@@ -128,7 +128,7 @@ Tuning lives in the map's `[CommandoOps]` section: `Speed`, `RunSpeed` (leptons 
 The test map is 62 by 62 cells inside the border, with the arena in the middle; it is stored on the same 128-cell grid.
 
 Extra tuning for the war map (`[CommandoOps]`): `Officers`, `PatrolEvery` (frames), `PatrolCap`, `RefillEvery` and `RetakeEvery`
-(frames), `Radar` (1, the default, also reports the radar as on without the radar post; 0 leaves it to the post), `SlowMo` (how many times slower), `BuildingBounty`. Its places are listed in `[OpsAreas]` and everything on it in `[OpsObjects]`, both
+(frames), `Obelisk` (percent of the damage an obelisk laser does to the Commando, 75), `Radar` (1, the default, also reports the radar as on without the radar post; 0 leaves it to the post), `SlowMo` (how many times slower), `BuildingBounty`. Its places are listed in `[OpsAreas]` and everything on it in `[OpsObjects]`, both
 written by `tools\mapgen\make_war_map.py`.
 
 The river, bridges and roads come from `tools\mapgen\war_terrain.json`. To lay them again (after moving places on the

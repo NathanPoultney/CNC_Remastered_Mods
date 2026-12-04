@@ -15,7 +15,7 @@ void Read_Scenario(char const * ini_buffer);		// from Read_Scenario_Ini_File, be
 void AI(void);										// once per game frame, after Logic.AI()
 bool Mouse(int input_event, COORDINATE where);		// a mouse input from the game; true: used here, the game ignores it
 bool Sight_Blocked(TechnoClass const * shooter, TARGET target);	// enemies only fire with a clear line
-int Scale_Damage(TechnoClass const * target, int damage);
+int Scale_Damage(TechnoClass const * target, int damage, TechnoClass const * source);
 int Weapon_Range(TechnoClass const * shooter, int range);	// longer ranges for a top-down shooter
 TARGET Aim(TechnoClass const * shooter, TARGET target, WeaponType weapon);	// enemy fire can miss the Commando
 bool Radar_On(HouseClass const * house);
