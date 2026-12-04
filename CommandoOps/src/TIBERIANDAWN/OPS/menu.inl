@@ -67,7 +67,11 @@ static InfantryClass * Near_Informant(void)
 	if (Side == HOUSE_NONE || !Hero_Alive()) return NULL;
 	for (int i = 0; i < InformantCount; i++) {
 		TechnoClass * t = Alive(Informants[i]);
-		if (t != NULL && Distance(Hero->Center_Coord(), t->Center_Coord()) < 0x0180) return (InfantryClass *)t;
+		// The game hands a dead informant's slot to the next soldier made (the Commando himself, when he comes back):
+		// only a civilian still standing there is the informant.
+		if (t == NULL || t == Hero || t->What_Am_I() != RTTI_INFANTRY || !((InfantryClass *)t)->Class->IsCivilian) continue;
+		if (t->House == NULL || t->House->Class->House != HOUSE_NEUTRAL) continue;
+		if (Distance(Hero->Center_Coord(), t->Center_Coord()) < 0x0180) return (InfantryClass *)t;
 	}
 	return NULL;
 }
@@ -180,7 +184,7 @@ static void Build_Menu(void)
 			sprintf(MenuTitleText, "Victory for %s", Side_Name(Side));
 			strcpy(MenuNoteText, "Every officer on the hit list is dead. Stay and play on, or end the match.");
 			HouseClass * p = Player();
-			long secs = (Frame - StartFrame) / Second;
+			long secs = (Clock - StartFrame) / Second;
 			char text[72];
 			sprintf(text, "Kills: %d   officers: %d   contracts: %d", Kills, OfficersDead, ContractsDone);
 			Add_Row(text, 0, ACT_NONE, 0, false);
@@ -392,7 +396,7 @@ static void Hud_World(OpsView & v, HouseClass * player)
 	COORDINATE from = Hero_Alive() ? Body()->Center_Coord() : 0;
 	TechnoClass * wanted = Wanted.Who != TARGET_NONE ? Alive(Wanted.Who) : NULL;
 	if (wanted != NULL) {
-		long secs = max(0L, (Wanted.Until - Frame) / Second);
+		long secs = max(0L, (Wanted.Until - Clock) / Second);
 		char * o = v.Objectives[v.ObjectiveCount++];
 		if (from) _snprintf(o, 95, "MOST WANTED %s  $%d  %ld:%02ld left  (%d cells %s)", Wanted.Name, Wanted.Reward, secs / 60, secs % 60, Distance(from, wanted->Center_Coord()) / 256, Compass(from, wanted->Center_Coord()));
 		else _snprintf(o, 95, "MOST WANTED %s  $%d  %ld:%02ld left", Wanted.Name, Wanted.Reward, secs / 60, secs % 60);

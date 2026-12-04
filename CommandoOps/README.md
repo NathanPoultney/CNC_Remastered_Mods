@@ -55,7 +55,8 @@ Money: $100 for each enemy soldier or vehicle, $400 for each building, $1000 for
 officer carries intel: when one dies, the next one's hiding place is revealed.
 
 **Most wanted.** Every four to six minutes (the first after three) a high-value target appears with guards at one of
-the places on the map. Kill him within three minutes for $4000-6000; the contracts list shows the countdown.
+the places on the map. Kill him within three minutes for $4000-6000; the contracts list shows the countdown, in real seconds whatever the
+game speed.
 
 **Standing.** Your side's opinion of you starts at 60 of 100. Enemies killed, contracts done and officers dead raise
 it; killing your own side's troops (-6) or buildings (-15) and civilians (-3) lowers it. Below 60 your side's shops
@@ -77,7 +78,8 @@ standing. Keep playing, or end the match as a win.
 
 Vehicles: own, allied and civilian ones are entered with E; enemy ones are hijacked. W A S D drives in screen
 directions; the mouse aims the gun (left button the main weapon, right button or G the second one), with each
-weapon's own range, rate and accuracy. Tanks run soldiers over. Helicopters climb when entered, fly over everything,
+weapon's own range, rate and accuracy. Each moves at its own speed from the original game (`RideSpeed`, percent) and Shift does nothing. Machine guns show
+a tracer. Tanks run soldiers over. Helicopters climb when entered, turn smoothly to face the cursor, fly over everything,
 see further, and land with E. If the ride is destroyed the Commando crawls out hurt. A vehicle that hits the Commando
 knocks him aside instead of squashing him.
 
@@ -103,9 +105,10 @@ keeps those keys from the game; with Ctrl or Alt held, or after F7, they reach t
 
 The overlay takes the mouse over the battlefield, so holding a button never starts a selection box and the cursor is
 always the crosshair. The mouse wheel still zooms. While a fire button is held, the overlay taps the game with quick
-clicks at the cursor; the game reports where on the map each lands, and the mod aims there (and swallows the click). If
-the game ignores those taps, the mod aims from the window centre instead, which is only right while the camera can
-centre on the Commando (not near the map's edges). The panel says which one is in use.
+clicks at the cursor; the game reports where on the map each lands, and the mod aims there (and swallows the click). Each
+click it reports also teaches the mod where the battlefield sits on screen and how far a pixel goes, so when the game
+misses a tap (the cursor over its top bar, say) the mod still aims at the spot under the cursor. Until it has learned
+that, it aims from the window centre. The panel says which one is in use.
 
 The hotbar along the bottom shows the weapon and its reload, grenades left (4, refilled when the Commando comes back)
 and cash. Every enemy killed pays a $100 bounty.
@@ -113,7 +116,7 @@ and cash. Every enemy killed pays a $100 bounty.
 Accuracy falls off with distance: the pistol hits 97% out to the usual infantry range of two cells, down to 70% at its
 full range of nine. Sniper rifles barely fall off, machine guns most. Firing on the move costs 10%. Enemy fire at the
 Commando follows the same rules. Every ranged enemy reaches further than in the original game: infantry 3.5 times (flamethrowers and chem troopers keep their own reach),
-vehicles twice and buildings 1.5 times. Enemies only fire with a clear line of sight. The Commando takes 35% damage, gets back
+vehicles twice and buildings 1.5 times. Enemies only fire with a clear line of sight. The Commando has 200 health (`Health`), takes 35% damage, gets back
 2 health a second (`Regen`), and comes back 3 seconds after dying. Destroying every enemy does not end the match: quit from the menu.
 
 Tuning lives in the map's `[CommandoOps]` section: `Speed` (16), `RunSpeed` (26), `ProneSpeed` (5) (leptons a frame, 256 to a cell), `Accel`, `Brake` (percent of the gap closed each frame), `Rate`

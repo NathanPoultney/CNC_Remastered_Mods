@@ -2,6 +2,6 @@
 # The Commando gets 2 health back a second, once he has not been hurt for five seconds.
 5 teleport 6 6
 6 hurt 40
-7 expect_hp 30 45
-70 expect_hp 30 45
-232 expect_hp 48 62
+7 expect_hp 155 165
+70 expect_hp 155 165
+232 expect_hp 172 190

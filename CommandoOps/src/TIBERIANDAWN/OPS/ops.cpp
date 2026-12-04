@@ -27,6 +27,7 @@ static char const * const SightName[SIGHT_MODES] = {"line of sight", "explored s
 static struct Tuning {
 	int Speed, RunSpeed;		// leptons a frame (256 to a cell)
 	int ProneSpeed;				// crawling, leptons a frame
+	int RideSpeed;				// percent of each vehicle's own speed in the original game
 	int Accel, Brake;			// percent of the gap to the wanted speed closed each frame: speeding up, slowing down
 	int Rate;					// frames between shots
 	int Damage, Range;			// per shot; leptons
@@ -43,6 +44,7 @@ static struct Tuning {
 	int CameraBox;				// smooth camera: leptons off its target it may sit without moving
 	int CameraLerp, CameraLead;	// percent of the gap closed each frame; frames of his motion it looks ahead
 	int Regen;					// health the Commando gets back a second
+	int Health;					// the Commando's full health
 	int Officers;				// the war: enemy officers to kill, besides their general
 	int PatrolEvery, PatrolCap;	// frames between patrols leaving each base; most patrol soldiers out per side
 	int SlowMo;					// slow motion runs the game this many times slower
@@ -116,6 +118,11 @@ static bool MouseFree;
 // each one landed. That is the exact aim, wherever the camera is. Without them, aim from the window centre.
 static COORDINATE ClickAt;
 static long ClickFrame = -1000;
+static int ViewK16;					// leptons a pixel, in 1/16ths; 0 until learned
+static bool ViewAnchored;
+// A clock in real time, in game frames' worth (15 a second) however fast the game runs: countdowns the player reads.
+static long Clock;
+static unsigned long ClockTick, ClockMs;
 static bool ClicksSeen;
 static DirType AimDir;
 static COORDINATE LastCamera;
@@ -166,7 +173,9 @@ void Read_Scenario(char const * ini_buffer)
 	MouseFree = false;
 	ClickAt = 0;
 	ClickFrame = -1000;
+	Clock = 0; ClockTick = 0; ClockMs = 0;
 	ClicksSeen = false;
+	ViewK16 = 0; ViewAnchored = false;
 	CameraAt = 0;
 	CameraSent = 0;
 	CurGun = GUN_PISTOL;
@@ -186,6 +195,7 @@ void Read_Scenario(char const * ini_buffer)
 		Tune.ProneSpeed = max(1, Ini_Int(ini_buffer, "ProneSpeed", 5));
 		Tune.Accel = max(5, min(100, Ini_Int(ini_buffer, "Accel", 30)));
 		Tune.Brake = max(5, min(100, Ini_Int(ini_buffer, "Brake", 40)));
+		Tune.RideSpeed = max(10, Ini_Int(ini_buffer, "RideSpeed", 100));
 		Tune.Rate = Ini_Int(ini_buffer, "Rate", Second);
 		Tune.Damage = Ini_Int(ini_buffer, "Damage", 30);
 		Tune.Range = Ini_Int(ini_buffer, "Range", 0x0900);
@@ -213,6 +223,7 @@ void Read_Scenario(char const * ini_buffer)
 		Tune.CameraLead = Ini_Int(ini_buffer, "CameraLead", 8);
 		StartCell = (CELL)Ini_Int(ini_buffer, "Start", 0);
 		Tune.Regen = Ini_Int(ini_buffer, "Regen", 2);
+		Tune.Health = max(1, Ini_Int(ini_buffer, "Health", 200));
 		Tune.Officers = Ini_Int(ini_buffer, "Officers", 5);
 		Tune.PatrolEvery = Ini_Int(ini_buffer, "PatrolEvery", 45 * Second);
 		Tune.PatrolCap = Ini_Int(ini_buffer, "PatrolCap", 16);
@@ -417,8 +428,29 @@ static TechnoClass * Body(void)
 	return v != NULL ? v : Hero;
 }
 
+// The Commando's full health is the map's to set (Health), not the original 80.
+static void Commando_Health(void)
+{
+	const_cast<InfantryTypeClass &>(InfantryTypeClass::As_Reference(INFANTRY_RAMBO)).MaxStrength = (unsigned short)Tune.Health;
+}
+
+// One step of the real-time clock. A long gap (the game paused, a load) counts as a quarter of a second.
+static void Tick_Clock(void)
+{
+#ifdef OPS_TEST
+	Clock++;
+#else
+	unsigned long now = timeGetTime(), d = ClockTick ? now - ClockTick : 0;
+	ClockTick = now;
+	ClockMs += min(d, 250UL) * Second;
+	Clock += (long)(ClockMs / 1000);
+	ClockMs %= 1000;
+#endif
+}
+
 static void Spawn_Hero(HouseClass * player)
 {
+	Commando_Health();
 	InfantryClass * h = new InfantryClass(INFANTRY_RAMBO, player->Class->House);
 	if (h == NULL) return;
 	CELL at = StartCell ? StartCell : XY_Cell(Map.MapCellX + Map.MapCellWidth / 2, Map.MapCellY + Map.MapCellHeight / 2);
@@ -503,7 +535,53 @@ static void Move_Hero(void)
 }
 
 /* ---------------------------------------------------------------- aiming and firing */
-// Where the Commando aims: somewhere along the line from him toward the cursor (the camera keeps him mid-screen).
+/*
+** Where the battlefield sits on screen. The game's top bar and sidebar push it off the window centre, the camera leads
+** ahead of him and stops at the map's edges, and the wheel zooms. Every click the game reports teaches the mod: the
+** cursor pixel, the spot on the map, and where the camera was. Two clicks far enough apart give the zoom (leptons a
+** pixel); the latest one pins the screen to the camera. With both, any cursor pixel maps to a spot on the map even
+** when the game misses a click (the cursor over its top bar, say).
+*/
+static int AnchorPX, AnchorPY;		// the cursor pixel of the latest click
+static int AnchorRX, AnchorRY;		// its spot on the map, less the camera centre, leptons
+
+// The camera centre the game is showing, as last sent; 0 when the camera is free (the player moves it).
+static COORDINATE View_Centre(void)
+{
+	if (CameraMode == CAMERA_SMOOTH) return CameraAt;
+	if (CameraMode == CAMERA_TIGHT) return LastCamera;
+	return 0;
+}
+
+static void View_Learn(int px, int py, COORDINATE world, COORDINATE cam)
+{
+	if (world == 0 || cam == 0) return;
+	int rx = Coord_X(world) - Coord_X(cam), ry = Coord_Y(world) - Coord_Y(cam);
+	if (ViewAnchored) {
+		double dpx = px - AnchorPX, dpy = py - AnchorPY, drx = rx - AnchorRX, dry = ry - AnchorRY;
+		double dp = sqrt(dpx * dpx + dpy * dpy), dr = sqrt(drx * drx + dry * dry);
+		if (dp >= 40 && dpx * drx + dpy * dry > 0) {
+			int k16 = (int)(dr * 16 / dp + 0.5);
+			if (k16 >= 16 && k16 <= 16 * 64) ViewK16 = ViewK16 ? (ViewK16 + k16) / 2 : k16;
+		}
+	}
+	AnchorPX = px; AnchorPY = py; AnchorRX = rx; AnchorRY = ry;
+	ViewAnchored = true;
+}
+
+// The spot on the map under a cursor pixel, once learned.
+static bool View_Point(int px, int py, COORDINATE cam, COORDINATE & at)
+{
+	if (!ViewAnchored || ViewK16 == 0 || cam == 0) return false;
+	int x = Coord_X(cam) + AnchorRX + (px - AnchorPX) * ViewK16 / 16;
+	int y = Coord_Y(cam) + AnchorRY + (py - AnchorPY) * ViewK16 / 16;
+	if (x < 0 || y < 0 || x > 0xFFFF || y > 0xFFFF) return false;
+	at = XY_Coord(x, y);
+	return true;
+}
+
+// Where the Commando aims when the game has not reported a click: the spot under the cursor if the mod has learned
+// the view, otherwise along the line from him toward the cursor, taking him to be mid-screen.
 static bool Aim_Point(COORDINATE & at)
 {
 	COORDINATE from = Body()->Center_Coord();
@@ -511,8 +589,10 @@ static bool Aim_Point(COORDINATE & at)
 	at = XY_Coord(Coord_X(from) + TestAimX, Coord_Y(from) + TestAimY);
 	return TestAimX != 0 || TestAimY != 0;
 #else
+	if (Input.Width <= 0) return false;
+	if (View_Point(Input.CursorX, Input.CursorY, View_Centre(), at)) return true;
 	int dx = Input.CursorX - Input.Width / 2, dy = Input.CursorY - Input.Height / 2;
-	if (Input.Width <= 0 || (dx == 0 && dy == 0)) return false;
+	if (dx == 0 && dy == 0) return false;
 	at = XY_Coord(Coord_X(from) + dx * 16, Coord_Y(from) + dy * 16);		// only the direction matters
 	return true;
 #endif
@@ -726,7 +806,10 @@ bool Mouse(int input_event, COORDINATE where)
 		case INPUT_REQUEST_SELECT_AT_POSITION:
 		case INPUT_REQUEST_COMMAND_AT_POSITION:
 			Clicks++;
-			if (where != 0) { ClickAt = where; ClickFrame = Frame; ClicksSeen = true; }
+			if (where != 0) {
+				ClickAt = where; ClickFrame = Frame; ClicksSeen = true;
+				if (Input.Width > 0) View_Learn(Input.CursorX, Input.CursorY, where, View_Centre());
+			}
 			if (Hero_Alive() && where != 0 && !Hud_Running() && Frame >= NextShot) { Fire(where); NextShot = Frame + Held_Gun().Rate; }	// no overlay: fire where clicked
 			return true;
 		case INPUT_REQUEST_MOUSE_RIGHT_DOWN:
@@ -1053,7 +1136,7 @@ static void Hud_Send(HouseClass * player)
 	sprintf(v.Lines[v.LineCount++], "Shots %d  hits %d  missed %d", Shots, Hits, Misses);
 	sprintf(v.Lines[v.LineCount++], "Camera %s  sight: %s", CameraName[CameraMode], SightName[SightMode]);
 	if (MouseFree) sprintf(v.Lines[v.LineCount++], "Mouse is the game's: F7 to take it back");
-	sprintf(v.Lines[v.LineCount++], ClicksSeen ? "Aim: exact" : "Aim: from the window centre");
+	sprintf(v.Lines[v.LineCount++], ClicksSeen ? (ViewK16 ? "Aim: exact, view learned" : "Aim: exact") : "Aim: from the window centre");
 	if (!Hero_Alive() && RespawnAt) sprintf(v.Lines[v.LineCount++], "Back in %ld s", (RespawnAt - Frame) / Second + 1);
 	Hud_World(v, player);
 	HudUpdate(&v);
@@ -1065,6 +1148,7 @@ void AI(void)
 	if (!Started) { Start(); return; }
 	HouseClass * player = Player();
 	if (player == NULL) return;
+	Tick_Clock();
 	Read_Input();
 	Pressed = Input.Keys & ~PrevKeys;
 	PrevKeys = Input.Keys;
@@ -1292,6 +1376,15 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		_snprintf(out, size, "radar=%d own=%d power=%d drain=%d", on, own, p ? p->Power : 0, p ? p->Drain : 0);
 		return on == a && (b == 0 || own == 1);
 	}
+	// view_learn PX PY: a click at that pixel on a made-up screen (camera at 64,64, mid-screen 400,300, 10 leptons a pixel)
+	if (!strcmp(cmd, "view_learn")) { View_Learn(a, b, XY_Coord(64 * 256 + (a - 400) * 10, 64 * 256 + (b - 300) * 10), XY_Coord(64 * 256, 64 * 256)); _snprintf(out, size, "k16=%d", ViewK16); return 1; }
+	if (!strcmp(cmd, "expect_view")) {			// expect_view PX PY: the learned view maps that pixel to the made-up screen's spot, within a lepton or two
+		COORDINATE at = 0, cam = XY_Coord(64 * 256 + 512, 64 * 256 - 256);		// the camera has moved since
+		bool ok = View_Point(a, b, cam, at);
+		int wx = Coord_X(cam) + (a - 400) * 10, wy = Coord_Y(cam) + (b - 300) * 10;
+		_snprintf(out, size, "ok=%d at=%d,%d want=%d,%d k16=%d", ok, Coord_X(at), Coord_Y(at), wx, wy, ViewK16);
+		return ok && abs(Coord_X(at) - wx) <= 2 && abs(Coord_Y(at) - wy) <= 2;
+	}
 	if (!strcmp(cmd, "expect_sams")) {			// expect_sams G N: GDI (G 0) or Nod (G 1) has at least N SAM sites standing
 		int n = 0;
 		for (int i = 0; i < Buildings.Count(); i++) {
@@ -1409,7 +1502,7 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		return Standing >= a && Outcast == (b != 0) && foe == (b != 0);
 	}
 	if (!strcmp(cmd, "set_standing")) { Standing = a; return 1; }
-	if (!strcmp(cmd, "wanted_now")) { NextWanted = Frame; return 1; }
+	if (!strcmp(cmd, "wanted_now")) { NextWanted = Clock; return 1; }
 	if (!strcmp(cmd, "kill_wanted")) { TechnoClass * t = Alive(Wanted.Who); if (!t) return 0; int d = 10000; t->Take_Damage(d, 0, WARHEAD_HE, Hero); return 1; }
 	if (!strcmp(cmd, "expect_wanted")) {		// expect_wanted POSTED PAID
 		_snprintf(out, size, "posted=%d paid=%d %s", Wanted.Who != TARGET_NONE, WantedPaid, Wanted.Name);

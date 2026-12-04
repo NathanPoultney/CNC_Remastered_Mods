@@ -1,0 +1,4 @@
+# args: @map=Mercenary --ai 1 --frames 60
+# The Commando has 200 health, and the most wanted countdown runs on a clock of its own.
+4 side 1
+10 expect_hp 200 200

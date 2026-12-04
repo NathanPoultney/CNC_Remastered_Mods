@@ -133,12 +133,18 @@ static void Face(TechnoClass * v, DirType dir)
 	if (Is_Flyer(v)) ((AircraftClass *)v)->SecondaryFacing.Set(dir);
 }
 
-// An aircraft in the air turns to face the cursor. False when there is no cursor to face.
+// An aircraft in the air turns toward the cursor, briskly but not in one jump; with the cursor right on top of it, it
+// holds its heading. False when there is no cursor to face.
+enum { FLYER_TURN = 20 };			// most it turns a frame, of 256
 static bool Face_Cursor(TechnoClass * v)
 {
 	COORDINATE look;
 	if (!Is_Flyer(v) || Altitude_Of(v) == 0 || !Aim_Point(look)) return false;
-	Face(v, Direction256(v->Center_Coord(), look));
+	if (Distance(v->Center_Coord(), look) < 0x0080) return true;
+	int now = ((AircraftClass *)v)->SecondaryFacing.Current();
+	int turn = (signed char)(Direction256(v->Center_Coord(), look) - now);
+	turn = max(-(int)FLYER_TURN, min((int)FLYER_TURN, turn));
+	Face(v, (DirType)((now + turn) & 0xFF));
 	return true;
 }
 
@@ -153,8 +159,7 @@ static int Ride_Accel(TechnoClass * v)
 static int Drive_Speed(TechnoClass * v)
 {
 	int mph = v->What_Am_I() == RTTI_UNIT ? (int)((UnitClass *)v)->Class->MaxSpeed : (int)((AircraftClass *)v)->Class->MaxSpeed;
-	int cap = Is_Flyer(v) ? 64 : 56;
-	return max(12, min(cap, 14 + mph * 11 / 10));
+	return max(6, min(Is_Flyer(v) ? 48 : 40, mph * Tune.RideSpeed / 100));		// its own speed in the original game
 }
 
 static bool Ride_Step(TechnoClass * v, int mx, int my)
@@ -193,7 +198,6 @@ static void Drive(TechnoClass * v)
 	int tx = 0, ty = 0;
 	if (dx != 0 || dy != 0) {
 		int speed = Drive_Speed(v);
-		if (keys & OPS_KEY_RUN) speed = speed * 5 / 4;
 		if (dx != 0 && dy != 0) speed = speed * 181 / 256;
 		tx = dx * speed * 16; ty = dy * speed * 16;
 	}
@@ -273,6 +277,17 @@ static bool Ride_Fire(TechnoClass * v, int which, COORDINATE at)
 	else if (!Moving || Is_Flyer(v)) Face(v, dir);
 	if (tc.MaxAmmo > 0) v->Ammo = tc.MaxAmmo;		// the Commando's rides never run dry
 	BulletClass * b = v->Fire_At(target, which);
+	if (b != NULL && b->Class->IsInvisible) {		// machine guns hit at once with an unseen round: show a tracer too
+		BulletClass * t = new BulletClass(BULLET_TRACER);
+		if (t != NULL) {
+			t->Assign_Target(target);
+			t->Strength = 0;
+			ObjectClass * o = As_Object(target);
+			COORDINATE fc = v->Fire_Coord(which), tc = o != NULL ? o->Target_Coord() : As_Coord(target);
+			if (!t->Unlimbo(fc, Direction256(fc, tc))) delete t;
+			else t->Strength = 0;
+		}
+	}
 	Gun_Noise(from, 9);
 	NextRideShot[which] = Frame + max(4, (int)Weapons[w].ROF);
 	LastShot = Frame;

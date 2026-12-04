@@ -3,7 +3,7 @@
 ** namespace Ops. Objects are kept as TARGETs, which stay the same across a save and load; the Commando's pointer is
 ** found again from his TARGET.
 */
-enum { SAVE_MAGIC = 0x3153504F, SAVE_VERSION = 3 };		// "OPS1"
+enum { SAVE_MAGIC = 0x3153504F, SAVE_VERSION = 4 };		// "OPS1"
 
 struct SaveItem { void * At; int Size; };
 #define SAVE_ITEM(x) { (void *)&(x), (int)sizeof(x) }
@@ -28,7 +28,7 @@ static SaveItem const SaveItems[] = {
 	SAVE_ITEM(Holds), SAVE_ITEM(Retakes), SAVE_ITEM(NextRefill), SAVE_ITEM(NextHoldCheck), SAVE_ITEM(NextRetake),
 	// vehicle.inl, support.inl, menu.inl
 	SAVE_ITEM(RideLast), SAVE_ITEM(Landing), SAVE_ITEM(Stock), SAVE_ITEM(Blasts), SAVE_ITEM(BlastCount),
-	SAVE_ITEM(Strikes), SAVE_ITEM(Drop), SAVE_ITEM(EndShown), SAVE_ITEM(Prone),
+	SAVE_ITEM(Strikes), SAVE_ITEM(Drop), SAVE_ITEM(EndShown), SAVE_ITEM(Prone), SAVE_ITEM(Clock),
 };
 
 bool Save(FileClass & file)
@@ -61,6 +61,8 @@ static void Loaded(void)
 	NextRideShot[0] = NextRideShot[1] = 0;
 	LastHp = Hero != NULL ? Hero->Strength : 0;
 	CameraAt = LastCamera = LastBody = 0;
+	ClockTick = 0;
+	Commando_Health();
 }
 
 bool Load(FileClass & file)

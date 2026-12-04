@@ -253,7 +253,7 @@ static void Post_Wanted(void)
 	if (t == NULL) return;
 	Guard_Squad(Foe, Areas[area].Cell, 4, 70);
 	Wanted.Who = t->As_Target();
-	Wanted.Until = Frame + 3 * 60 * Second;
+	Wanted.Until = Clock + 3 * 60 * Second;
 	Wanted.Reward = Roll(40, 60) * 100;
 	Wanted.Area = area;
 	sprintf(Wanted.Name, "%s %s", Ranks[Roll(2, 4)], Surnames[Roll(0, sizeof(Surnames) / sizeof(Surnames[0]) - 1)]);
@@ -263,11 +263,12 @@ static void Post_Wanted(void)
 	Ping(t->Center_Coord());
 }
 
+static long WantedPinged = -1;
 static void Wanted_AI(HouseClass * p)
 {
 	if (Wanted.Who == TARGET_NONE) {
-		if (Frame >= NextWanted) {
-			NextWanted = Frame + Roll(4 * 60, 6 * 60) * Second;
+		if (Clock >= NextWanted) {
+			NextWanted = Clock + Roll(4 * 60, 6 * 60) * Second;
 			Post_Wanted();
 		}
 		return;
@@ -283,11 +284,12 @@ static void Wanted_AI(HouseClass * p)
 		Tell(text, 5);
 		Speak(VOX_ACCOMPLISHED, p);
 		Wanted.Who = TARGET_NONE;
-	} else if (Frame >= Wanted.Until) {
+	} else if (Clock >= Wanted.Until) {
 		sprintf(text, "%s got away. The bonus is off.", Wanted.Name);
 		Tell(text, 4);
 		Wanted.Who = TARGET_NONE;
-	} else if ((Wanted.Until - Frame) % (15 * Second) == 0) {
+	} else if ((Wanted.Until - Clock) / (15 * Second) != WantedPinged) {		// a ping every 15 seconds
+		WantedPinged = (Wanted.Until - Clock) / (15 * Second);
 		Ping(t->Center_Coord());
 	}
 }
@@ -304,8 +306,8 @@ static void React_Start(void)
 	NextGunNoise = NextReinforce = 0;
 	memset(&Wanted, 0, sizeof(Wanted));
 	Wanted.Who = TARGET_NONE;
-	NextWanted = Frame + 3 * 60 * Second;
-	StartFrame = Frame;
+	NextWanted = Clock + 3 * 60 * Second;
+	StartFrame = Clock;
 }
 
 static void React_Reset(void)
