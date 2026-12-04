@@ -3,8 +3,8 @@
 ** villages, vehicles. A menu shows in the middle of the screen; a number key or a click picks a row.
 ** Included by ops.cpp inside namespace Ops, after world.inl, vehicle.inl and support.inl.
 */
-enum MenuKind { MENU_NONE, MENU_SIDE, MENU_ARMS, MENU_CARS, MENU_AIR, MENU_COMMS, MENU_HOSPITAL, MENU_TIP };
-enum ActKind { ACT_NONE, ACT_SIDE, ACT_GUN, ACT_GRENADES, ACT_ARMOUR, ACT_HEAL, ACT_UNIT, ACT_AIRCRAFT, ACT_SUPPORT, ACT_CONTRACT, ACT_TIP };
+enum MenuKind { MENU_NONE, MENU_SIDE, MENU_ARMS, MENU_CARS, MENU_AIR, MENU_COMMS, MENU_HOSPITAL, MENU_TIP, MENU_HITLIST };
+enum ActKind { ACT_NONE, ACT_SIDE, ACT_GUN, ACT_GRENADES, ACT_ARMOUR, ACT_HEAL, ACT_UNIT, ACT_AIRCRAFT, ACT_SUPPORT, ACT_CONTRACT, ACT_TIP, ACT_MARK };
 struct Row { char Text[72]; int Cost; int Act; int Arg; bool Ok; };
 static int MenuOpen = MENU_NONE;
 static Row Rows[OPS_MENU_ROWS];
@@ -152,6 +152,22 @@ static void Build_Menu(void)
 			Offer_Rows();
 			break;
 		}
+		case MENU_HITLIST: {
+			sprintf(MenuTitleText, "Hit list: %s officers", Side_Name(Foe));
+			sprintf(MenuNoteText, "%d of %d dead. Pick one to mark him on the radar. Informants know where the others hide.", OfficersDead, OfficerCount);
+			COORDINATE from = Hero_Alive() ? Body()->Center_Coord() : 0;
+			for (int i = 0; i < OfficerCount; i++) {
+				Officer const & o = Officers[i];
+				TechnoClass * t = Alive(o.Who);
+				char text[96];
+				if (o.Dead || t == NULL) sprintf(text, "%s: DEAD", o.Name);
+				else if (!o.Known) sprintf(text, "%s: whereabouts unknown", o.Name);
+				else if (from) sprintf(text, "%s: near %s, %d cells %s", o.Name, Areas[o.Area].Name, Distance(from, t->Center_Coord()) / 256, Compass(from, t->Center_Coord()));
+				else sprintf(text, "%s: near %s", o.Name, Areas[o.Area].Name);
+				Add_Row(text, 0, ACT_MARK, i, !o.Dead && t != NULL && o.Known);
+			}
+			break;
+		}
 	}
 }
 
@@ -198,6 +214,11 @@ static void Buy(int index, HouseClass * player)
 		}
 		case ACT_SUPPORT: Stock[r.Arg]++; sprintf(text, "%s ready. T to arm it, then left click.", SupportName[r.Arg]); break;
 		case ACT_CONTRACT: if (Accept(Offers[r.Arg])) Roll_Offer(Offers[r.Arg]); break;
+		case ACT_MARK: {
+			TechnoClass * t = Alive(Officers[r.Arg].Who);
+			if (t != NULL) { Ping(t->Center_Coord()); sprintf(text, "%s marked on the radar.", Officers[r.Arg].Name); }
+			break;
+		}
 		case ACT_TIP:
 			for (int i = 0; i < OfficerCount; i++) {
 				Officer & o = Officers[i];
@@ -228,6 +249,7 @@ static void Menu_Input(HouseClass * player)
 	}
 	if (MenuOpen == MENU_SIDE) return;		// no walking away from this one
 	if (Pressed & OPS_KEY_BACK) { Close_Menu(); return; }
+	if (MenuOpen == MENU_HITLIST) { Build_Menu(); return; }	// goes wherever he goes; distances kept up to date
 	TechnoClass * at = Alive(MenuAt);
 	if (at == NULL || !Hero_Alive() || Distance(Hero->Center_Coord(), at->Center_Coord()) > 0x0500) Close_Menu();
 }
@@ -255,7 +277,7 @@ static void Prompt(char * out, int size, HouseClass * player)
 {
 	out[0] = 0;
 	if (MenuOpen != MENU_NONE) {
-		_snprintf(out, size, MenuOpen == MENU_SIDE ? "Pick 1 or 2" : "Number or click to buy   E or Esc: close");
+		_snprintf(out, size, MenuOpen == MENU_SIDE ? "Pick 1 or 2" : (MenuOpen == MENU_HITLIST ? "Number or click: mark on radar   H, E or Esc: close" : "Number or click to buy   E or Esc: close"));
 		return;
 	}
 	TechnoClass * v = Riding();
@@ -326,6 +348,10 @@ static void Hud_World(OpsView & v, HouseClass * player)
 static void World_AI(HouseClass * player)
 {
 	Menu_Input(player);
+	if ((Pressed & OPS_KEY_HITLIST) && Side != HOUSE_NONE) {		// H: the hit list, open or shut
+		if (MenuOpen == MENU_HITLIST) Close_Menu();
+		else if (MenuOpen != MENU_SIDE) Open_Menu(MENU_HITLIST, TARGET_NONE);
+	}
 	Blasts_AI();
 	Strikes_AI(player);
 	if (Side == HOUSE_NONE) {

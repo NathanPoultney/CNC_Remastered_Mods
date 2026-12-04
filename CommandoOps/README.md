@@ -19,6 +19,7 @@ base. Names and ranks are new every match. Kill all of them to win.
 | E | Use what is next to you: a shop, an informant, a vehicle. In a vehicle: get out (a helicopter lands first). |
 | Hold E | Next to an enemy vehicle for two seconds: hijack it. Its driver is thrown out. |
 | T | Ready the next air support in stock (again for the next kind); the next left click calls it in there. |
+| H | The hit list: every enemy officer, dead or alive, where the known ones are, and how far. Pick one to mark him on the radar. |
 | 1-8 or a click | Pick a row in an open menu. E or Esc closes it. |
 
 Your side's buildings are shops: walk up to one and press E.

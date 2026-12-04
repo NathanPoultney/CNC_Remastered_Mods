@@ -1119,6 +1119,7 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		_snprintf(out, size, "flags=%d", n);
 		return n == a;
 	}
+	if (!strcmp(cmd, "hitlist")) { Pressed = OPS_KEY_HITLIST; HouseClass * p = Player(); if (p) World_AI(p); Pressed = 0; _snprintf(out, size, "menu=%d rows=%d %s", MenuOpen, RowCount, RowCount ? Rows[0].Text : ""); return 1; }
 	if (!strcmp(cmd, "kill_officers")) {		// kill_officers N: the first N officers drop dead
 		for (int i = 0; i < OfficerCount && i < a; i++) { TechnoClass * t = Alive(Officers[i].Who); if (t) { int d = 10000; t->Take_Damage(d, 0, WARHEAD_HE, Hero); } }
 		return 1;

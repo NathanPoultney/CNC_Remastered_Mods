@@ -262,7 +262,7 @@ static void Draw_Choice(HDC dc, int w, int h, const OpsView & v)
 		Text(dc, key, 2 * u, y + u / 2, 2 * u, 2 * u, 3 * u / 2, ok ? WARN : DIM, FW_BOLD);
 		Text(dc, v.Menu[i], 5 * u, y + u / 2, w - 7 * u, 2 * u, 3 * u / 2, ok ? TEXT : DIM, ok ? FW_SEMIBOLD : FW_NORMAL);
 	}
-	Text(dc, "Number key or click to choose.   E or Esc: close", 2 * u, h - 5 * u / 2, w - 4 * u, 2 * u, u, DIM, FW_NORMAL);
+	Text(dc, "Number key or click to choose.   E or Esc closes", 2 * u, h - 5 * u / 2, w - 4 * u, 2 * u, u, DIM, FW_NORMAL);
 }
 
 static void Paint(HWND wnd)
@@ -457,7 +457,7 @@ static bool Taken[256];						// that key's press was kept from the game
 
 static bool Commando_Key(DWORD vk)
 {
-	return vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == 'G' || vk == 'Q' || vk == 'E' || vk == 'T' || (vk >= '1' && vk <= '8') || vk == VK_ESCAPE;
+	return vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == 'G' || vk == 'Q' || vk == 'E' || vk == 'T' || vk == 'H' || (vk >= '1' && vk <= '8') || vk == VK_ESCAPE;
 }
 
 static bool Game_In_Front(void)
@@ -638,6 +638,7 @@ static DWORD WINAPI Thread(LPVOID module)
 			if (Held('Q')) in.Keys |= OPS_KEY_NEXT_WEAPON;
 			if (Held('E')) in.Keys |= OPS_KEY_USE;
 			if (Held('T')) in.Keys |= OPS_KEY_SUPPORT;
+			if (Held('H')) in.Keys |= OPS_KEY_HITLIST;
 			for (int d = 1; d <= 8; d++) if (Held('0' + d)) in.Digits |= 1 << d;
 		}
 		// While firing, tap the game with a click at the cursor every 100 ms: the game works out where on the map that

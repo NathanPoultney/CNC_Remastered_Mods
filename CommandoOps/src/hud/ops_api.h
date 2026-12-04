@@ -19,6 +19,7 @@ enum {
 	OPS_KEY_USE = 4096,			// E: shops, vehicles, informants
 	OPS_KEY_SUPPORT = 8192,		// T: ready the next air support for the next left click
 	OPS_KEY_BACK = 16384,		// Esc while a menu is open
+	OPS_KEY_HITLIST = 32768,	// H: the officers' hit list, open or shut
 };
 
 enum { OPS_TOGGLE_CAMERA, OPS_TOGGLE_SIGHT, OPS_TOGGLE_MOUSE, OPS_TOGGLES };	// F5, F6, F7

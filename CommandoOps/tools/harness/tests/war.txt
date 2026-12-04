@@ -5,6 +5,11 @@
 5 expect_officers 5 0
 5 expect_alive 1
 5 expect_flags 6
+6 hitlist
+6 expect_menu 8
+6 pick 6
+6 hitlist
+6 expect_menu 0
 6 goto_shop 2
 7 use
 8 expect_menu 2
@@ -26,4 +31,7 @@
 50 kill_officers 6
 80 expect_officers 5 5
 81 expect_won 1
+82 hitlist
+82 expect_menu 8
+83 use
 90 expect_flags 0
