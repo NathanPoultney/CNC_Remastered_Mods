@@ -7630,6 +7630,7 @@ bool DLLExportClass::Save(FileClass & file)
 	*/
 	unsigned char padding[4095];
 	memset(padding, 0, sizeof(padding));
+	Bloom::Save_State(padding, sizeof(padding));		// BLOOM: the run rides in the spare room
 
 	if (file.Write(padding, sizeof(padding)) != sizeof(padding)) {
 		return false;
@@ -7757,6 +7758,7 @@ bool DLLExportClass::Load(FileClass & file)
 	if (file.Read(padding, sizeof(padding)) != sizeof(padding)) {
 		return false;
 	}
+	Bloom::Load_State(padding, sizeof(padding));		// BLOOM
 
 
 	return true;

@@ -25,7 +25,7 @@ In development: nothing is playable yet.
 | Clearing | Flamethrowers, a Scrubber vehicle and cards that burn or freeze fields |
 | Progression | XP, upgrade cards with reroll and banish, and a Commander with a power, carried over from Antpocalypse |
 | Panel | Bloom countdown and direction, map coverage, current mutation |
-| Map | 62x62, the largest Tiberian Dawn allows, temperate (grassland). `tools/mapgen/make_map.py` makes it: a clear middle for the base, 12 blossom trees in a ring with a Tiberium field each, and scattered trees. Rivers and cliffs to come. |
+| Map | 62x62, the largest Tiberian Dawn allows, temperate (grassland). `tools/mapgen/make_map.py` makes it: a clear middle for the base, one small field next to it for the first harvests (it never blooms), 12 blossom trees in a ring 21 to 27 cells out with a Tiberium field each, and scattered trees. Rivers and cliffs to come. |
 
 Singleplayer only.
 
@@ -86,21 +86,21 @@ Like Antpocalypse's objectives, one at a time between blooms, each waiting safel
 | Clear the road | Clear Tiberium off a road so a supply convoy can reach you. |
 
 ### Stock market (optional)
-A Market panel on a hotkey, in the same overlay as the cards. Players who never open it lose nothing.
+A MARKET bar under the panel; click it to open or close the market. Players who never open it lose nothing.
 
-- Buy and sell shares with normal credits. Each trade costs 2%.
-- Prices move every few seconds: mostly random, with bigger swings from what happens in the run.
-- Prices drift back toward a usual value, and holdings are capped, so no stock is endless money.
-- News in the calm phase hints at what the next bloom will move. Rare crashes and booms move everything. Stable stocks pay small dividends.
-- The daily run uses the same price movements for everyone. The run summary shows trading profit or loss.
+- Buy and sell in lots of 5 shares with normal credits. Each trade costs 2%. At most 50 shares of one company.
+- Every 3 seconds each price moves partly at random and partly toward what the company is worth right now.
+- Now and then a rumour appears, and 20 seconds later the crash (-45%) or boom (+60%) it hinted at.
+- When a bloom ends, Verdant pays $3 and Meridian $2 a share. The run summary shows the profit or loss.
+- The market has its own random numbers, so trading never changes the blooms or cards, and a Daily Run's market is the same for everyone.
 
-| Company (invented) | Rises when | Falls when |
-|---|---|---|
-| Verdant Extraction (mining) | Lots of Tiberium on the map; mutations make it richer | Fields are cleared; purity drops |
-| Cinder Corp (flamethrowers, Scrubbers) | Blooms start; Tiberium creeps near bases | Long calm phases |
-| BioShield Labs (protective gear) | Visceroid numbers rise; corrosive mutation | Visceroids are wiped out |
-| Meridian Construction | Contracts completed; rebuilding | Your buildings are lost |
-| Blossom Futures (speculative) | Big random jumps, rare booms | Big random jumps, rare crashes |
+| Company (invented) | Worth more when |
+|---|---|
+| Verdant Extraction (mining) | More of the map is Tiberium |
+| Cinder Corp (flamethrowers) | Many Visceroids are about |
+| BioShield Labs (research) | The Tiberium has mutated |
+| Meridian Construction | Between blooms, and the more buildings you have |
+| Blossom Futures (speculative) | Each bloom; big random swings |
 
 ### Look
 The renderer and its shaders are not part of EA's open source release, so there is no post-processing. The DLL does choose the picture and frame for every Tiberium cell and can create the game's own effects, so the plan is:
@@ -112,19 +112,20 @@ Cycling the Tiberium growth frames was tried and dropped: it looked like crystal
 
 ### Phases
 1. Tiberian Dawn source building unchanged, with the test harness. **Done.**
-2. Spread, hazards and Visceroids, to find out whether fighting the map is fun, and the glow sprite. **In progress.**
-3. XP, cards, Commander and panel. **In progress.**
-4. Economy: difficulty and economy choice, Complex Economy, walls. **In progress.** Then contracts, clearing bounties and investments.
-5. Stock market.
-6. Side missions.
-7. Mutations, map generator, Workshop and website.
+2. Spread, hazards and Visceroids. **Done**, apart from the glow sprite.
+3. XP, cards, Commander and panel. **Done.**
+4. Economy: difficulty and economy choice, Complex Economy, walls, contracts, clearing bounties and investments. **Done.**
+5. Stock market. **Done.**
+6. Side missions. **Done.**
+7. Mutations and map generator **done**; run summary, best scores and saved games **done**. Still to do: Workshop and website.
 
 ### Progress
 - Phase 1 done: the DLL builds with the game's 43 exports and no build paths inside, and the test harness runs it headless.
 - Working in the harness: blooms, creeping spread, Visceroids, XP, 14 upgrade cards with reroll and banish, the Commando and Scorch, the panel, the difficulty and economy screens, all of Complex Economy, and walls being eaten and jumped by spores.
 - The overlay is a copy of Antpocalypse's with Tiberian Dawn colours (dark field-green metal, Tiberium-green trim, amber headings) and a clickable shop for the selected refinery or silo.
 - Card pictures are Tiberian Dawn build icons cut from your install by `scripts/make_icons.py` when the mod is installed.
-- Not yet: the glow sprite, save and load of a run, best scores, tuning.
+- Also working: mutations, clearing bounties, contracts, bonds and the Research Lab, the stock market, the five side missions, rare-only drafts, the run summary with best scores per difficulty (and per day for Daily Runs) in `%APPDATA%\TiberiumBloom\profile.ini`, and the run carried inside saved games.
+- Not yet: the glow sprite, tuning from play.
 
 ## Build
 

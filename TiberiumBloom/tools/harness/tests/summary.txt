@@ -1,0 +1,13 @@
+# args: --frames 300 --end 1
+# Being beaten shows the summary, records the score and ends the match when it is closed. The run also survives a save.
+0 hud 1
+1 skipsetup
+2 god 1
+2 deploy
+60 setbloom 4
+61 addkills 30
+62 saveload
+70 over 1
+80 expect_rank 1
+81 expect_lost 0
+90 close

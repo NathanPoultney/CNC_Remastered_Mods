@@ -3,6 +3,8 @@ param([switch]$NoBuild)
 $root = Split-Path $PSScriptRoot
 if (-not $NoBuild) { & "$PSScriptRoot\build.ps1" -Test *> "$root\build\build.log"; if (-not $?) { Get-Content "$root\build\build.log" | Select-String error; exit 1 } }
 $env:BLOOM_SEED = '12345'
+$env:BLOOM_PROFILE = "$root\build\test_profile.ini"		# best scores from test runs never touch the real profile
+Remove-Item -Force -EA 0 $env:BLOOM_PROFILE
 $bad = 0
 foreach ($t in Get-ChildItem "$root\tools\harness\tests\*.txt" | Sort-Object Name) {
     # First line of each scenario: "# args: <harness arguments>"

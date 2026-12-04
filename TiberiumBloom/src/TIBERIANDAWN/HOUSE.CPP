@@ -4185,6 +4185,7 @@ void HouseClass::MPlayer_Defeated(void)
 	------------------------------------------------------------------------*/
 	// BLOOM: in solo the player is the only house, so the run ends only when the player is beaten.
 	if (Bloom::Active() ? num_humans == 0 : (num_alive == 1 || num_humans == 0)) {
+		if (Bloom::Run_Over()) return;		// BLOOM: the summary is up; closing it ends the match
 		if (PlayerPtr->IsDefeated) {
 			PlayerLoses = true;
 		} else {

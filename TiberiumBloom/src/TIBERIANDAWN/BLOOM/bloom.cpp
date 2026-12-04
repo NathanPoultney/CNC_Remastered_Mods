@@ -61,6 +61,14 @@ static int const Second = TICKS_PER_SECOND;
 
 bool Active(void) { return Enabled; }
 
+/*
+** A saved game keeps the run in the spare room the game leaves at the end of its save file.
+*/
+enum { STATE_MAGIC = 0x4D4F4C42, STATE_VERSION = 1 };		// "BLOM"
+struct StateHeader { unsigned long Magic, Version, RunSize, ProSize; };
+static void Save_Extra(unsigned char * & at);
+static bool Load_Extra(unsigned char const * & at);
+
 static void Reset_Progress(void);
 
 void Read_Scenario(char const * ini_buffer)
@@ -75,6 +83,20 @@ void Read_Scenario(char const * ini_buffer)
 	char value[16] = "";
 	if (ini_buffer != NULL) WWGetPrivateProfileString("TiberiumBloom", "Version", "", value, sizeof(value), (char *)ini_buffer);
 	Enabled = GameToPlay == GAME_GLYPHX_MULTIPLAYER && value[0] != 0;
+}
+
+void Save_State(unsigned char * buffer, int size)
+{
+	if (!Enabled) return;
+	Save_Extra(buffer);
+	(void)size;
+}
+
+void Load_State(unsigned char const * buffer, int size)
+{
+	if (size < (int)sizeof(StateHeader)) return;
+	if (!Load_Extra(buffer)) return;
+	Enabled = true;
 }
 
 static HouseClass * Player(void)
@@ -372,6 +394,9 @@ static struct Progress {
 	TARGET MissionUnits[4];
 	int RareDrafts;							// drafts still owed that offer only rare and legendary cards
 	bool RareOpen;							// the draft on offer is one of them
+	long Seconds;							// time survived since the start screens
+	bool Over;								// beaten: the summary is up
+	int OverRank;							// place in the best scores, 0 = not placed
 } Pro;
 
 static void Reset_Progress(void)
@@ -1702,6 +1727,133 @@ static void Mission_Line(HudView & v)
 	}
 }
 
+static void Save_Extra(unsigned char * & at)
+{
+	StateHeader h = {STATE_MAGIC, STATE_VERSION, sizeof(Run), sizeof(Pro)};
+	memcpy(at, &h, sizeof(h)); at += sizeof(h);
+	memcpy(at, &Run, sizeof(Run)); at += sizeof(Run);
+	memcpy(at, &Pro, sizeof(Pro)); at += sizeof(Pro);
+	memcpy(at, &RollState, sizeof(RollState)); at += sizeof(RollState);
+	memcpy(at, &MarketState, sizeof(MarketState)); at += sizeof(MarketState);
+}
+
+static bool Load_Extra(unsigned char const * & at)
+{
+	StateHeader h;
+	memcpy(&h, at, sizeof(h));
+	if (h.Magic != STATE_MAGIC || h.Version != STATE_VERSION || h.RunSize != sizeof(Run) || h.ProSize != sizeof(Pro)) return false;
+	at += sizeof(h);
+	memcpy(&Run, at, sizeof(Run)); at += sizeof(Run);
+	memcpy(&Pro, at, sizeof(Pro)); at += sizeof(Pro);
+	memcpy(&RollState, at, sizeof(RollState)); at += sizeof(RollState);
+	memcpy(&MarketState, at, sizeof(MarketState)); at += sizeof(MarketState);
+	Pro.Over = false;
+	return true;
+}
+// Everything has to fit in the game's 4095 spare bytes.
+typedef char StateFits[sizeof(StateHeader) + sizeof(Run) + sizeof(Pro) + 2 * sizeof(unsigned long) <= 4095 ? 1 : -1];
+
+/*
+** ---------------------------------------------------------------- best scores, kept in %APPDATA%\TiberiumBloom\profile.ini
+*/
+enum { PROFILE_TOP = 5 };
+struct RunScore { int Bloom, Kills, Level, Seconds; };
+
+// Empty when there is nowhere to keep a profile; everything then behaves as if nothing was ever saved.
+static char const * Profile_Path(void)
+{
+	static char path[MAX_PATH];
+	path[0] = 0;
+#ifdef BLOOM_TEST
+	char const * test = getenv("BLOOM_PROFILE");
+	if (test != NULL && strlen(test) < sizeof(path)) strcpy(path, test);
+#else
+	char const * base = getenv("APPDATA");
+	if (base != NULL && strlen(base) + 32 < sizeof(path)) {
+		sprintf(path, "%s\\TiberiumBloom", base);
+		CreateDirectoryA(path, NULL);
+		strcat(path, "\\profile.ini");
+	}
+#endif
+	return path;
+}
+
+static int Profile_Top(char const * table, RunScore out[PROFILE_TOP])
+{
+	char const * path = Profile_Path();
+	int count = 0;
+	for (int i = 0; i < PROFILE_TOP && path[0]; i++) {
+		char key[8], text[64];
+		sprintf(key, "%d", i + 1);
+		GetPrivateProfileStringA(table, key, "", text, sizeof(text), path);
+		RunScore s;
+		if (sscanf(text, "%d %d %d %d", &s.Bloom, &s.Kills, &s.Level, &s.Seconds) != 4) break;
+		out[count++] = s;
+	}
+	return count;
+}
+
+static int Profile_Record(char const * table, RunScore const & score)
+{
+	char const * path = Profile_Path();
+	if (path[0] == 0) return 0;
+	RunScore top[PROFILE_TOP + 1];
+	int count = Profile_Top(table, top);
+	int at = 0;
+	while (at < count && (top[at].Bloom != score.Bloom ? top[at].Bloom > score.Bloom : top[at].Kills >= score.Kills)) at++;
+	if (at >= PROFILE_TOP) return 0;
+	for (int i = min(count, PROFILE_TOP - 1); i > at; i--) top[i] = top[i - 1];
+	top[at] = score;
+	count = min(count + 1, (int)PROFILE_TOP);
+	for (int i = 0; i < count; i++) {
+		char key[8], text[64];
+		sprintf(key, "%d", i + 1);
+		sprintf(text, "%d %d %d %d", top[i].Bloom, top[i].Kills, top[i].Level, top[i].Seconds);
+		WritePrivateProfileStringA(table, key, text, path);
+	}
+	return at + 1;
+}
+
+// One table per difficulty, and one per day for Daily Runs.
+static char const * Score_Table(void)
+{
+	static char name[32];
+	if (Pro.DailySeed != 0) sprintf(name, "Daily %lu", Pro.DailySeed);
+	else sprintf(name, "%s", Choices[Pro.Difficulty].Name);
+	return name;
+}
+
+static void Fill_Summary(HudView & v)
+{
+	v.SummaryActive = 1;
+	sprintf(v.Title, "RUN OVER: BLOOM %d", Run.Bloom);
+	sprintf(v.Lines[v.LineCount++], "%s, %s", Pro.DailySeed ? "Daily Run" : Choices[Pro.Difficulty].Name, Pro.Complex ? "Complex Economy" : "Original Economy");
+	sprintf(v.Lines[v.LineCount++], "Survived %ld:%02ld, reached level %d", Pro.Seconds / 60, Pro.Seconds % 60, Pro.Level + 1);
+	sprintf(v.Lines[v.LineCount++], "%ld Visceroids killed", Pro.Kills);
+	sprintf(v.Lines[v.LineCount++], "%ld Tiberium cells cleared", Pro.Cleared);
+	sprintf(v.Lines[v.LineCount++], "%d side missions won, %d contracts", Pro.MissionsWon, Pro.ContractsWon);
+	sprintf(v.Lines[v.LineCount++], "Market profit %s$%ld", Pro.MarketProfit < 0 ? "-" : "", Pro.MarketProfit < 0 ? -Pro.MarketProfit : Pro.MarketProfit);
+	if (Pro.Mutations) sprintf(v.Lines[v.LineCount++], "The Tiberium mutated %d times", Mutation_Count());
+	RunScore top[PROFILE_TOP];
+	v.BestCount = Profile_Top(Score_Table(), top);
+	v.BestRank = Pro.OverRank;
+	for (int i = 0; i < v.BestCount; i++) sprintf(v.Best[i], "%d. Bloom %d, %d kills, %d:%02d", i + 1, top[i].Bloom, top[i].Kills, top[i].Seconds / 60, top[i].Seconds % 60);
+}
+
+// The player is beaten. With the overlay the match is held open until the summary is closed.
+bool Run_Over(void)
+{
+	if (!Enabled) return false;
+	if (Pro.Over) return true;
+	RunScore score = {Run.Bloom, (int)Pro.Kills, Pro.Level + 1, (int)Pro.Seconds};
+	Pro.OverRank = Run.Bloom > 0 && Pro.Setup >= 2 ? Profile_Record(Score_Table(), score) : 0;
+	if (Hud_Driving()) {
+		Pro.Over = true;
+		return true;
+	}
+	return false;
+}
+
 static void Hud_Send(void)
 {
 	if (!Hud_Driving()) return;
@@ -1727,7 +1879,10 @@ static void Hud_Send(void)
 	v.AlertDir = -1;
 	HouseClass * h = Player();
 	if (h != NULL) v.Credits = h->Available_Money();
-	if (Pro.OfferCount > 0) {
+	if (Pro.Over) {
+		v.OfferSerial = Pro.OfferSerial + 1;
+		Fill_Summary(v);
+	} else if (Pro.OfferCount > 0) {
 		v.OfferSerial = Pro.OfferSerial;
 		v.CardCount = Pro.OfferCount;
 		bool setup = Pro.OfferKind != OFFER_UPGRADE;
@@ -1775,6 +1930,14 @@ bool Pause_Tick(void)
 {
 	if (!Enabled) return false;
 	Hud_Send();
+	if (Pro.Over) {
+		if (!Hud_Driving() || Poll(Pro.OfferSerial + 1) == HUD_CLOSE) {
+			PlayerLoses = true;
+			PlayerWins = false;
+			Pro.Over = false;
+		}
+		return true;
+	}
 	if (!Hud_Driving()) {
 		// No overlay: the first card is taken so the run never stalls.
 		if (Pro.OfferCount > 0 && Pro.OfferKind == OFFER_UPGRADE) Pick(0);
@@ -1928,6 +2091,7 @@ void AI(void)
 	Tick_Contract();
 	Tick_Market();
 	Tick_Mission();
+	if (Frame % Second == 0) Pro.Seconds++;
 	if (Run.Phase == PHASE_CALM) {
 		if (Frame >= Run.PhaseEnd) Begin_Bloom();
 		return;
@@ -2065,6 +2229,20 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 	}
 	if (!strcmp(cmd, "clearroad")) { for (int k = 0; k < ROAD_LENGTH; k++) for (int s = -1; s <= 1; s++) { int x, y; Road_Cell(k, s, x, y); Clear_Around(XY_Cell(x, y), 0); } _snprintf(out, size, "%d left", Road_Left()); return Road_Left() == 0; }
 	if (!strcmp(cmd, "killmission")) { TechnoClass * t = As_Techno(Pro.MissionUnits[0]); if (t) { int d = 30000; t->Take_Damage(d, 0, WARHEAD_HE, NULL); } return t != NULL; }
+	if (!strcmp(cmd, "over")) { bool held = Run_Over(); _snprintf(out, size, "held=%d rank=%d", (int)held, Pro.OverRank); return held == (a != 0); }
+	if (!strcmp(cmd, "expect_rank")) { _snprintf(out, size, "%d", Pro.OverRank); return Pro.OverRank == a; }
+	if (!strcmp(cmd, "close")) { TestPick = HUD_CLOSE; return 1; }
+	if (!strcmp(cmd, "expect_lost")) { _snprintf(out, size, "%d", (int)PlayerLoses); return PlayerLoses == (a != 0); }
+	if (!strcmp(cmd, "saveload")) {			// the run survives a round trip through the save buffer
+		static unsigned char buffer[4095];
+		memset(buffer, 0, sizeof(buffer));
+		long kills = Pro.Kills; int bloom = Run.Bloom; int held = Pro.Stocks[2].Held;
+		Save_State(buffer, sizeof(buffer));
+		Pro.Kills = 0; Run.Bloom = 0; Pro.Stocks[2].Held = 0;
+		Load_State(buffer, sizeof(buffer));
+		_snprintf(out, size, "kills %ld/%ld bloom %d/%d held %d/%d", Pro.Kills, kills, Run.Bloom, bloom, Pro.Stocks[2].Held, held);
+		return Pro.Kills == kills && Run.Bloom == bloom && Pro.Stocks[2].Held == held && Enabled;
+	}
 	if (!strcmp(cmd, "price")) { if (a >= 0 && a < STOCKS) Pro.Stocks[a].Price = b; return a >= 0 && a < STOCKS; }
 	if (!strcmp(cmd, "expect_held")) { int h = a >= 0 && a < STOCKS ? Pro.Stocks[a].Held : -1; _snprintf(out, size, "%d", h); return h == b; }
 	if (!strcmp(cmd, "expect_profit")) { _snprintf(out, size, "%ld", Pro.MarketProfit); return Pro.MarketProfit >= a; }
