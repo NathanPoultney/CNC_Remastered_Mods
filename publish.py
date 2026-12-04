@@ -21,7 +21,7 @@ to republish the map from the map editor (File > Publish).
 
 One-time setup: see PUBLISHING.md.
 """
-import argparse, datetime, json, os, pathlib, re, shutil, subprocess, sys, urllib.parse, urllib.request
+import argparse, datetime, difflib, json, os, pathlib, re, shutil, subprocess, sys, urllib.parse, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent
 REPO = 'NathanPoultney/CNC_Remastered_Mods'
@@ -149,7 +149,7 @@ def main():
         'title': m['title'], 'description': text, 'metadata': '', 'tags': [m['workshop_tag']]}, indent='\t'), encoding='utf-8')
     item_vdf = stage / 'item.vdf'
     item_vdf.write_text('"workshopitem"\n{\n' + ''.join('\t"%s"\t\t"%s"\n' % (k, vdf(str(v))) for k, v in [
-        ('appid', APPID), ('publishedfileid', m['item']), ('contentfolder', content), ('previewfile', mod_dir / 'workshop/preview.png'),
+        ('appid', APPID), ('publishedfileid', m['item']), ('contentfolder', content.as_posix()), ('previewfile', (mod_dir / 'workshop/preview.png').as_posix()),
         ('visibility', 0), ('title', m['title']), ('description', text), ('changenote', '%s: %s' % (args.version, note))]) + '}\n', encoding='utf-8')
     notes = stage / 'release.md'
     notes.write_text("## What's new in %s\n%s\n\n%s" % (args.version, note, (mod_dir / 'workshop/release.md').read_text(encoding='utf-8').replace('{VERSION}', args.version)), encoding='utf-8')
@@ -174,10 +174,8 @@ def main():
         print('  Workshop item: %s (content in %s)' % (m['item'], content))
         print('  release:       %s, notes in %s' % (tag, notes))
         print('  website diff:')
-        for a_, b_ in zip(php.splitlines(), php_new.splitlines()):
-            if a_ != b_: print('    - ' + a_.strip() + '\n    + ' + b_.strip())
-        for line in php_new.splitlines():
-            if "['%s', " % args.version in line and line not in php: print('    + ' + line.strip())
+        for line in difflib.unified_diff(php.splitlines(), php_new.splitlines(), lineterm='', n=0):
+            if line[:1] in '+-' and line[:3] not in ('+++', '---'): print('    ' + line[0] + ' ' + line[1:].strip())
         return
 
     say('Committing and pushing the mods repo')
