@@ -3,8 +3,8 @@
 ** villages, vehicles. A menu shows in the middle of the screen; a number key or a click picks a row.
 ** Included by ops.cpp inside namespace Ops, after world.inl, vehicle.inl and support.inl.
 */
-enum MenuKind { MENU_NONE, MENU_SIDE, MENU_ARMS, MENU_CARS, MENU_AIR, MENU_COMMS, MENU_HOSPITAL, MENU_TIP, MENU_HITLIST };
-enum ActKind { ACT_NONE, ACT_SIDE, ACT_GUN, ACT_GRENADES, ACT_ARMOUR, ACT_HEAL, ACT_UNIT, ACT_AIRCRAFT, ACT_SUPPORT, ACT_CONTRACT, ACT_TIP, ACT_MARK };
+enum MenuKind { MENU_NONE, MENU_SIDE, MENU_ARMS, MENU_CARS, MENU_AIR, MENU_COMMS, MENU_HOSPITAL, MENU_TIP, MENU_HITLIST, MENU_END };
+enum ActKind { ACT_NONE, ACT_SIDE, ACT_GUN, ACT_GRENADES, ACT_ARMOUR, ACT_HEAL, ACT_UNIT, ACT_AIRCRAFT, ACT_SUPPORT, ACT_CONTRACT, ACT_TIP, ACT_MARK, ACT_BRIBE, ACT_CLOSE, ACT_END };
 struct Row { char Text[72]; int Cost; int Act; int Arg; bool Ok; };
 static int MenuOpen = MENU_NONE;
 static Row Rows[OPS_MENU_ROWS];
@@ -13,6 +13,17 @@ static char MenuTitleText[48], MenuNoteText[96];
 static TARGET MenuAt = TARGET_NONE;
 static int SeenClicks, PrevDigits;
 static int Bought;								// things bought, for the tests
+static bool EndShown;							// the victory screen has been shown
+
+// The player ends the match a winner: the computer players count as beaten.
+static void End_Match(void)
+{
+	for (int i = 0; i < MPlayerCount; i++) {
+		HouseClass * h = HouseClass::As_Pointer(MPlayerHouses[i]);
+		if (h != NULL && !h->IsHuman) h->IsDefeated = true;
+	}
+	PlayerWins = true;
+}
 
 static int Shop_Of(BuildingClass const * b)
 {
@@ -62,6 +73,7 @@ static InfantryClass * Near_Informant(void)
 static void Add_Row(char const * text, int cost, int act, int arg, bool ok)
 {
 	if (RowCount >= OPS_MENU_ROWS) return;
+	if (MenuOpen >= MENU_ARMS && MenuOpen <= MENU_COMMS) cost = Price(cost);	// your side charges what it thinks of you
 	Row & r = Rows[RowCount++];
 	if (cost > 0) _snprintf(r.Text, sizeof(r.Text), "%s  $%d", text, cost);
 	else _snprintf(r.Text, sizeof(r.Text), "%s", text);
@@ -138,6 +150,7 @@ static void Build_Menu(void)
 			Add_Row(SupportName[SUP_CARPET], 3000, ACT_SUPPORT, SUP_CARPET, true);
 			if (gdi) Add_Row(SupportName[SUP_ION], 6000, ACT_SUPPORT, SUP_ION, true);
 			else Add_Row(SupportName[SUP_NUKE], 7000, ACT_SUPPORT, SUP_NUKE, true);
+			Add_Row(SupportName[SUP_SUPPLY], 800, ACT_SUPPORT, SUP_SUPPLY, true);
 			break;
 		case MENU_HOSPITAL:
 			strcpy(MenuTitleText, "Hospital");
@@ -149,7 +162,28 @@ static void Build_Menu(void)
 			bool hidden = false;
 			for (int i = 0; i < OfficerCount; i++) if (!Officers[i].Known && !Officers[i].Dead) hidden = true;
 			Add_Row("Where is an officer hiding?", 300, ACT_TIP, 0, hidden);
+			char text[64];
+			sprintf(text, "Smooth things over with %s", Side_Name(Side));
+			Add_Row(text, 2000, ACT_BRIBE, 25, Outcast || Standing < 80);
 			Offer_Rows();
+			break;
+		}
+		case MENU_END: {
+			sprintf(MenuTitleText, "Victory for %s", Side_Name(Side));
+			strcpy(MenuNoteText, "Every officer on the hit list is dead. Stay and play on, or end the match.");
+			HouseClass * p = Player();
+			long secs = (Frame - StartFrame) / Second;
+			char text[72];
+			sprintf(text, "Kills: %d   officers: %d   contracts: %d", Kills, OfficersDead, ContractsDone);
+			Add_Row(text, 0, ACT_NONE, 0, false);
+			sprintf(text, "Earned: $%d   cash now: $%d", Earned, p != NULL ? (int)p->Available_Money() : 0);
+			Add_Row(text, 0, ACT_NONE, 0, false);
+			sprintf(text, "Time: %ld:%02ld   standing: %d (%s)", secs / 60, secs % 60, Standing, Standing_Word());
+			Add_Row(text, 0, ACT_NONE, 0, false);
+			sprintf(text, "Civilians killed: %d   most wanted: %d", CiviliansKilled, WantedPaid);
+			Add_Row(text, 0, ACT_NONE, 0, false);
+			Add_Row("Keep playing", 0, ACT_CLOSE, 0, true);
+			Add_Row("End the match", 0, ACT_END, 0, true);
 			break;
 		}
 		case MENU_HITLIST: {
@@ -219,6 +253,12 @@ static void Buy(int index, HouseClass * player)
 			if (t != NULL) { Ping(t->Center_Coord()); sprintf(text, "%s marked on the radar.", Officers[r.Arg].Name); }
 			break;
 		}
+		case ACT_BRIBE:
+			Change_Standing(r.Arg);
+			sprintf(text, "Money changes hands. %s standing %d (%s).", Side_Name(Side), Standing, Standing_Word());
+			break;
+		case ACT_CLOSE: Close_Menu(); return;
+		case ACT_END: Close_Menu(); End_Match(); return;
 		case ACT_TIP:
 			for (int i = 0; i < OfficerCount; i++) {
 				Officer & o = Officers[i];
@@ -250,6 +290,7 @@ static void Menu_Input(HouseClass * player)
 	if (MenuOpen == MENU_SIDE) return;		// no walking away from this one
 	if (Pressed & OPS_KEY_BACK) { Close_Menu(); return; }
 	if (MenuOpen == MENU_HITLIST) { Build_Menu(); return; }	// goes wherever he goes; distances kept up to date
+	if (MenuOpen == MENU_END) return;	// goes wherever he goes; distances kept up to date
 	TechnoClass * at = Alive(MenuAt);
 	if (at == NULL || !Hero_Alive() || Distance(Hero->Center_Coord(), at->Center_Coord()) > 0x0500) Close_Menu();
 }
@@ -268,6 +309,12 @@ static void Use(HouseClass * player)
 		return;
 	}
 	BuildingClass * shop = Near_Shop();
+	if (shop != NULL && Outcast && Shop_Of(shop) != MENU_HOSPITAL) {
+		char text[96];
+		sprintf(text, "%s won't serve you. Bribe an informant to make peace.", Side_Name(Side));
+		Tell(text, 3);
+		return;
+	}
 	if (shop != NULL) { Open_Menu(Shop_Of(shop), shop->As_Target()); return; }
 	InfantryClass * informant = Near_Informant();
 	if (informant != NULL) { Open_Menu(MENU_TIP, informant->As_Target()); return; }
@@ -277,21 +324,25 @@ static void Prompt(char * out, int size, HouseClass * player)
 {
 	out[0] = 0;
 	if (MenuOpen != MENU_NONE) {
-		_snprintf(out, size, MenuOpen == MENU_SIDE ? "Pick 1 or 2" : (MenuOpen == MENU_HITLIST ? "Number or click: mark on radar   H, E or Esc: close" : "Number or click to buy   E or Esc: close"));
+		_snprintf(out, size, MenuOpen == MENU_SIDE ? "Pick 1 or 2" : (MenuOpen == MENU_HITLIST ? "Number or click: mark on radar   H, E or Esc: close" : (MenuOpen == MENU_END ? "5 or click: keep playing   6: end the match" : "Number or click to buy   E or Esc: close")));
 		return;
 	}
 	TechnoClass * v = Riding();
 	if (v != NULL) { _snprintf(out, size, Is_Flyer(v) ? "E: land and get out" : "E: get out"); return; }
 	if (!Hero_Alive()) return;
-	if (HijackOf != TARGET_NONE) { _snprintf(out, size, "Hijacking... %d%%", (int)min(100L, (Frame - HijackFrom) * 100 / (2 * Second))); return; }
+	if (HijackOf != TARGET_NONE) { Hijack_Prompt(out, size); return; }
 	TechnoClass * ride = Near_Ride();
 	if (ride != NULL) {
 		if (Friendly(ride, player)) _snprintf(out, size, "E: get in the %s", Name_Of(ride));
-		else if (ride->What_Am_I() == RTTI_UNIT) _snprintf(out, size, "Hold E: hijack the %s", Name_Of(ride));
+		else if (ride->What_Am_I() == RTTI_UNIT) _snprintf(out, size, "E: hijack the %s", Name_Of(ride));
 		return;
 	}
 	BuildingClass * shop = Near_Shop();
-	if (shop != NULL) { _snprintf(out, size, "E: %s", ShopName[Shop_Of(shop)]); return; }
+	if (shop != NULL) {
+		if (Outcast && Shop_Of(shop) != MENU_HOSPITAL) _snprintf(out, size, "%s won't serve you", Side_Name(Side));
+		else _snprintf(out, size, "E: %s", ShopName[Shop_Of(shop)]);
+		return;
+	}
 	if (Near_Informant() != NULL) { _snprintf(out, size, "E: talk to the informant"); return; }
 }
 
@@ -327,7 +378,15 @@ static void Hud_World(OpsView & v, HouseClass * player)
 		}
 	}
 	if (Side == HOUSE_NONE) return;
+	if (v.LineCount < 6) sprintf(v.Lines[v.LineCount++], "%s standing %d: %s", Side_Name(Side), Standing, Standing_Word());
 	COORDINATE from = Hero_Alive() ? Body()->Center_Coord() : 0;
+	TechnoClass * wanted = Wanted.Who != TARGET_NONE ? Alive(Wanted.Who) : NULL;
+	if (wanted != NULL) {
+		long secs = max(0L, (Wanted.Until - Frame) / Second);
+		char * o = v.Objectives[v.ObjectiveCount++];
+		if (from) _snprintf(o, 95, "MOST WANTED %s  $%d  %ld:%02ld left  (%d cells %s)", Wanted.Name, Wanted.Reward, secs / 60, secs % 60, Distance(from, wanted->Center_Coord()) / 256, Compass(from, wanted->Center_Coord()));
+		else _snprintf(o, 95, "MOST WANTED %s  $%d  %ld:%02ld left", Wanted.Name, Wanted.Reward, secs / 60, secs % 60);
+	}
 	for (int k = 0; k < MAX_JOBS && v.ObjectiveCount < 4; k++) {
 		Contract const & j = Jobs[k];
 		if (j.Kind == JOB_NONE) continue;
@@ -363,6 +422,15 @@ static void World_AI(HouseClass * player)
 	}
 	Patrols();
 	Officers_And_Jobs(player);
+	Alerts_AI();
+	Standing_AI(player);
+	Wanted_AI(player);
+	Supply_AI(player);
+	if (Won && !EndShown) {						// the end screen, once
+		EndShown = true;
+		Close_Menu();
+		Open_Menu(MENU_END, TARGET_NONE);
+	}
 }
 
 static void Start_Campaign(HouseClass * player)
@@ -403,4 +471,10 @@ static void Reset_World(void)
 	ArmourPoints = 0;
 	Bought = 0;
 	FireLatch = false;
+	EndShown = false;
+	memset(&Drop, 0, sizeof(Drop));
+	SuppliesTaken = 0;
+	HijackFails = 0;
+	IntelFound = 0;
+	React_Reset();
 }

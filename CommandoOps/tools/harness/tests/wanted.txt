@@ -1,0 +1,7 @@
+# args: @map=Mercenary --ai 1 --frames 60
+# A most wanted target turns up; killing him in time pays the bonus.
+4 side 1
+5 wanted_now
+7 expect_wanted 1 0
+8 kill_wanted
+10 expect_wanted 0 1

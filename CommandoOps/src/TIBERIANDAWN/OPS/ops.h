@@ -6,6 +6,7 @@
 class HouseClass;
 class TechnoClass;
 class ObjectClass;
+class FileClass;
 
 namespace Ops {
 
@@ -21,6 +22,8 @@ bool Keep_House(HouseClass const * house);			// the player owns no buildings: ne
 bool Slow_Skip(void);								// slow motion: true to skip this game update
 bool Run_Over(TechnoClass * by, ObjectClass * victim);	// a vehicle drives over someone: true, spared (the Commando)
 void Match_Ended(bool ended);
+bool Save(FileClass & file);						// the mod's state, at the end of a saved game
+bool Load(FileClass & file);
 
 }
 

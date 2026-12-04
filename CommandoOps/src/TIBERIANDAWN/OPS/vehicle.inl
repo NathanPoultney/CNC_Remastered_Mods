@@ -74,6 +74,7 @@ static void Park(TechnoClass * v)
 static void Get_In(TechnoClass * v, HouseClass * player)
 {
 	if (v->House != player) v->Captured(player);
+	Standing_Sync(player);						// taking a ride is not a kill
 	Park(v);
 	Hero->Limbo();
 	RideTarget = v->As_Target();
@@ -227,26 +228,77 @@ static bool Ride_Fire(TechnoClass * v, int which, COORDINATE at)
 	else if (!Moving || Is_Flyer(v)) ((FootClass *)v)->PrimaryFacing.Set(dir);
 	if (tc.MaxAmmo > 0) v->Ammo = tc.MaxAmmo;		// the Commando's rides never run dry
 	BulletClass * b = v->Fire_At(target, which);
+	Gun_Noise(from, 9);
 	NextRideShot[which] = Frame + max(4, (int)Weapons[w].ROF);
 	LastShot = Frame;
 	return b != NULL;
 }
 
-// Hold E beside an enemy vehicle for two seconds: its driver is thrown out and the Commando takes the wheel.
+// Knock the Commando a cell away from 'away''s direction, wherever there is room.
+static void Knock_Back(DirType away)
+{
+	CELL here = Coord_Cell(Hero->Coord);
+	for (int turn = 0; turn < 8; turn++) {
+		CELL c = Adjacent_Cell(here, (FacingType)((Dir_Facing(away) + turn) & 7));
+		if (Map.In_Radar(c) && Hero->Can_Enter_Cell(c) == MOVE_OK) {
+			Hero->Mark(MARK_UP);
+			Hero->Clear_Occupy_Bit(Hero->Coord);
+			Hero->Coord = Cell_Coord(c);
+			Hero->Set_Occupy_Bit(Hero->Coord);
+			Hero->Mark(MARK_DOWN);
+			break;
+		}
+	}
+}
+
+// Hijacking is a struggle with the driver: press E beside an enemy vehicle, then the three keys it asks for (W, A, S
+// or D), each in time. A wrong key or a slow one and he throws the Commando off, hurt, and comes after him.
+enum { HIJACK_MOVES = 3 };
+static int const HijackKeys[4] = {OPS_KEY_UP, OPS_KEY_LEFT, OPS_KEY_DOWN, OPS_KEY_RIGHT};
+static char const * const HijackKeyName[4] = {"W", "A", "S", "D"};
+static int HijackStep, HijackWant;
+static long HijackBy;
+static int HijackFails;						// for the tests
+
+static void Hijack_Prompt_Next(void)
+{
+	HijackWant = Roll(0, 3);
+	HijackBy = Frame + Second * 6 / 5;
+}
+
+static void Thrown_Off(TechnoClass * v, char const * why)
+{
+	HijackOf = TARGET_NONE;
+	HijackFails++;
+	FootClass * f = (FootClass *)v;
+	f->Assign_Mission(MISSION_GUARD);
+	f->Commence();
+	int damage = 15;
+	Hero->Take_Damage(damage, 0, WARHEAD_HE, v);
+	if (Hero->Strength <= 0 || Hero->IsInLimbo) return;
+	Knock_Back(Direction256(v->Center_Coord(), Hero->Center_Coord()));
+	if (v->Techno_Type_Class()->Primary != WEAPON_NONE) {
+		f->Assign_Target(Hero->As_Target());
+		f->Assign_Mission(MISSION_ATTACK);
+		f->Commence();
+	}
+	Tell(why, 2);
+}
+
 static void Hijack(HouseClass * player)
 {
 	TechnoClass * v = Alive(HijackOf);
-	bool held = (Input.Keys & OPS_KEY_USE) != 0;
-#ifdef OPS_TEST
-	held = true;
-#endif
-	if (v == NULL || !held || !Can_Ride(v) || Distance(Hero->Center_Coord(), v->Center_Coord()) > 0x0200) {
+	if (v == NULL || !Can_Ride(v) || Distance(Hero->Center_Coord(), v->Center_Coord()) > 0x0200) {
 		if (v != NULL) { FootClass * f = (FootClass *)v; f->Assign_Mission(MISSION_GUARD); f->Commence(); }
-		if (v != NULL && !held) Tell("Hijack stopped.", 2);
 		HijackOf = TARGET_NONE;
+		Tell("Hijack stopped.", 2);
 		return;
 	}
-	if (Frame - HijackFrom < 2 * Second) return;
+	int moves = Pressed & (OPS_KEY_UP | OPS_KEY_LEFT | OPS_KEY_DOWN | OPS_KEY_RIGHT);
+	if (moves & ~HijackKeys[HijackWant]) { Thrown_Off(v, "Wrong move! The driver throws you off."); return; }
+	if (Frame > HijackBy) { Thrown_Off(v, "Too slow! The driver throws you off."); return; }
+	if (moves == 0) return;
+	if (++HijackStep < HIJACK_MOVES) { Hijack_Prompt_Next(); return; }
 	HousesType crew_house = v->House->Class->House;
 	CELL at = Coord_Cell(v->Center_Coord());
 	Get_In(v, player);
@@ -260,10 +312,15 @@ static void Start_Hijack(TechnoClass * v)
 {
 	HijackOf = v->As_Target();
 	HijackFrom = Frame;
+	HijackStep = 0;
+	Hijack_Prompt_Next();
+	HijackBy += Second / 2;						// a moment to read the first one
 	Park(v);
-	char text[96];
-	sprintf(text, "Hijacking the %s: keep holding E.", Name_Of(v));
-	Tell(text, 2);
+}
+
+static void Hijack_Prompt(char * out, int size)
+{
+	_snprintf(out, size, "Hijack: press %s! (%d/%d)", HijackKeyName[HijackWant], HijackStep + 1, (int)HIJACK_MOVES);
 }
 
 // A vehicle runs into the Commando: he is knocked aside and hurt, not squashed.
@@ -275,19 +332,7 @@ bool Run_Over(TechnoClass * by, ObjectClass * victim)
 	int damage = 30;
 	Hero->Take_Damage(damage, 0, WARHEAD_HE, by);
 	if (Hero->Strength <= 0 || Hero->IsInLimbo) return true;
-	CELL here = Coord_Cell(Hero->Coord);
-	DirType away = by != NULL ? Direction256(by->Center_Coord(), Hero->Center_Coord()) : (DirType)Roll(0, 255);
-	for (int turn = 0; turn < 8; turn++) {
-		CELL c = Adjacent_Cell(here, (FacingType)((Dir_Facing(away) + turn) & 7));
-		if (Map.In_Radar(c) && Hero->Can_Enter_Cell(c) == MOVE_OK) {
-			Hero->Mark(MARK_UP);
-			Hero->Clear_Occupy_Bit(Hero->Coord);
-			Hero->Coord = Cell_Coord(c);
-			Hero->Set_Occupy_Bit(Hero->Coord);
-			Hero->Mark(MARK_DOWN);
-			break;
-		}
-	}
+	Knock_Back(by != NULL ? Direction256(by->Center_Coord(), Hero->Center_Coord()) : (DirType)Roll(0, 255));
 	Tell("Run over!", 1.5f);
 	return true;
 }

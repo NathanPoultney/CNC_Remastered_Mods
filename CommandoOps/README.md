@@ -8,16 +8,18 @@ the **controls test** (an arena for trying the controls).
 
 Map: **Mercenary: Playground of Tiberium**. GDI holds a base in the south-west, Nod one in the north-east. Between them:
 a fishing village, a farmstead, an oil town, a crossroads with a hospital, a Tiberium field, mission ruins, a Nod bio
-lab and an outpost for each side. GDI and Nod fight each other; patrols leave both bases every 45 seconds.
+lab and an outpost for each side. A river runs across the map from west to east, between Nod's north and GDI's south;
+it can only be crossed on foot or in a vehicle at its two bridges, with roads leading off both ends. GDI and Nod fight
+each other; patrols leave both bases every 45 seconds.
 
-At the start a menu asks which side you fight for (1 GDI, 2 Nod). You arrive in that base with a pistol and $1500. The
+At the start a menu asks which side you fight for (1 GDI, 2 Nod). You arrive in that base with a pistol and $2000. The
 other side has five officers spread over the map (ordinary soldiers with a red flag over them), each with bodyguards and sometimes a vehicle, and a general in their
 base. Names and ranks are new every match. Kill all of them to win.
 
 | Key | What it does |
 |---|---|
 | E | Use what is next to you: a shop, an informant, a vehicle. In a vehicle: get out (a helicopter lands first). |
-| Hold E | Next to an enemy vehicle for two seconds: hijack it. Its driver is thrown out. |
+| E, then W A S D | Next to an enemy vehicle: hijack it. Press the three keys it asks for, each within about a second. A wrong or slow key and the driver throws you off (hurt) and turns on you. |
 | T | Ready the next air support in stock (again for the next kind); the next left click calls it in there. |
 | H | The hit list: every enemy officer, dead or alive, where the known ones are, and how far. Pick one to mark him on the radar. |
 | 1-8 or a click | Pick a row in an open menu. E or Esc closes it. |
@@ -29,12 +31,37 @@ Your side's buildings are shops: walk up to one and press E.
 | Barracks / Hand of Nod | SMG $500, assault rifle $1000, sniper rifle $1800, grenades, body armour (soaks half of each hit), medkit |
 | Weapons factory / Airstrip | GDI: Hum-vee, APC, medium tank, rocket launcher, mammoth tank. Nod: buggy, recon bike, light tank, flame tank, artillery, stealth tank |
 | Helipad | Orca (GDI) or Apache (Nod), Chinook |
-| Communications centre | Contracts, and air support: artillery barrage, A-10 napalm, carpet bombing, the ion cannon (GDI) or a nuke (Nod) |
+| Communications centre | Contracts, and air support: artillery barrage, A-10 napalm, carpet bombing, the ion cannon (GDI) or a nuke (Nod), and a supply drop ($800: full health, 12 grenades, body armour and a jeep or buggy, where you call it) |
 | Hospital (any but the enemy's) | Free healing |
 
 Contracts pay on completion; you can hold three. They ask you to kill a named officer, destroy an enemy structure, or
 wipe out a squad. The contracts list (top left) gives each target's distance and direction, and the radar pings them.
-Informants in the villages sell tips on where an officer is hiding, and offer contracts too.
+Informants in the villages sell tips on where an officer is hiding, offer contracts too, and for $2000 smooth things
+over with your side.
+
+Money: $100 for each enemy soldier or vehicle, $400 for each building, $1000 for each officer, plus contract pay. Every
+officer carries intel: when one dies, the next one's hiding place is revealed.
+
+**Most wanted.** Every four to six minutes (the first after three) a high-value target appears with guards at one of
+the places on the map. Kill him within three minutes for $4000-6000; the contracts list shows the countdown.
+
+**Standing.** Your side's opinion of you starts at 60 of 100. Enemies killed, contracts done and officers dead raise
+it; killing your own side's troops (-6) or buildings (-15) and civilians (-3) lowers it. Below 60 your side's shops
+charge 25% more, below 40 50% more. Below 20 your side turns hostile: its troops shoot at you and its shops are shut
+(hospitals still treat you). Get back to 40 (bribe an informant) and they take you back. Using your own side's
+vehicles costs nothing.
+
+**The enemy reacts.** Gunfire, grenades and explosions are heard: enemies within earshot take cover behind walls,
+trees and buildings, hold there and shoot, then close in if you stay out of reach. Vehicles come straight at you,
+officers run. When three or more are drawn in, a reinforcement squad comes from the nearest place the enemy holds (at
+most once a minute).
+
+**Health** comes back at 2 a second, five seconds after the last hit.
+
+**The end.** When the last officer dies a victory screen shows your kills, officers, contracts, money earned, time and
+standing. Keep playing, or end the match as a win.
+
+**Saves** keep the whole war: side, officers, contracts, standing, the most wanted, stock and money.
 
 Vehicles: own, allied and civilian ones are entered with E; enemy ones are hijacked. W A S D drives in screen
 directions; the mouse aims the gun (left button the main weapon, right button or G the second one), with each
@@ -89,8 +116,13 @@ Tuning lives in the map's `[CommandoOps]` section: `Speed`, `RunSpeed` (leptons 
 The test map is the largest the game allows (62 by 62 cells inside the border), with the arena in the middle.
 
 Extra tuning for the war map (`[CommandoOps]`): `Officers`, `PatrolEvery` (frames), `PatrolCap`, `SlowMo` (how many
-times slower). Its places are listed in `[OpsAreas]` and everything on it in `[OpsObjects]`, both written by
-`tools\mapgen\make_war_map.py`.
+times slower), `BuildingBounty`. Its places are listed in `[OpsAreas]` and everything on it in `[OpsObjects]`, both
+written by `tools\mapgen\make_war_map.py`.
+
+The river, bridges and roads come from `tools\mapgen\war_terrain.json`. To lay them again (after moving places on the
+map), run `python tools\mapgen	d_terrain.py SEED`: it learns which road and river pieces can sit side by side from the
+temperate maps in your own install, searches for a river from the west edge to the east with a bridge near each of
+`SITES` and roads from the bridges to `ROADS`, checks every seam, and writes the file only when all of them are good.
 
 ## Build and test
 

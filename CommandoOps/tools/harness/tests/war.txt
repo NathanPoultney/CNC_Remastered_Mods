@@ -31,6 +31,8 @@
 50 kill_officers 6
 80 expect_officers 5 5
 81 expect_won 1
+81 expect_menu 9
+81 use
 82 hitlist
 82 expect_menu 8
 83 use

@@ -1,0 +1,10 @@
+# args: @map=Mercenary --ai 1 --frames 120
+# A supply drop called on the Commando's own spot: health, grenades and armour once it is down.
+4 side 1
+5 teleport 12 44
+6 hurt 30
+6 give_support 5 1
+7 arm
+8 call 12 44
+30 expect_supplies 0
+70 expect_supplies 1

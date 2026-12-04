@@ -4,7 +4,10 @@ The largest map the game allows. GDI holds a base in the south-west, Nod one in 
 civilian villages, a Tiberium field, mission ruins, a Nod bio lab and an outpost for each side. The player picks a side
 at the start and arrives in that base. The DLL places everything listed in [OpsObjects] once the match starts (the
 lobby's own houses are cleared first), and uses [OpsAreas] for officers, patrols and contracts.
-Writes build/map/Mercenary.ini, .bin, .tga and .json. Nothing is copied from the game: every value is generated here.
+A river crosses the map west to east with a bridge at each of two crossings, and roads lead off both bridges. Those
+come from war_terrain.json, laid by td_terrain.py (which learns how the game's road and river pieces fit together from
+the maps in the player's install); only template numbers and positions are stored there.
+Writes build/map/Mercenary.ini, .bin, .tga and .json.
 """
 import json, pathlib, random, struct
 
@@ -14,6 +17,14 @@ X0, Y0, W, H = 1, 1, 62, 62
 HOUSES = ['GoodGuy', 'BadGuy', 'Neutral', 'Special', 'Multi1', 'Multi2', 'Multi3', 'Multi4', 'Multi5', 'Multi6']
 
 def cell(x, y): return y * 64 + x
+
+def ground():
+    """Road, river and bridge pieces: cell -> (template, icon). Empty if the layout file is missing."""
+    path = pathlib.Path(__file__).with_name('war_terrain.json')
+    if not path.exists(): return {}
+    return {c: (t, i) for c, t, i in json.loads(path.read_text())['cells']}
+
+RIVER_FIRST, RIVER_LAST = 136, 172		# TEMPLATE_RIVER1 .. TEMPLATE_BRIDGE4D: water and bridges
 
 START_GDI = (17, 51)
 START_NOD = (48, 10)
@@ -94,12 +105,14 @@ def objects():
     add(n, 'BGGY', 36, 15, 'S')
     return o
 
-def layout(objs):
+def layout(objs, laid=None):
     rng = random.Random(1995)
     overlay, terrain = {}, {}
     taken = {cell(x, y) for _, _, x, y, _ in objs}
-    def free(x, y, r=2):
-        return all(cell(x + dx, y + dy) not in taken for dx in range(-r, r + 1) for dy in range(-r, r + 1))
+    laid = set(laid or ())
+    def free(x, y, r=2):					# clear of things placed; trees may grow up to a road or river bank
+        return (all(cell(x + dx, y + dy) not in taken for dx in range(-r, r + 1) for dy in range(-r, r + 1)) and
+                all(cell(x + dx, y + dy) not in laid for dx in (0, 1) for dy in (0, 1)))
     # Tiberium field
     fx, fy = 41, 46
     for dy in range(-4, 5):
@@ -138,10 +151,14 @@ def layout(objs):
 
 def write():
     objs = objects()
-    overlay, terrain = layout(objs)
+    laid = ground()
+    overlay, terrain = layout(objs, laid)
+    for c in laid: terrain.pop(c, None)
+    for c, (t, _) in laid.items():
+        if RIVER_FIRST <= t <= RIVER_LAST: overlay.pop(c, None)
     starts = [cell(*START_GDI), cell(*START_NOD)]
     lines = ['[CommandoOps]', 'Version=1', 'Factions=1', 'StartGDI=%d' % cell(*START_GDI), 'StartNod=%d' % cell(*START_NOD),
-             'Cash=1500', 'Officers=5', '',
+             'Cash=2000', 'Officers=5', '',
              '[OpsAreas]'] + ['%d=%s,%d,%d,%s,%s' % (i + 1, *a) for i, a in enumerate(AREAS)] + ['',
              '[OpsObjects]'] + ['%d=%s,%s,%d,%d,%s' % (i + 1, *o) for i, o in enumerate(objs)] + ['',
              '[Basic]', 'Name=Mercenary: Playground of Tiberium', 'Author=Dr Sharkie', 'CarryOverCap=-1', 'CarryOverMoney=0',
@@ -157,11 +174,12 @@ def write():
     (out / (NAME + '.ini')).write_bytes('\r\n'.join(lines).encode('latin-1'))
     bin_data = bytearray()
     for y in range(64):
-        for x in range(64): bin_data += bytes((0, (x % 4) + (y % 4) * 4))
+        for x in range(64): bin_data += bytes(laid.get(cell(x, y), (0, (x % 4) + (y % 4) * 4)))
     (out / (NAME + '.bin')).write_bytes(bytes(bin_data))
     # Preview: green ground, darker woods, Tiberium, blue GDI, red Nod, sand villages
     S = 512
     colour = {}
+    for c, (t, _) in laid.items(): colour[c] = (50, 90, 170) if RIVER_FIRST <= t <= RIVER_LAST else (150, 130, 100)
     for c, v in overlay.items(): colour[c] = (60, 200, 60) if v.startswith('TI') else (170, 160, 130)
     for c in terrain: colour[c] = (30, 64, 30)
     side = {'GoodGuy': (90, 130, 220), 'BadGuy': (210, 60, 50), 'Neutral': (200, 180, 120)}
@@ -176,7 +194,7 @@ def write():
             tga += bytes((b, g, r, 255))
     (out / (NAME + '.tga')).write_bytes(bytes(tga))
     (out / (NAME + '.json')).write_text(json.dumps({'MapTileX': X0, 'MapTileY': Y0, 'MapTileWidth': W, 'MapTileHeight': H, 'Theater': 'TEMPERATE', 'Waypoints': starts}, separators=(',', ':')))
-    print('%d areas, %d objects, %d overlay, %d trees -> %s' % (len(AREAS), len(objs), len(overlay), len(terrain), out / (NAME + '.ini')))
+    print('%d areas, %d objects, %d overlay, %d trees, %d road and river cells -> %s' % (len(AREAS), len(objs), len(overlay), len(terrain), len(laid), out / (NAME + '.ini')))
 
 if __name__ == '__main__':
     write()

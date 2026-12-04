@@ -5,8 +5,8 @@
 ** Bought at the communications centre. T readies the next one in stock (again for the next kind, and past the last
 ** puts it away); the next left click calls it on that spot instead of firing.
 */
-enum { SUP_ARTILLERY, SUP_NAPALM, SUP_CARPET, SUP_ION, SUP_NUKE, SUP_KINDS };
-static char const * const SupportName[SUP_KINDS] = {"Artillery barrage", "A-10 napalm strike", "Carpet bombing", "Ion cannon", "Nuclear strike"};
+enum { SUP_ARTILLERY, SUP_NAPALM, SUP_CARPET, SUP_ION, SUP_NUKE, SUP_SUPPLY, SUP_KINDS };
+static char const * const SupportName[SUP_KINDS] = {"Artillery barrage", "A-10 napalm strike", "Carpet bombing", "Ion cannon", "Nuclear strike", "Supply drop"};
 static int Stock[SUP_KINDS];
 static int Armed = -1;					// the kind the next click calls in, or -1
 static int Called;						// strikes called so far, for the tests
@@ -23,6 +23,11 @@ enum { MAX_STRIKES = 4 };
 static Strike Strikes[MAX_STRIKES];
 
 static long SlowCalls;					// game updates still to slow down
+
+// A supply drop: a crate and a jeep come down where he called it; walk up to it for health, grenades and armour.
+struct Supply { COORDINATE Where; long At; long Until; bool Down; };
+static Supply Drop;
+static int SuppliesTaken;				// for the tests
 
 // Slow motion for 'tenths' tenths of a second of game time: the game runs at a third of its speed meanwhile.
 static void Slow_Motion(int tenths)
@@ -67,11 +72,13 @@ static void Blasts_AI(void)
 				new AnimClass(ANIM_ART_EXP1, b.Where);
 				Explosion_Damage(b.Where, 120, source, WARHEAD_HE);
 				Sound_Effect(VOC_XPLOS, b.Where);
+				Noise(b.Where, 12);
 				break;
 			case BLAST_BIG:
 				new AnimClass(Roll(0, 1) ? ANIM_NAPALM3 : ANIM_FBALL1, b.Where);
 				Explosion_Damage(b.Where, 200, source, WARHEAD_HE);
 				Sound_Effect(VOC_XPLOBIG4, b.Where);
+				Noise(b.Where, 12);
 				break;
 			case BLAST_SLOW:
 				Slow_Motion(25);
@@ -116,6 +123,7 @@ static void Call_Support(int kind, COORDINATE at, HouseClass * player)
 			AnimClass * a = new AnimClass(ANIM_ION_CANNON, Cell_Coord(cell));
 			if (a != NULL) a->Set_Owner(player->Class->House);
 			Add_Blast(Frame + 6, at, BLAST_SLOW);
+			Noise(at, 12);
 			Speak(VOX_ION_CHARGING, player);
 			sprintf(text, "Ion cannon firing.");
 			break;
@@ -138,6 +146,13 @@ static void Call_Support(int kind, COORDINATE at, HouseClass * player)
 			sprintf(text, "Nuclear strike inbound. Get clear!");
 			break;
 		}
+		case SUP_SUPPLY:
+			Drop.Where = Cell_Coord(cell);
+			Drop.At = Frame + 3 * Second;
+			Drop.Until = Drop.At + 90 * Second;
+			Drop.Down = false;
+			sprintf(text, "Supplies on the way. Look for the smoke.");
+			break;
 	}
 	Tell(text, 3);
 	Ping(at);
@@ -152,12 +167,12 @@ static void Strikes_AI(HouseClass * player)
 		if (s.Kind == SUP_NAPALM) {
 			for (int k = 0; k < Aircraft.Count(); k++) {
 				AircraftClass * a = Aircraft.Ptr(k);
-				if (a->House == player && *a == AIRCRAFT_A10 && Distance(a->Center_Coord(), s.Where) < 0x0300) { s.Slowed = true; Slow_Motion(25); break; }
+				if (a->House == player && *a == AIRCRAFT_A10 && Distance(a->Center_Coord(), s.Where) < 0x0300) { s.Slowed = true; Slow_Motion(25); Noise(s.Where, 12); break; }
 			}
 		} else if (s.Kind == SUP_NUKE) {
 			bool flying = false;
 			for (int k = 0; k < Bullets.Count(); k++) if (Bullets.Ptr(k) == s.Bomb) flying = true;
-			if (!flying) { s.Slowed = true; Slow_Motion(40); }
+			if (!flying) { s.Slowed = true; Slow_Motion(40); Noise(s.Where, 14); }
 		}
 	}
 }
@@ -185,4 +200,29 @@ static int Support_Total(void)
 	int n = 0;
 	for (int k = 0; k < SUP_KINDS; k++) n += Stock[k];
 	return n;
+}
+
+static void Supply_AI(HouseClass * player)
+{
+	if (Drop.Where == 0) return;
+	if (!Drop.Down) {
+		if (Frame < Drop.At) return;
+		Drop.Down = true;
+		new AnimClass(ANIM_SMOKE_M, Drop.Where, 0, 30);
+		CELL c = Coord_Cell(Drop.Where);
+		Put(player->Class->House, UnitTypeClass::As_Reference(Side == HOUSE_BAD ? UNIT_BUGGY : UNIT_JEEP).IniName, XY_Cell(Cell_X(c) + 1, Cell_Y(c)), MISSION_GUARD);
+		Ping(Drop.Where);
+		Sound_Effect(VOC_TOSS, Drop.Where);
+		Tell("Supplies down, with a ride. Walk over to pick them up.", 3);
+		return;
+	}
+	if (Frame >= Drop.Until) { Drop.Where = 0; Tell("The supplies were picked clean.", 2); return; }
+	if (!Hero_Alive() || RideTarget != TARGET_NONE || Distance(Hero->Center_Coord(), Drop.Where) > 0x0180) return;
+	Hero->Strength = Hero->Class_Of().MaxStrength;
+	Grenades = max(Grenades, 12);
+	ArmourPoints = max(ArmourPoints, 300);
+	Drop.Where = 0;
+	SuppliesTaken++;
+	Sound_Effect(VOC_BUTTON, Hero->Center_Coord());
+	Tell("Supplies: full health, 12 grenades and body armour.", 3);
 }

@@ -1,7 +1,10 @@
 # args: @map=Mercenary --ai 1 --frames 120
-# Fighting for Nod, hold E beside the GDI outpost's APC: its driver is thrown out and the APC is ours.
+# Fighting for Nod, press E beside the GDI outpost's APC, then the three keys the driver struggle asks for: the APC is ours.
 4 side 2
 5 teleport 20 38
 6 use
 7 expect_riding 0
-45 expect_riding 1
+8 qte 1
+9 qte 1
+10 qte 1
+11 expect_riding 1

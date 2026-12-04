@@ -1,0 +1,10 @@
+# args: @map=Mercenary --ai 1 --frames 60 --end 1
+# A dead officer carries intel: the next one's hiding place is revealed. When the last one dies the end screen opens,
+# and ending the match there is a win.
+4 side 1
+5 kill_officers 1
+7 expect_intel 1
+8 kill_officers 6
+10 expect_won 1
+11 expect_menu 9
+12 pick 6

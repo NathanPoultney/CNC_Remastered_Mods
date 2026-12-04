@@ -45,6 +45,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include "OPS/ops.h"
 
 extern bool DLLSave(FileClass &file);
 extern bool DLLLoad(FileClass &file);
@@ -292,6 +293,11 @@ bool Save_Game(const char *file_name, const char *descr)
 		Decode_All_Pointers();
 		return(false);
 	}
+	if (!Ops::Save(file)) {		// OPS: the mod's state
+		file.Close();
+		Decode_All_Pointers();
+		return(false);
+	}
 
 	Call_Back();
 
@@ -533,6 +539,7 @@ bool Load_Game(const char *file_name)
 		file.Close();
 		return(false);
 	}
+	Ops::Load(file);		// OPS: the mod's state (a save without it turns the mod off)
 
 	file.Close();
 	Decode_All_Pointers();

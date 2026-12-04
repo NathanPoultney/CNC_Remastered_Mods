@@ -1,0 +1,20 @@
+# args: @map=Mercenary --ai 1 --frames 120
+# A save in the middle of the war keeps it: side, contracts, officers, standing and the Commando.
+4 side 1
+5 accept 0
+6 set_standing 55
+6 give_support 0 2
+8 save
+10 kill_officers 2
+10 set_standing 25
+12 expect_officers 6 2
+14 load
+16 expect_standing 55 0
+16 expect_officers 6 0
+16 expect_jobs 1
+16 expect_alive 1
+17 arm
+18 call 34 17
+60 expect_called 1 0
+110 expect_alive 1
+110 expect_running

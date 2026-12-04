@@ -415,6 +415,9 @@ static bool Job_Done(Contract const & j)
 }
 
 
+enum { OfficerBonus = 1000 };
+static int IntelFound;						// for the tests
+
 static void Officers_And_Jobs(HouseClass * player)
 {
 	for (int i = 0; i < OfficerCount; i++) {
@@ -423,13 +426,31 @@ static void Officers_And_Jobs(HouseClass * player)
 		o.Dead = true;
 		OfficersDead++;
 		char text[128];
-		sprintf(text, "%s is dead. %d of %d %s officers eliminated.", o.Name, OfficersDead, OfficerCount, Side_Name(Foe));
+		player->Refund_Money(OfficerBonus);
+		Earned += OfficerBonus;
+		Change_Standing(4);
+		sprintf(text, "%s is dead. +$%d. %d of %d %s officers eliminated.", o.Name, OfficerBonus, OfficersDead, OfficerCount, Side_Name(Foe));
 		Tell(text, 5);
+		// He had papers on him: where the next one hides.
+		for (int n = 0; n < OfficerCount; n++) {
+			Officer & next = Officers[n];
+			if (next.Known || next.Dead || Alive(next.Who) == NULL) continue;
+			next.Known = true;
+			IntelFound++;
+			TechnoClass * t = Alive(next.Who);
+			sprintf(text, "Intel on the body: %s is at %s.", next.Name, Areas[next.Area].Name);
+			Tell(text, 6);
+			Ping(t->Center_Coord());
+			break;
+		}
 	}
 	for (int k = 0; k < MAX_JOBS; k++) {
 		Contract & j = Jobs[k];
 		if (j.Kind == JOB_NONE || !Job_Done(j)) continue;
 		player->Refund_Money(j.Reward);
+		Earned += j.Reward;
+		ContractsDone++;
+		Change_Standing(8);
 		char text[128];
 		sprintf(text, "Contract complete: %s. +$%d", j.Text, j.Reward);
 		Tell(text, 5);
@@ -486,6 +507,7 @@ static void Choose_Side(HousesType side)
 	NextPatrol = Frame + 20 * Second;
 	NextPing = Frame + 20 * Second;
 	Spawn_Hero(player);
+	React_Start();
 	char text[192];
 	sprintf(text, "You fight for %s. Take contracts at the communications centre, buy at the barracks and factories. Kill all %d %s officers.",
 		Side_Name(Side), OfficerCount, Side_Name(Foe));

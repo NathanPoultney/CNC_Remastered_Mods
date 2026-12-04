@@ -37,6 +37,7 @@ static struct Tuning {
 	int GrenadeRange;			// leptons, with the cursor at the window's edge
 	int GrenadeDamage, GrenadeRate;
 	int Cash, Bounty;			// starting cash; paid per enemy killed
+	int BuildingBounty;			// the war: paid per enemy building destroyed
 	int CameraBox;				// smooth camera: leptons off its target it may sit without moving
 	int CameraLerp, CameraLead;	// percent of the gap closed each frame; frames of his motion it looks ahead
 	int Regen;					// health the Commando gets back a second
@@ -79,7 +80,15 @@ static int LastChance;			// the last hit roll's odds, for the tests
 static TARGET HeroTarget = TARGET_NONE;		// safe to compare even after he is gone
 static TARGET RideTarget = TARGET_NONE;		// the vehicle he is in: he is off the map meanwhile
 static bool Campaign;							// the war map: two sides, pick one at the start
+static int Earned, ContractsDone;				// the war's score, for the end screen
+static long StartFrame;
+static void Noise(COORDINATE at, int cells);	// react.inl: loud things draw the enemy
+static void Gun_Noise(COORDINATE at, int cells);
+static void React_Start(void);					// react.inl: standing and the most wanted, at the side choice
+static void Change_Standing(int by);
 static long RespawnAt;
+static int LastHp;								// health last frame: hurt since stops the healing a while
+static long HurtAt = -1000;
 static CELL StartCell;
 static char EnemyList[512], BuildingList[512];
 static unsigned long RollState = 1;
@@ -95,7 +104,7 @@ static long CameraSent;
 static int SightMode = SIGHT_LOS;
 static long NextShot, LastShot = -1000;
 static int Kills, Shots, Hits, Misses, Clicks;
-static int Grenades, Thrown, PaidKills;
+static int Grenades, Thrown, PaidKills, PaidBuildings;
 static long NextGrenade;
 static bool MouseFree;
 // While a fire button is held the overlay sends the game quick clicks at the cursor; the game says where on the map
@@ -142,8 +151,10 @@ void Read_Scenario(char const * ini_buffer)
 	EnemyShots = EnemyMisses = 0;
 	ToggleSynced = false;
 	RespawnAt = 0;
+	LastHp = 0;
+	HurtAt = -1000;
 	Kills = Shots = Hits = Misses = Clicks = 0;
-	Grenades = Thrown = PaidKills = 0;
+	Grenades = Thrown = PaidKills = PaidBuildings = 0;
 	NextGrenade = 0;
 	MouseFree = false;
 	ClickAt = 0;
@@ -186,6 +197,7 @@ void Read_Scenario(char const * ini_buffer)
 		Tune.GrenadeRate = Ini_Int(ini_buffer, "GrenadeRate", 3 * Second / 2);
 		Tune.Cash = Ini_Int(ini_buffer, "Cash", 0);
 		Tune.Bounty = Ini_Int(ini_buffer, "Bounty", 100);
+		Tune.BuildingBounty = Ini_Int(ini_buffer, "BuildingBounty", 400);
 		Tune.CameraBox = Ini_Int(ini_buffer, "CameraBox", 0x0018);
 		Tune.CameraLerp = max(5, min(100, Ini_Int(ini_buffer, "CameraLerp", 20)));
 		Tune.CameraLead = Ini_Int(ini_buffer, "CameraLead", 8);
@@ -582,6 +594,7 @@ static void Fire(COORDINATE at)
 	bullet->Payback = Hero;
 	bullet->Strength = (short)g.Damage;
 	Sound_Effect(g.Sound, from);
+	Gun_Noise(from, 7);
 	Shots++;
 	if (Is_Target_Infantry(hit) || Is_Target_Unit(hit) || Is_Target_Building(hit)) Hits++;
 	LastShot = Frame;
@@ -620,6 +633,7 @@ static void Throw(COORDINATE at, bool exact)
 	bullet->Payback = Hero;
 	bullet->Strength = (short)Tune.GrenadeDamage;
 	Sound_Effect(VOC_TOSS, from);
+	Noise(land, 9);
 	Grenades--;
 	Thrown++;
 	AimDir = dir;
@@ -803,6 +817,7 @@ static void Start(void)
 
 /* ---------------------------------------------------------------- the war: places, officers, rides, air support, shops */
 #include "world.inl"
+#include "react.inl"
 #include "vehicle.inl"
 #include "support.inl"
 #include "menu.inl"
@@ -918,11 +933,21 @@ static void Switch_Gun(void)
 static void Pay_Bounties(HouseClass * player)
 {
 	HouseClass * enemy = Enemy();
-	if (Campaign) Kills = Foe != HOUSE_NONE ? (int)(player->UnitsKilled[Foe] + player->BuildingsKilled[Foe]) : 0;
-	else Kills = enemy != NULL ? max(0, EnemyStart - Count_House(enemy)) : 0;
-	if (Kills <= PaidKills) return;
-	int paid = (Kills - PaidKills) * Tune.Bounty;
-	PaidKills = Kills;
+	int paid = 0;
+	if (Campaign) {								// soldiers and vehicles, and buildings for more
+		if (Foe == HOUSE_NONE) { Kills = 0; return; }
+		int units = (int)player->UnitsKilled[Foe], buildings = (int)player->BuildingsKilled[Foe];
+		Kills = units + buildings;
+		paid = max(0, units - PaidKills) * Tune.Bounty + max(0, buildings - PaidBuildings) * Tune.BuildingBounty;
+		PaidKills = units;
+		PaidBuildings = buildings;
+		Earned += max(0, paid);
+	} else {
+		Kills = enemy != NULL ? max(0, EnemyStart - Count_House(enemy)) : 0;
+		if (Kills <= PaidKills) return;
+		paid = (Kills - PaidKills) * Tune.Bounty;
+		PaidKills = Kills;
+	}
 	if (paid <= 0) return;
 	player->Refund_Money(paid);
 	char text[64];
@@ -981,14 +1006,16 @@ void AI(void)
 		Hud_Send(player);
 		return;
 	}
-	// Health comes back slowly, in a vehicle too.
+	// Health comes back slowly, in a vehicle too, but not until five seconds after the last hit.
 	static int regen;
-	regen += Tune.Regen;
+	if (Hero->Strength < LastHp) HurtAt = Frame;
+	if (Frame - HurtAt >= 5 * Second) regen += Tune.Regen;
 	if (regen >= Second) {
 		int max_hp = Hero->Class_Of().MaxStrength;
 		if (Hero->Strength < max_hp) Hero->Strength = (short)min(max_hp, Hero->Strength + regen / Second);
 		regen %= Second;
 	}
+	LastHp = Hero->Strength;
 	if (Pressed & OPS_KEY_USE) Use(player);
 	if (HijackOf != TARGET_NONE) Hijack(player);
 	Support_Keys(Pressed);
@@ -1011,7 +1038,15 @@ void AI(void)
 		Hud_Send(player);
 		return;
 	}
-	if (!Hero_Alive()) { Hud_Send(player); return; }
+	if (!Hero_Alive() || HijackOf != TARGET_NONE) {	// wrestling the driver: no walking or shooting
+		if (Hero_Alive()) {
+			if (Hero->Doing == DO_WALK) Hero->Do_Action(DO_STAND_READY, true);
+			Camera(player);
+			Update_Sight(player);
+		}
+		Hud_Send(player);
+		return;
+	}
 
 	Move_Hero();
 	if (!Hero_Alive()) return;
@@ -1029,6 +1064,8 @@ void AI(void)
 	Update_Sight(player);
 	Hud_Send(player);
 }
+
+#include "save.inl"
 
 }	// namespace Ops
 
@@ -1119,6 +1156,13 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		_snprintf(out, size, "flags=%d", n);
 		return n == a;
 	}
+	if (!strcmp(cmd, "qte")) {				// qte 1: press the key the hijack wants; qte 0: a wrong one
+		HouseClass * p = Player(); if (!p || HijackOf == TARGET_NONE) return 0;
+		Pressed = a ? HijackKeys[HijackWant] : HijackKeys[(HijackWant + 1) & 3];
+		Hijack(p); Pressed = 0;
+		_snprintf(out, size, "hijack=%d step=%d riding=%d fails=%d", HijackOf != TARGET_NONE, HijackStep, RideTarget != TARGET_NONE, HijackFails);
+		return 1;
+	}
 	if (!strcmp(cmd, "hitlist")) { Pressed = OPS_KEY_HITLIST; HouseClass * p = Player(); if (p) World_AI(p); Pressed = 0; _snprintf(out, size, "menu=%d rows=%d %s", MenuOpen, RowCount, RowCount ? Rows[0].Text : ""); return 1; }
 	if (!strcmp(cmd, "kill_officers")) {		// kill_officers N: the first N officers drop dead
 		for (int i = 0; i < OfficerCount && i < a; i++) { TechnoClass * t = Alive(Officers[i].Who); if (t) { int d = 10000; t->Take_Damage(d, 0, WARHEAD_HE, Hero); } }
@@ -1173,6 +1217,32 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 	if (!strcmp(cmd, "give_support")) { if (a < 0 || a >= SUP_KINDS) return 0; Stock[a] += max(1, b); return 1; }
 	if (!strcmp(cmd, "arm")) { Support_Keys(OPS_KEY_SUPPORT); _snprintf(out, size, "armed=%d", Armed); return Armed >= 0; }
 	if (!strcmp(cmd, "call")) { HouseClass * p = Player(); if (!p || Armed < 0) return 0; Call_Support(Armed, Cell_Coord(XY_Cell(a, b)), p); return 1; }
+	if (!strcmp(cmd, "noise")) {				// noise X Y: something loud on that cell, heard 9 cells round
+		Noise(Cell_Coord(XY_Cell(a, b)), 9);
+		_snprintf(out, size, "alerted=%d reinforcements=%d", AlertedCount, ReinforceCount);
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_alerts")) { _snprintf(out, size, "alerted=%d reinforcements=%d", AlertedCount, ReinforceCount); return AlertedCount >= a && ReinforceCount >= b; }
+	if (!strcmp(cmd, "friendly_fire")) {		// friendly_fire N B: the Commando is blamed for N of his side's units and B buildings
+		HouseClass * p = Player(); if (!p || Side == HOUSE_NONE) return 0;
+		p->UnitsKilled[Side] += a; p->BuildingsKilled[Side] += b;
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_standing")) {		// expect_standing LO OUTCAST
+		HouseClass * p = Player();
+		bool foe = p != NULL && Side != HOUSE_NONE && !p->Is_Ally(Side);
+		_snprintf(out, size, "standing=%d outcast=%d enemies=%d price1000=%d", Standing, Outcast, foe, Price(1000));
+		return Standing >= a && Outcast == (b != 0) && foe == (b != 0);
+	}
+	if (!strcmp(cmd, "set_standing")) { Standing = a; return 1; }
+	if (!strcmp(cmd, "wanted_now")) { NextWanted = Frame; return 1; }
+	if (!strcmp(cmd, "kill_wanted")) { TechnoClass * t = Alive(Wanted.Who); if (!t) return 0; int d = 10000; t->Take_Damage(d, 0, WARHEAD_HE, Hero); return 1; }
+	if (!strcmp(cmd, "expect_wanted")) {		// expect_wanted POSTED PAID
+		_snprintf(out, size, "posted=%d paid=%d %s", Wanted.Who != TARGET_NONE, WantedPaid, Wanted.Name);
+		return (Wanted.Who != TARGET_NONE) == (a != 0) && WantedPaid >= b;
+	}
+	if (!strcmp(cmd, "expect_supplies")) { _snprintf(out, size, "taken=%d down=%d grenades=%d armour=%d", SuppliesTaken, Drop.Down, Grenades, ArmourPoints); return SuppliesTaken >= a; }
+	if (!strcmp(cmd, "expect_intel")) { _snprintf(out, size, "intel=%d", IntelFound); return IntelFound >= a; }
 	if (!strcmp(cmd, "expect_called")) { _snprintf(out, size, "called=%d slowmo=%d", Called, SlowCount); return Called >= a && SlowCount >= b; }
 	if (!strcmp(cmd, "expect_armour")) { _snprintf(out, size, "armour=%d", ArmourPoints); return ArmourPoints >= a; }
 	if (!strcmp(cmd, "vehicles")) {			// vehicles R: units and aircraft within R cells of the Commando
