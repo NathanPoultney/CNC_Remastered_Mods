@@ -171,16 +171,16 @@ static Layout Make_Layout(int w, int h, const HudView & v)
 		SetRect(&l.ShopRect, l.StripRect.left, l.StripRect.bottom + u, l.StripRect.right, l.StripRect.bottom + u + shh);
 		for (int i = 0; i < v.ShopCount && i < 3; i++) SetRect(&l.Shop[i], u, 7 * u + i * 9 * u / 2, sw - u, 7 * u + i * 9 * u / 2 + 4 * u);
 	}
-	// The market hangs under the strip, or under the shop while that is up. Only its title bar until opened.
+	// The market sits at the left edge, under the game's own message lines in the top left. Only its title bar until opened.
 	if (v.MarketCount > 0) {
 		int n = v.MarketCount < 5 ? v.MarketCount : 5;
-		int mw = 46 * u, top = (v.ShopTitle[0] ? l.ShopRect.bottom : l.StripRect.bottom) + u;
-		int mh = v.MarketOpen ? 8 * u + n * 4 * u + 4 * u : 4 * u;
-		int mx = l.StripRect.right - mw > 0 ? l.StripRect.right - mw : 0;
+		int mw = 70 * u, top = 26 * u;
+		int mh = v.MarketOpen ? 11 * u + n * 4 * u + 8 * u : 4 * u;
+		int mx = u;
 		SetRect(&l.MarketRect, mx, top, mx + mw, top + mh);
 		SetRect(&l.MarketHead, 0, 0, mw, 4 * u);
 		for (int i = 0; i < n && v.MarketOpen; i++) {
-			int y = 8 * u + i * 4 * u;
+			int y = 11 * u + i * 4 * u;
 			SetRect(&l.Buy[i], mw - 13 * u, y + u / 3, mw - 7 * u - u / 3, y + 4 * u - u / 3);
 			SetRect(&l.Sell[i], mw - 7 * u, y + u / 3, mw - u - u / 3, y + 4 * u - u / 3);
 		}
@@ -311,6 +311,19 @@ static void Draw_Shop(HDC dc, const Layout & l, const HudView & v, int hover)
 	}
 }
 
+// "$12,345" or "-$1,234"; sign forces a + on gains.
+static char * Money(char * out, long n, bool sign = false)
+{
+	char d[24], g[32];
+	unsigned long a = n < 0 ? (unsigned long)-n : (unsigned long)n;
+	sprintf(d, "%lu", a);
+	int len = (int)strlen(d), k = 0;
+	for (int i = 0; i < len; i++) { if (i && (len - i) % 3 == 0) g[k++] = ','; g[k++] = d[i]; }
+	g[k] = 0;
+	sprintf(out, "%s$%s", n < 0 ? "-" : sign && n > 0 ? "+" : "", g);
+	return out;
+}
+
 static void Draw_Market(HDC dc, const Layout & l, const HudView & v, int hover)
 {
 	int w = l.MarketRect.right - l.MarketRect.left, h = l.MarketRect.bottom - l.MarketRect.top, u = l.Unit;
@@ -318,30 +331,51 @@ static void Draw_Market(HDC dc, const Layout & l, const HudView & v, int hover)
 	Fill(dc, 0, 0, w, h, STEEL);
 	Frame_Box(dc, 0, 0, w, h, max(2, u / 4), TRIM);
 	if (hover == HUD_MARKET) Fill(dc, max(2, u / 4), max(2, u / 4), w - 2 * max(2, u / 4), 4 * u - 2 * max(2, u / 4), STEEL2);
-	Text(dc, v.MarketOpen ? "MARKET  -" : "MARKET  +", u + u / 2, 0, 20 * u, 4 * u, u * 2, hover == HUD_MARKET ? BRIGHT : GOLD, DT_LEFT | DT_VCENTER | DT_SINGLELINE, FW_BOLD);
-	sprintf(s, "Profit %s$%d", v.MarketProfit < 0 ? "-" : "", v.MarketProfit < 0 ? -v.MarketProfit : v.MarketProfit);
-	Text(dc, s, 20 * u, 0, w - 21 * u - u / 2, 4 * u, u * 17 / 10, v.MarketProfit < 0 ? ALERT : v.MarketProfit > 0 ? BRIGHT : TEXT, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+	Text(dc, v.MarketOpen ? "STOCK MARKET  -" : "STOCK MARKET  +", u + u / 2, 0, 24 * u, 4 * u, u * 2, hover == HUD_MARKET ? BRIGHT : GOLD, DT_LEFT | DT_VCENTER | DT_SINGLELINE, FW_BOLD);
+	char m1[32];
+	sprintf(s, "Banked profit %s", Money(m1, v.MarketProfit));
+	Text(dc, s, 26 * u, 0, w - 27 * u - u / 2, 4 * u, u * 17 / 10, v.MarketProfit < 0 ? ALERT : v.MarketProfit > 0 ? BRIGHT : TEXT, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 	if (!v.MarketOpen) return;
 	Text(dc, v.MarketNews, u + u / 2, 4 * u, w - 3 * u, 4 * u, u * 3 / 2, AMBER, DT_LEFT | DT_WORDBREAK | DT_END_ELLIPSIS, FW_NORMAL);
 	int n = v.MarketCount < 5 ? v.MarketCount : 5;
+	// Columns: name, price, change, held, average paid, worth now, gain or loss.
+	static const int colx[7] = {0, 12, 19, 24, 29, 36, 45}, colw[7] = {0, 7, 5, 5, 7, 9, 9};
+	static const char * const head[7] = {"", "Price", "Bloom", "Held", "Avg paid", "Worth", "Gain"};
+	for (int c = 1; c < 7; c++) Text(dc, head[c], colx[c] * u, 8 * u, colw[c] * u, 3 * u, u * 13 / 10, DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, FW_NORMAL);
+	long worth = 0, paid = 0;
 	for (int i = 0; i < n; i++) {
 		const HudStock & st = v.Stocks[i];
-		int y = 8 * u + i * 4 * u;
+		int y = 11 * u + i * 4 * u;
+		long value = (long)st.Price * st.Held, gain = value - st.Paid;
+		worth += value; paid += st.Paid;
 		if (i % 2 == 0) Fill(dc, u / 2, y, w - u, 4 * u, STEEL2);
-		Text(dc, st.Name, u + u / 2, y, 12 * u, 4 * u, u * 17 / 10, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-		sprintf(s, "$%d", st.Price);
-		Text(dc, s, 13 * u, y, 6 * u, 4 * u, u * 17 / 10, TEXT, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+		Text(dc, st.Name, u + u / 2, y, 11 * u, 4 * u, u * 17 / 10, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+		Text(dc, Money(m1, st.Price), colx[1] * u, y, colw[1] * u, 4 * u, u * 17 / 10, TEXT, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 		sprintf(s, "%+d%%", st.Change);
-		Text(dc, s, 19 * u, y, 6 * u, 4 * u, u * 3 / 2, st.Change > 0 ? BRIGHT : st.Change < 0 ? ALERT : DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-		sprintf(s, "%d held", st.Held);
-		Text(dc, s, 25 * u, y, 7 * u + u / 2, 4 * u, u * 3 / 2, st.Held ? GOLD : DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+		Text(dc, s, colx[2] * u, y, colw[2] * u, 4 * u, u * 3 / 2, st.Change > 0 ? BRIGHT : st.Change < 0 ? ALERT : DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+		sprintf(s, "%d", st.Held);
+		Text(dc, s, colx[3] * u, y, colw[3] * u, 4 * u, u * 3 / 2, st.Held ? GOLD : DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+		if (st.Held > 0) {
+			Text(dc, Money(m1, st.Paid / st.Held), colx[4] * u, y, colw[4] * u, 4 * u, u * 3 / 2, TEXT, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+			Text(dc, Money(m1, value), colx[5] * u, y, colw[5] * u, 4 * u, u * 3 / 2, GOLD, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+			Text(dc, Money(m1, gain, true), colx[6] * u, y, colw[6] * u, 4 * u, u * 3 / 2, gain > 0 ? BRIGHT : gain < 0 ? ALERT : DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+		}
 		long cost = (long)st.Price * v.MarketLot;
 		cost += cost * v.MarketFee / 100 > 0 ? cost * v.MarketFee / 100 : 1;
 		Button(dc, l.Buy[i], "Buy", u, v.Credits >= cost && st.Held + v.MarketLot <= v.MarketCap, hover == HUD_BUY + i);
 		Button(dc, l.Sell[i], "Sell", u, st.Held >= v.MarketLot, hover == HUD_SELL + i);
 	}
-	sprintf(s, "Trades are %d shares, %d%% fee, at most %d of each.", v.MarketLot, v.MarketFee, v.MarketCap);
-	Text(dc, s, u + u / 2, 8 * u + n * 4 * u, w - 3 * u, 4 * u, u * 3 / 2, DIM, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, FW_NORMAL);
+	// Totals for the whole portfolio.
+	int ty = 11 * u + n * 4 * u;
+	Fill(dc, u / 2, ty, w - u, 1, TRIM);
+	char m2[32], m3[32];
+	Text(dc, "Portfolio", u + u / 2, ty, 11 * u, 4 * u, u * 17 / 10, GOLD, DT_LEFT | DT_VCENTER | DT_SINGLELINE, FW_BOLD);
+	sprintf(s, "Paid %s", Money(m1, paid));
+	Text(dc, s, 12 * u, ty, 22 * u, 4 * u, u * 3 / 2, TEXT, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+	Text(dc, Money(m2, worth), colx[5] * u, ty, colw[5] * u, 4 * u, u * 3 / 2, GOLD, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, FW_BOLD);
+	Text(dc, Money(m3, worth - paid, true), colx[6] * u, ty, colw[6] * u, 4 * u, u * 3 / 2, worth - paid > 0 ? BRIGHT : worth - paid < 0 ? ALERT : DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, FW_BOLD);
+	sprintf(s, "Trades are %d shares, %d%% fee, at most %d of each. Avg paid includes fees.", v.MarketLot, v.MarketFee, v.MarketCap);
+	Text(dc, s, u + u / 2, ty + 4 * u, w - 3 * u, 4 * u, u * 3 / 2, DIM, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, FW_NORMAL);
 }
 
 static void Draw_Summary(HDC dc, const Layout & l, const HudView & v, int hover, bool ready)

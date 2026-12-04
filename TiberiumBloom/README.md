@@ -86,12 +86,12 @@ Like Antpocalypse's objectives, one at a time between blooms, each waiting safel
 | Clear the road | Clear Tiberium off a road so a supply convoy can reach you. |
 
 ### Stock market (optional)
-A MARKET bar under the panel; click it to open or close the market. Players who never open it lose nothing.
+A STOCK MARKET bar at the left of the screen, under the game's messages; click it to open or close the market. It lists each company's price, your shares, what you paid on average, what they are worth now and the gain or loss, with totals for the whole portfolio. Players who never open it lose nothing.
 
-- Buy and sell in lots of 5 shares with normal credits. Each trade costs 2%. At most 50 shares of one company.
+- Buy and sell in lots of 10 shares with normal credits. Prices start in the hundreds, so a trade is worth thousands. Each trade costs 2%. At most 100 shares of one company.
 - Every 3 seconds each price moves partly at random and partly toward what the company is worth right now.
 - Now and then a rumour appears, and 20 seconds later the crash (-45%) or boom (+60%) it hinted at.
-- When a bloom ends, Verdant pays $3 and Meridian $2 a share. The run summary shows the profit or loss.
+- When a bloom ends, Verdant pays $15 and Meridian $10 a share. The run summary shows the profit or loss.
 - The market has its own random numbers, so trading never changes the blooms or cards, and a Daily Run's market is the same for everyone.
 
 | Company (invented) | Worth more when |

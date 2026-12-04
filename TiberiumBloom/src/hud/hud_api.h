@@ -28,6 +28,7 @@ struct HudStock {
 	int Price;				// per share
 	int Change;				// percent since the last bloom began
 	int Held;				// shares
+	int Paid;				// what the shares held cost, fees included
 };
 
 struct HudView {

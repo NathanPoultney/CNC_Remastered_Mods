@@ -1415,7 +1415,7 @@ static int Direction_8(CELL from, CELL to)
 ** Five invented companies whose prices follow the run. Entirely optional: a side bet for spare credits.
 ** It has its own random numbers, so trading never changes the blooms or cards, and a Daily Run's market is the same for everyone.
 */
-enum { MARKET_LOT = 5, MARKET_CAP = 50, MARKET_FEE = 2, MARKET_TICK = 3, SHOCK_SECONDS = 20 };
+enum { MARKET_LOT = 10, MARKET_CAP = 100, MARKET_FEE = 2, MARKET_TICK = 3, SHOCK_SECONDS = 20 };
 static char const * const StockName[STOCKS] = {"Verdant Extraction", "Cinder Corp", "BioShield Labs", "Meridian Construction", "Blossom Futures"};
 static char const * const StockShort[STOCKS] = {"Verdant", "Cinder", "BioShield", "Meridian", "Blossom Fut."};
 static char const * const BoomRumour[STOCKS] = {
@@ -1453,11 +1453,11 @@ static int Fair_Price(int i)
 	long cells = (long)Map.MapCellWidth * Map.MapCellHeight;
 	int cover = cells ? (int)(Pro.TiberiumSeen * 100 / cells) : 0;
 	switch (i) {
-		case 0: return 60 + 4 * cover + 5 * b;								// more Tiberium, more to mine
-		case 1: return 50 + 5 * min(Live_Visceroids(), 40) + 8 * b;			// flamethrowers sell while Visceroids are about
-		case 2: return 70 + 45 * Mutation_Count() + 3 * b;						// every mutation is a new grant
-		case 3: return (Run.Phase == PHASE_CALM ? 120 : 80) + 3 * min(Player_Buildings(), 40);	// builders work between blooms
-		default: return 40 + 10 * b;											// rides on the blooms, with wild swings
+		case 0: return 300 + 20 * cover + 25 * b;								// more Tiberium, more to mine
+		case 1: return 250 + 25 * min(Live_Visceroids(), 40) + 40 * b;			// flamethrowers sell while Visceroids are about
+		case 2: return 350 + 225 * Mutation_Count() + 15 * b;					// every mutation is a new grant
+		case 3: return (Run.Phase == PHASE_CALM ? 600 : 400) + 15 * min(Player_Buildings(), 40);	// builders work between blooms
+		default: return 200 + 50 * b;											// rides on the blooms, with wild swings
 	}
 }
 
@@ -1485,14 +1485,14 @@ static void Tick_Market(void)
 		Stock & s = Pro.Stocks[i];
 		int vol = i == 4 ? 12 : i == 1 ? 6 : 4;			// how far a tick can move by chance, in percent
 		long p = s.Price + (Fair_Price(i) - s.Price) / 8 + (long)s.Price * Market_Roll(-vol, vol) / 100;
-		s.Price = (int)max(5L, min(5000L, p));
+		s.Price = (int)max(25L, min(25000L, p));
 	}
 	// Now and then a rumour, and a little later the crash or boom it hinted at.
 	if (Pro.Shock != 0) {
 		if (Frame < Pro.ShockAt) return;
 		int i = abs(Pro.Shock) - 1;
 		bool boom = Pro.Shock > 0;
-		Pro.Stocks[i].Price = max(5, Pro.Stocks[i].Price * (boom ? 160 : 55) / 100);
+		Pro.Stocks[i].Price = max(25, Pro.Stocks[i].Price * (boom ? 160 : 55) / 100);
 		sprintf(Pro.News, boom ? "%s soars 60%%." : "%s crashes 45%%.", StockName[i]);
 		Pro.Shock = 0;
 	} else if (Market_Roll(0, 29) == 0) {
@@ -1531,7 +1531,7 @@ static bool Trade(int i, bool buy)
 static void Pay_Dividends(void)
 {
 	HouseClass * h = Player();
-	long paid = Pro.Stocks[0].Held * 3L + Pro.Stocks[3].Held * 2L;
+	long paid = Pro.Stocks[0].Held * 15L + Pro.Stocks[3].Held * 10L;
 	if (h == NULL || paid <= 0) return;
 	h->Refund_Money(paid);
 	Pro.MarketProfit += paid;
@@ -1554,6 +1554,7 @@ static void Market_View(HudView & v)
 		v.Stocks[i].Price = s.Price;
 		v.Stocks[i].Change = s.Open > 0 ? (s.Price - s.Open) * 100 / s.Open : 0;
 		v.Stocks[i].Held = s.Held;
+		v.Stocks[i].Paid = (int)s.Paid;
 	}
 }
 
@@ -2383,7 +2384,7 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 	if (!strcmp(cmd, "expect_prices")) {		// every price positive and the news line set
 		bool fine = Pro.News[0] != 0;
 		out[0] = 0;
-		for (int i = 0; i < STOCKS; i++) { fine &= Pro.Stocks[i].Price >= 5; _snprintf(out + strlen(out), size - strlen(out), "%d ", Pro.Stocks[i].Price); }
+		for (int i = 0; i < STOCKS; i++) { fine &= Pro.Stocks[i].Price >= 25; _snprintf(out + strlen(out), size - strlen(out), "%d ", Pro.Stocks[i].Price); }
 		return fine;
 	}
 	if (!strcmp(cmd, "addkills")) { Pro.Kills += a; return 1; }
