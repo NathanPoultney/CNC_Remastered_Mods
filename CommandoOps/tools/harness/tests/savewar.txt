@@ -7,14 +7,14 @@
 8 save
 10 kill_officers 2
 10 set_standing 25
-12 expect_officers 6 2
+12 expect_officers 7 2
 14 load
 16 expect_standing 55 0
-16 expect_officers 6 0
+16 expect_officers 7 0
 16 expect_jobs 1
 16 expect_alive 1
 17 arm
-18 call 34 17
+18 call 70 37
 60 expect_called 1 0
 110 expect_alive 1
 110 expect_running

@@ -4261,7 +4261,7 @@ bool DisplayClass::In_View(register CELL cell)
 
 COORDINATE DisplayClass::Closest_Free_Spot(COORDINATE coord, bool any) const
 {
-	if (coord & 0xC000C000) {
+	if (coord & (COORD_OFF_MAP_MASK)) {	// OPS: off the map at any map size
 		return(0x00800080);
 	}
 	return (*this)[Coord_Cell(coord)].Closest_Free_Spot(coord, any);

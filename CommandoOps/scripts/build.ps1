@@ -1,11 +1,12 @@
-param([ValidateSet('Release','Debug')][string]$Config = 'Release', [switch]$Test, [switch]$Mega)
+param([ValidateSet('Release','Debug')][string]$Config = 'Release', [switch]$Test, [switch]$Small)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $msb = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
 $name = if ($Test) { "$Config-Test" } else { $Config }   # -Test adds the harness console export
 $defs = if ($Test) { 'OPS_TEST' } else { 'OPS' }
-$extra = if ($Mega) { 'OPS_MEGA' } else { 'OPS_NONE' }
-if ($Mega) { $name = "Mega-$name" }   # -Mega: 128 by 128 maps (a test build of its own)
+# Maps are up to 128 by 128 (OPS_MEGA). -Small builds the stock 64 by 64 engine instead, which reads the game's own maps.
+$extra = if ($Small) { 'OPS_NONE' } else { 'OPS_MEGA' }
+if ($Small) { $name = "Small-$name" }
 $out = Join-Path $root "build\$name"
 # Forward slashes + trailing slash: a trailing backslash would escape the closing quote.
 $outArg = ($out -replace '\\','/') + '/'

@@ -389,7 +389,7 @@ COORDINATE Coord_Scatter(COORDINATE coord, unsigned distance, bool lock)
 
 	newcoord = Coord_Move(coord, Random_Pick(DIR_N, DIR_MAX), distance);
 
-	if (newcoord & 0xC000C000L) newcoord = coord;
+	if (newcoord & (COORD_OFF_MAP_MASK)) newcoord = coord;	// OPS: off the map at any map size
 
 	if (lock) {
 		newcoord = Coord_Snap(newcoord);

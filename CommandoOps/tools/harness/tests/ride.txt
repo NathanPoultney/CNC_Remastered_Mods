@@ -1,14 +1,14 @@
 # args: @map=Mercenary --ai 1 --frames 200
 # Get in a parked jeep, drive north, fire its gun, get out again.
 4 side 1
-5 teleport 12 56
+5 teleport 22 116
 6 use
 7 expect_riding 1
 8 body
 8 keys 1
 40 keys 0
 41 body
-41 expect_body_y_below 14200
+41 expect_body_y_below 29560
 42 aim 0 -1536
 43 keys 32
 80 keys 0

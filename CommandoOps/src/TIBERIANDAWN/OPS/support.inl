@@ -113,7 +113,7 @@ static void Call_Support(int kind, COORDINATE at, HouseClass * player)
 		case SUP_NAPALM: {
 			Create_Air_Reinforcement(player, AIRCRAFT_A10, 2, MISSION_HUNT, ::As_Target(cell), TARGET_NONE);
 			for (int i = 0; i < MAX_STRIKES; i++) if (Strikes[i].Until <= Frame) {
-				Strikes[i].Kind = kind; Strikes[i].Where = at; Strikes[i].Bomb = NULL; Strikes[i].Until = Frame + 40 * Second; Strikes[i].Slowed = false;
+				Strikes[i].Kind = kind; Strikes[i].Where = at; Strikes[i].Bomb = NULL; Strikes[i].Until = Frame + 90 * Second; Strikes[i].Slowed = false;
 				break;
 			}
 			sprintf(text, "A-10s inbound with napalm.");

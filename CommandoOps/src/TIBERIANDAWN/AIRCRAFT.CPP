@@ -1631,7 +1631,7 @@ ResultType AircraftClass::Take_Damage(int & damage, int distance, WarheadType wa
 				Kill_Cargo(source);
 				Death_Announcement();
 				COORDINATE coord = Target_Coord();
-				if (!(coord & 0xC000C000L)) {
+				if (!(coord & (COORD_OFF_MAP_MASK))) {	// OPS: off the map at any map size
 					new AnimClass(ANIM_FBALL1, coord);
 				}
 				Delete_This();

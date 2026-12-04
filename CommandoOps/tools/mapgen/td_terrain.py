@@ -15,7 +15,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SRC = ROOT / 'src' / 'TIBERIANDAWN'
 INSTALL = pathlib.Path(r'D:\SteamLibrary\steamapps\common\CnCRemastered\Data\CNCDATA\TIBERIAN_DAWN')
 OUT = pathlib.Path(__file__).with_name('war_terrain.json')
-G = 64
+G = 128								# the war map's grid
+LG = 64								# the shipped maps' grid
 
 # ---------------------------------------------------------------- the game's template table
 def templates():
@@ -69,7 +70,7 @@ def shipped_maps(tpl):
                 if 'TEMPERATE' not in text.upper(): continue
                 b = {k: int(re.search(r'^%s=(\d+)' % k, text, re.M | re.I).group(1)) for k in ('X', 'Y', 'Width', 'Height')}
                 cells = {}
-                for c in range(G * G):
+                for c in range(LG * LG):
                     t, i = bin_[2 * c], bin_[2 * c + 1]
                     if t not in (0, 255) and t in tpl: cells[c] = (t, i)
                 maps.append((name, b, cells))
@@ -84,13 +85,13 @@ class Model:
         self.rel = defaultdict(set)			# template -> {(other, dx, dy)}: the other's origin from this one's
         for name, b, cells in maps:
             for t, i in cells.values(): self.icons[t].add(i)
-            origin = {c: (t, c % G - i % tpl[t]['w'], c // G - i // tpl[t]['w']) for c, (t, i) in cells.items()}
+            origin = {c: (t, c % LG - i % tpl[t]['w'], c // LG - i // tpl[t]['w']) for c, (t, i) in cells.items()}
             for y in range(b['Y'], b['Y'] + b['Height']):
                 for x in range(b['X'], b['X'] + b['Width']):
-                    c = y * G + x
+                    c = y * LG + x
                     for d, (dx, dy) in enumerate(((1, 0), (0, 1))):
                         if x + dx >= b['X'] + b['Width'] or y + dy >= b['Y'] + b['Height']: continue
-                        c2 = c + dx + dy * G
+                        c2 = c + dx + dy * LG
                         self.pairs.add((d, cells.get(c), cells.get(c2)))
                         if c in cells and c2 in cells and origin[c] != origin[c2]:
                             A, B = origin[c], origin[c2]
@@ -210,7 +211,7 @@ def centre(model, inst):
     cs = model.cells(t, ox, oy)
     return sum(x for x, _, _ in cs) / len(cs), sum(y for _, y, _ in cs) / len(cs)
 
-def validate(model, world, x0=1, y0=1, w=62, h=62):
+def validate(model, world, x0=1, y0=1, w=G - 2, h=G - 2):
     bad = []
     for y in range(y0, y0 + h):
         for x in range(x0, x0 + w):
@@ -263,8 +264,9 @@ def ascii(model, world, blocked):
         rows.append(r)
     return chr(10).join(rows)
 
-SITES = [(21, 23), (40, 31)]				# where the two bridges go: roads cross the river there
-EXIT = (63, 29)							# the river leaves by the east edge, about here
+SITES = [(30, 60), (64, 52), (98, 56)]	# where the bridges go: roads cross the river there
+EXIT = (G - 1, 58)						# the river leaves by the east edge, about here
+START_ROWS = range(52, 72)				# and comes in by the west edge, about here
 BRIDGE_REACH = 5
 
 def lay_river(model, world, blocked, rng, max_nodes=200000):
@@ -293,7 +295,7 @@ def lay_river(model, world, blocked, rng, max_nodes=200000):
         return head_closed(model, world, node, True)
     starts = []
     for t in river:
-        for oy in range(14, 34):
+        for oy in START_ROWS:
             cs = model.cells(t, 0, oy)
             if not cs or not any(x == 0 for x, _, _ in cs): continue
             if any(y * G + x in blocked or not (0 <= y < G) for x, y, _ in cs): continue
@@ -302,9 +304,9 @@ def lay_river(model, world, blocked, rng, max_nodes=200000):
     return chain(model, world, blocked, allowed, starts, goal, h, rng, edge_ok=True, max_nodes=max_nodes, piece_ok=piece_ok)
 
 # Roads from each bridge end, to a place on each side.
-ROADS = [(0, (28, 14)), (0, (24, 36)), (1, (57, 28)), (1, (38, 40))]	# (bridge number, where the road goes)
+ROADS = [(0, 'n', (26, 39)), (0, 's', (46, 82)), (1, 'n', (70, 44)), (1, 's', (62, 58)), (2, 'n', (92, 48)), (2, 's', (104, 66))]	# (bridge, which end, where the road goes)
 
-def lay_road(model, world, blocked, rng, bridge, target, max_nodes=60000):
+def lay_road(model, world, blocked, rng, bridge, end, target, max_nodes=60000):
     tpl = model.tpl
     roads = {t for t in family(tpl, 'D') if t in model.rel}
     t, ox, oy = bridge
@@ -316,10 +318,10 @@ def lay_road(model, world, blocked, rng, bridge, target, max_nodes=60000):
         if node.parent is None or dist(centre(model, node.inst), target) > 3: return False
         return head_closed(model, world, node, False)
     def piece_ok(node, tb, bx, by):
-        if node.parent is None:					# leave the bridge on the side facing the target
+        if node.parent is None:					# leave the bridge by its north or south end
             here = centre(model, bridge)
             there = centre(model, (tb, bx, by))
-            return dist(there, target) < dist(here, target)
+            return (there[1] < here[1]) == (end == 'n')
         return True
     return chain(model, world, blocked, roads, [start], goal, h, rng, edge_ok=False, max_nodes=max_nodes, open_start=True, piece_ok=piece_ok)
 
@@ -340,8 +342,8 @@ def build(model, blocked, seed, road_blocked=None):
     world.update(r.cells)
     spans = bridges_in(model, r)
     BRIDGES_LAID[:] = spans
-    for k, target in ROADS:
-        road = lay_road(model, world, road_blocked if road_blocked is not None else blocked, rng, spans[k], target)
+    for k, end, target in ROADS:
+        road = lay_road(model, world, road_blocked if road_blocked is not None else blocked, rng, spans[k], end, target)
         if road is None: return world, 'no road from bridge %d to %s' % (k, target)
         world.update(road.cells)
     return world, None
@@ -360,6 +362,6 @@ if __name__ == '__main__':
         bad = validate(model, world)
         print('seam errors', len(bad), [(x, y, d, a and tpl[a[0]]['name'], b and tpl[b[0]]['name']) for x, y, d, a, b in bad[:12]])
         if not err and not bad:
-            OUT.write_text(json.dumps({'seed': seed, 'bridges': [list(b) for b in BRIDGES_LAID],
+            OUT.write_text(json.dumps({'grid': G, 'seed': seed, 'bridges': [list(b) for b in BRIDGES_LAID],
                                        'cells': sorted([c, t, i] for c, (t, i) in world.items())}, separators=(',', ':')))
             print('wrote', OUT)

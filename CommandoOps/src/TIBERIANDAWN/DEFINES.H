@@ -273,6 +273,8 @@ typedef enum DiffType : unsigned char {
 #define	MAP_CELL_MAX_X_BITS		6
 #define	MAP_CELL_MAX_Y_BITS		6
 #endif
+// OPS: a coordinate off the map: a cell past the largest map, or negative. 0xC000C000 in the original, for 64 cells.
+#define	COORD_OFF_MAP_MASK		(((0xFFFFu << (8 + MAP_CELL_MAX_X_BITS)) & 0xFFFFu) * 0x10001UL)
 #define	MAP_CELL_X_MASK			(~(~0 << MAP_CELL_MAX_X_BITS))
 //#define	MAP_CELL_Y_MASK			((~(~0 << MAP_CELL_MAX_Y_BITS)) << MAP_CELL_MAX_Y_BITS)
 

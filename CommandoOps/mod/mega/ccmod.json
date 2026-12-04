@@ -1,9 +1,0 @@
-{
-  "name": "Mercenary: Megamap Test",
-  "description": "A test build of Mercenary for 128 by 128 maps. Play it on the Mercenary: Megamap Test (128x128) map only; turn it off for everything else.",
-  "author": "Dr Sharkie",
-  "load_order": 1,
-  "version_low": 1,
-  "version_high": 0,
-  "game_type": "TD"
-}

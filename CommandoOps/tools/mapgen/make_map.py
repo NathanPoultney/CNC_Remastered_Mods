@@ -1,6 +1,6 @@
 """python tools/mapgen/make_map.py: generate the Commando Ops controls test map.
 
-A temperate arena in the middle of the largest map the game allows: the Commando starts on the west side. East of him is a sandbag line with two soldiers behind it,
+A temperate arena on a 62 by 62 map: the Commando starts on the west side. East of him is a sandbag line with two soldiers behind it,
 a walled compound with a gap in its west wall, a barracks and three guards inside, a few soldiers in the open to the
 south, and trees to the north for cover. Writes build/map/CommandoOps.ini, .bin, .tga and .json. Nothing is copied
 from the game: every value is generated here.
@@ -9,10 +9,11 @@ import json, pathlib, struct
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 NAME = 'CommandoOps'
-X0, Y0, W, H = 1, 1, 62, 62		# the largest Tiberian Dawn map: 64 x 64 cells less a one-cell border
+G = 128							# the mod's engine takes maps up to 128 by 128; cell numbers are y * 128 + x
+X0, Y0, W, H = 1, 1, 62, 62		# a 62 by 62 arena in the top-left of the grid
 HOUSES = ['GoodGuy', 'BadGuy', 'Neutral', 'Special', 'Multi1', 'Multi2', 'Multi3', 'Multi4', 'Multi5', 'Multi6']
 
-def cell(x, y): return y * 64 + x
+def cell(x, y): return y * G + x
 
 START = (16, 30)
 COMPOUND = (34, 22, 45, 35)		# x1, y1, x2, y2 of the concrete wall ring
@@ -61,8 +62,8 @@ def write():
     out.mkdir(parents=True, exist_ok=True)
     (out / (NAME + '.ini')).write_bytes('\r\n'.join(lines).encode('latin-1'))
     bin_data = bytearray()				# clear grass everywhere, as the game's own maps store it
-    for y in range(64):
-        for x in range(64): bin_data += bytes((0, (x % 4) + (y % 4) * 4))
+    for y in range(G):
+        for x in range(G): bin_data += bytes((0, (x % 4) + (y % 4) * 4))
     (out / (NAME + '.bin')).write_bytes(bytes(bin_data))
     S = 512
     colour = {}
@@ -73,7 +74,7 @@ def write():
     for py in range(S):
         cy = Y0 + py * H // S
         for px in range(S):
-            r, g, b = colour.get(cy * 64 + X0 + px * W // S, (64, 92, 44))
+            r, g, b = colour.get(cy * G + X0 + px * W // S, (64, 92, 44))
             tga += bytes((b, g, r, 255))
     (out / (NAME + '.tga')).write_bytes(bytes(tga))
     (out / (NAME + '.json')).write_text(json.dumps({'MapTileX': X0, 'MapTileY': Y0, 'MapTileWidth': W, 'MapTileHeight': H, 'Theater': 'TEMPERATE', 'Waypoints': starts}, separators=(',', ':')))

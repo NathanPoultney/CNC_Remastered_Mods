@@ -6,14 +6,15 @@ the **controls test** (an arena for trying the controls).
 
 ## The war
 
-Map: **Mercenary: Playground of Tiberium**. GDI holds a base in the south-west, Nod one in the north-east. Between them:
-a fishing village, a farmstead, an oil town, a crossroads with a hospital, a Tiberium field, mission ruins, a Nod bio
-lab and an outpost for each side. A river runs across the map from west to east, between Nod's north and GDI's south;
-it can only be crossed on foot or in a vehicle at its two bridges, with roads leading off both ends. GDI and Nod fight
+Map: **Mercenary: Playground of Tiberium**, 128 by 128 cells, four times the size of the largest stock map. GDI holds a
+base in the south-west, Nod one in the north-east. Between them: a fishing village, a farmstead, an oil town, a
+crossroads with a hospital, a hilltop hamlet, a river port, two Tiberium fields, mission ruins, a Nod bio lab, and an
+outpost and a firebase for each side. A river runs across the map from west to east, between Nod's north and GDI's
+south; it can only be crossed on foot or in a vehicle at its three bridges, with roads leading off both ends. GDI and Nod fight
 each other; patrols leave both bases every 45 seconds.
 
 At the start a menu asks which side you fight for (1 GDI, 2 Nod). You arrive in that base with a pistol and $2000. The
-other side has five officers spread over the map (ordinary soldiers with a red flag over them), each with bodyguards and sometimes a vehicle, and a general in their
+other side has seven officers spread over the map (ordinary soldiers with a red flag over them), each with bodyguards and sometimes a vehicle, and a general in their
 base. Names and ranks are new every match. Kill all of them to win.
 
 | Key | What it does |
@@ -113,26 +114,30 @@ Tuning lives in the map's `[CommandoOps]` section: `Speed`, `RunSpeed` (leptons 
 | Assault rifle | 1.9 | 25 | 92%, 3 cells | 60%, 10 cells | 20% |
 | Sniper rifle | 0.5 | 110 | 98%, 5 cells | 88%, 12 cells | 45% |
 
-The test map is the largest the game allows (62 by 62 cells inside the border), with the arena in the middle.
+The test map is 62 by 62 cells inside the border, with the arena in the middle; it is stored on the same 128-cell grid.
 
 Extra tuning for the war map (`[CommandoOps]`): `Officers`, `PatrolEvery` (frames), `PatrolCap`, `SlowMo` (how many
 times slower), `BuildingBounty`. Its places are listed in `[OpsAreas]` and everything on it in `[OpsObjects]`, both
 written by `tools\mapgen\make_war_map.py`.
 
 The river, bridges and roads come from `tools\mapgen\war_terrain.json`. To lay them again (after moving places on the
-map), run `python tools\mapgen	d_terrain.py SEED`: it learns which road and river pieces can sit side by side from the
+map), run `python tools\mapgen\td_terrain.py SEED`: it learns which road and river pieces can sit side by side from the
 temperate maps in your own install, searches for a river from the west edge to the east with a bridge near each of
 `SITES` and roads from the bridges to `ROADS`, checks every seam, and writes the file only when all of them are good.
 
 ## Build and test
 
 ```
-scripts\build.ps1          the mod DLL (build\Release)
+scripts\build.ps1          the mod DLL (build\Release); -Small builds one for stock 64 by 64 maps instead
 scripts\build_hud.ps1      the overlay, OpsHud.dll
 scripts\harness.ps1        the headless test driver
 scripts\test.ps1           builds the test DLL and runs every scenario in tools\harness\tests
 scripts\deploy.ps1         copies the mod and both maps to Documents\CnCRemastered (close the game first)
 ```
+
+**Bigger maps.** The mod changes the engine so a map can be 128 by 128 cells (cell numbers are `y * 128 + x`, and
+targets are 32 bits wide). The game itself needs no change. The other side of it: while this mod is on, the stock
+Tiberian Dawn maps and campaign don't load properly, so turn it off to play them.
 
 In the game, turn off other Tiberian Dawn code mods (only one runs at a time), turn on Mercenary: Playground of Tiberium, restart, and
 start a Skirmish on **Mercenary: Playground of Tiberium** (or the **Controls Test**) with one AI opponent. Windowed or borderless mode shows the panel.

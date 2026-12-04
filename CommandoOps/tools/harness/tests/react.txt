@@ -1,7 +1,7 @@
 # args: @map=Mercenary --ai 1 --frames 200
 # Fighting for Nod beside the GDI outpost, a loud bang alerts its guards and brings a reinforcement squad.
 4 side 2
-5 teleport 20 38
-6 noise 20 38
+5 teleport 42 86
+6 noise 42 86
 6 expect_alerts 3 1
 190 expect_running
