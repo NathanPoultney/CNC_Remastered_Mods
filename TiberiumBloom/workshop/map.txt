@@ -1,0 +1,9 @@
+EA has not endorsed and does not support this product.
+
+The map for Tiberium Bloom, a singleplayer survival roguelike for Tiberian Dawn where the Tiberium is the enemy. It needs the Tiberium Bloom mod: without it, this is an ordinary map.
+
+[b]Get the mod: {MOD}[/b]
+
+62x62, temperate, with your base in the middle, a home field beside it and 12 blossom trees in a ring around it.
+
+Feedback and bug reports: https://discord.gg/URsQvAdYRN

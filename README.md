@@ -9,7 +9,7 @@ Unofficial, free fan-made mods for the Command & Conquer Remastered Collection b
 | Mod | Game | Status | Get it |
 |---|---|---|---|
 | [Antpocalypse: Endless Survival](Antpocalypse/README.md) | Red Alert | Available now | [Download](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases), or Steam Workshop: [mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3848962834) and [map](https://steamcommunity.com/sharedfiles/filedetails/?id=3848960047) |
-| [Tiberium Bloom](TiberiumBloom/README.md) | Tiberian Dawn | In testing | Not released yet |
+| [Tiberium Bloom](TiberiumBloom/README.md) | Tiberian Dawn | Available now | [Download](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases), or Steam Workshop (links to follow) |
 
 ### Antpocalypse: Endless Survival
 
@@ -21,13 +21,13 @@ It is finished apart from fixes for reported bugs. More on the [mod page](https:
 
 A singleplayer survival roguelike for Tiberian Dawn where the map is the enemy. Tiberium spreads from blossom trees in blooms, mutates and hatches Visceroids, while you harvest it to fund the fight. Upgrade cards, a Commando, side missions, a stock market and defences you can upgrade, on its own generated map.
 
-It is playable and being tested. It is not on the Workshop or the releases page yet.
+Version 1.0 is out. More on the [mod page](https://5yearsnow.com/mods/command-and-conquer-remastered/tiberium-bloom/).
 
 ## Install
 
 1. Close the game and download the zip from the [releases page](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases).
 2. Copy its `Mods` and `Local_Custom_Maps` folders into `Documents\CnCRemastered`.
-3. In Red Alert, open **Options > Mods**, press Refresh, turn the mod on and restart the game.
+3. In Red Alert or Tiberian Dawn, whichever the mod is for, open **Options > Mods**, press Refresh, turn the mod on and restart the game.
 4. Use windowed or borderless mode, then start a Skirmish on the mod's map.
 
 Use either the zip or the Workshop copy of a mod, not both. New maps can take a while to appear in the game's User Maps list, so the zip is the surest way to get the map.
@@ -38,4 +38,4 @@ Report them on the [5 Years Now Discord server](https://discord.gg/URsQvAdYRN) o
 
 ## Source and license
 
-Each mod has its own folder with its source, build steps and license file. Antpocalypse is a modified version of EA's Red Alert source and Tiberium Bloom of EA's Tiberian Dawn source, both under GPL version 3 with EA's additional terms: see [Antpocalypse/LICENSE.md](Antpocalypse/LICENSE.md) and [TiberiumBloom/src/TIBERIANDAWN/License.txt](TiberiumBloom/src/TIBERIANDAWN/License.txt). Command & Conquer, Tiberian Dawn and Red Alert are trademarks of Electronic Arts Inc.
+Each mod has its own folder with its source, build steps and license file. Antpocalypse is a modified version of EA's Red Alert source and Tiberium Bloom of EA's Tiberian Dawn source, both under GPL version 3 with EA's additional terms: see [Antpocalypse/LICENSE.md](Antpocalypse/LICENSE.md) and [TiberiumBloom/LICENSE.md](TiberiumBloom/LICENSE.md). Command & Conquer, Tiberian Dawn and Red Alert are trademarks of Electronic Arts Inc.
