@@ -20,4 +20,12 @@
 101 expect_profit 9000
 102 pick 421
 110 expect_held 1 0
+111 pick 412
+112 pick 412
+120 expect_held 2 30
+121 pick 432
+130 expect_held 2 0
+140 pick 440
+150 pick 451
+160 expect_graph 1 29
 880 expect_prices

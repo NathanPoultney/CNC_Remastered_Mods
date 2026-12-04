@@ -114,7 +114,7 @@ static void Icon(HDC dc, const char * asset, int x, int y, int w, int h)
 }
 
 /* ---------------------------------------------------------------- layout, from the game window's height */
-struct Layout { int W, H, Unit; RECT StripRect, PanelRect, BannerRect, ShopRect, MarketRect, Cards[4], Banish[4], Reroll, Close, Buffs[40], Shop[3], MarketHead, Buy[5], Sell[5]; };	// the ...Rect ones are on screen, the rest relative to their window
+struct Layout { int W, H, Unit; RECT StripRect, PanelRect, BannerRect, ShopRect, MarketRect, Cards[4], Banish[4], Reroll, Close, Buffs[40], Shop[3], MarketHead, Buy[5], Sell[5], SellAll[5], GraphBtn, Chips[5]; };	// the ...Rect ones are on screen, the rest relative to their window
 
 static int Strip_Rows(const HudView & v) { return (v.WaveNote[0] != 0) + (v.Objective[0] != 0) + (v.Curse[0] != 0) + (v.Field[0] != 0) + (v.NestLine[0] != 0) + (v.Banked[0] != 0) + 1; }	// 1 = the power line
 
@@ -174,16 +174,21 @@ static Layout Make_Layout(int w, int h, const HudView & v)
 	// The market sits at the left edge, under the game's own message lines in the top left. Only its title bar until opened.
 	if (v.MarketCount > 0) {
 		int n = v.MarketCount < 5 ? v.MarketCount : 5;
-		int mw = 70 * u, top = 26 * u;
-		int mh = v.MarketOpen ? 11 * u + n * 4 * u + 8 * u : 4 * u;
+		int mw = 80 * u, top = 26 * u;
+		int mh = v.MarketOpen ? 11 * u + n * 4 * u + 8 * u + (v.GraphOpen ? 28 * u : 0) : 4 * u;
 		int mx = u;
 		SetRect(&l.MarketRect, mx, top, mx + mw, top + mh);
 		SetRect(&l.MarketHead, 0, 0, mw, 4 * u);
 		for (int i = 0; i < n && v.MarketOpen; i++) {
 			int y = 11 * u + i * 4 * u;
-			SetRect(&l.Buy[i], mw - 13 * u, y + u / 3, mw - 7 * u - u / 3, y + 4 * u - u / 3);
-			SetRect(&l.Sell[i], mw - 7 * u, y + u / 3, mw - u - u / 3, y + 4 * u - u / 3);
+			SetRect(&l.Buy[i], mw - 24 * u, y + u / 3, mw - 18 * u - u / 3, y + 4 * u - u / 3);
+			SetRect(&l.Sell[i], mw - 18 * u, y + u / 3, mw - 12 * u - u / 3, y + 4 * u - u / 3);
+			SetRect(&l.SellAll[i], mw - 12 * u, y + u / 3, mw - u - u / 3, y + 4 * u - u / 3);
 		}
+		int fy = 11 * u + n * 4 * u + 4 * u;			// the footer line under the totals
+		if (v.MarketOpen) SetRect(&l.GraphBtn, mw - 16 * u, fy + u / 3, mw - u - u / 3, fy + 4 * u - u / 3);
+		int cw = (mw - 3 * u) / 5;
+		for (int i = 0; i < n && v.MarketOpen && v.GraphOpen; i++) SetRect(&l.Chips[i], u + u / 2 + i * cw, fy + 4 * u + u / 2, u + u / 2 + (i + 1) * cw - u / 2, fy + 8 * u);
 	}
 	int bw = 60 * u < area ? 60 * u : area;
 	SetRect(&l.BannerRect, (area - bw) / 2, u, (area + bw) / 2, u + 7 * u);
@@ -265,10 +270,28 @@ static int Draw_Tip(HDC out, const Layout & l, const HudBuff & b, int w)
 	return h;
 }
 
+// Tooltips 0-39 are the owned upgrades; 100-102 the lines of the building shop.
+enum { TIP_SHOP = 100 };
+static const HudBuff * Tip_Buff(const HudView & v, int tip)
+{
+	if (tip >= 0 && tip < v.BuffCount && tip < 40) return &v.Buffs[tip];
+	if (tip >= TIP_SHOP && tip < TIP_SHOP + 3 && tip - TIP_SHOP < v.ShopCount && v.ShopTips[tip - TIP_SHOP].Name[0]) return &v.ShopTips[tip - TIP_SHOP];
+	return NULL;
+}
+
 // Left of the strip and level with the hovered icon, so it hides none of the icons. Below the icon if there is no room.
+// A shop line's tip goes left of the shop.
 static RECT Tip_Rect(const Layout & l, const HudView & v, int buff)
 {
-	int u = l.Unit, w = 32 * u, h = Draw_Tip(NULL, l, v.Buffs[buff], w);
+	int u = l.Unit, w = 32 * u, h = Draw_Tip(NULL, l, *Tip_Buff(v, buff), w);
+	if (buff >= TIP_SHOP) {
+		const RECT & line = l.Shop[buff - TIP_SHOP];
+		int x = l.ShopRect.left - w - u / 2, y = l.ShopRect.top + line.top;
+		if (x < 0) { x = l.ShopRect.left; y = l.ShopRect.bottom + u / 2; }
+		if (y + h > l.H) y = max(0, l.H - h);
+		RECT r = {x, y, x + w, y + h};
+		return r;
+	}
 	int x = l.StripRect.left - w - u / 2, y = l.StripRect.top + l.Buffs[buff].top;
 	if (x < 0) {
 		x = max(0, (int)l.StripRect.right - w);
@@ -311,8 +334,63 @@ static void Draw_Shop(HDC dc, const Layout & l, const HudView & v, int hover)
 	}
 }
 
+static char * Money(char * out, long n, bool sign = false);
+
+// One colour per company, for the graph's lines and filter buttons.
+static const COLORREF StockColor[5] = {RGB(110, 225, 90), RGB(245, 145, 45), RGB(80, 200, 235), RGB(235, 205, 80), RGB(230, 105, 205)};
+
+// Price lines for the companies switched on, oldest on the left. Each filter button switches one company.
+static void Draw_Graph(HDC dc, const Layout & l, const HudView & v, int hover, int top)
+{
+	int w = l.MarketRect.right - l.MarketRect.left, u = l.Unit, n = v.MarketCount < 5 ? v.MarketCount : 5;
+	char s[48];
+	for (int i = 0; i < n; i++) {
+		const RECT & c = l.Chips[i];
+		bool on = (v.GraphMask >> i & 1) != 0;
+		Fill(dc, c.left, c.top, c.right - c.left, c.bottom - c.top, hover == HUD_GRAPH_STOCK + i ? STEEL2 : RGB(16, 40, 18));
+		Frame_Box(dc, c.left, c.top, c.right - c.left, c.bottom - c.top, 1, on ? StockColor[i] : RGB(46, 64, 46));
+		Fill(dc, c.left + u, c.top + u, u + u / 2, c.bottom - c.top - 2 * u, on ? StockColor[i] : RGB(46, 64, 46));
+		Text(dc, v.Stocks[i].Name, c.left + 3 * u, c.top, c.right - c.left - 3 * u - u / 2, c.bottom - c.top, u * 3 / 2, on ? TEXT : RGB(96, 112, 94), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+	}
+	// The plot, with room on the left for the price scale and underneath for the time.
+	int px = u + 8 * u, py = top + 5 * u, pw = w - px - 2 * u, ph = 18 * u;
+	Fill(dc, px, py, pw, ph, RGB(10, 26, 12));
+	Frame_Box(dc, px, py, pw, ph, 1, RGB(46, 64, 46));
+	int count = v.GraphCount < 60 ? v.GraphCount : 60;
+	long lo = 0x7FFFFFFF, hi = 0;
+	for (int i = 0; i < n; i++) if (v.GraphMask >> i & 1) for (int k = 0; k < count; k++) { lo = min(lo, (long)v.Graph[i][k]); hi = max(hi, (long)v.Graph[i][k]); }
+	if (count < 2 || hi <= 0) {
+		Text(dc, count < 2 ? "Prices are drawn as they come in." : "Pick a company to draw.", px, py, pw, ph, u * 8 / 5, DIM, DT_CENTER | DT_VCENTER | DT_SINGLELINE, FW_NORMAL);
+		return;
+	}
+	long pad = max(10L, (hi - lo) / 10);
+	lo = max(0L, lo - pad); hi += pad;
+	for (int g = 0; g <= 2; g++) {				// three guide lines with their prices
+		int y = py + ph * g / 2;
+		if (g == 1) Fill(dc, px + 1, y, pw - 2, 1, RGB(30, 52, 32));
+		Text(dc, Money(s, hi - (hi - lo) * g / 2), u / 2, y - 2 * u, px - u, 4 * u, u * 13 / 10, DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, FW_NORMAL);
+	}
+	int minutes = (count - 1) * v.GraphSeconds / 60;
+	if (minutes > 0) sprintf(s, "%d min ago", minutes); else sprintf(s, "%d s ago", (count - 1) * v.GraphSeconds);
+	Text(dc, s, px, py + ph, 20 * u, 3 * u, u * 13 / 10, DIM, DT_LEFT | DT_VCENTER | DT_SINGLELINE, FW_NORMAL);
+	Text(dc, "now", px + pw - 10 * u, py + ph, 10 * u, 3 * u, u * 13 / 10, DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, FW_NORMAL);
+	POINT pts[60];
+	for (int i = 0; i < n; i++) {
+		if (!(v.GraphMask >> i & 1)) continue;
+		for (int k = 0; k < count; k++) {
+			pts[k].x = px + 2 + (pw - 4) * k / (count - 1);
+			pts[k].y = py + ph - 2 - (int)((long)(ph - 4) * (v.Graph[i][k] - lo) / (hi - lo));
+		}
+		HPEN pen = CreatePen(PS_SOLID, max(2, u / 4), StockColor[i]);
+		HGDIOBJ was = SelectObject(dc, pen);
+		Polyline(dc, pts, count);
+		SelectObject(dc, was);
+		DeleteObject(pen);
+	}
+}
+
 // "$12,345" or "-$1,234"; sign forces a + on gains.
-static char * Money(char * out, long n, bool sign = false)
+static char * Money(char * out, long n, bool sign)
 {
 	char d[24], g[32];
 	unsigned long a = n < 0 ? (unsigned long)-n : (unsigned long)n;
@@ -364,6 +442,7 @@ static void Draw_Market(HDC dc, const Layout & l, const HudView & v, int hover)
 		cost += cost * v.MarketFee / 100 > 0 ? cost * v.MarketFee / 100 : 1;
 		Button(dc, l.Buy[i], "Buy", u, v.Credits >= cost && st.Held + v.MarketLot <= v.MarketCap, hover == HUD_BUY + i);
 		Button(dc, l.Sell[i], "Sell", u, st.Held >= v.MarketLot, hover == HUD_SELL + i);
+		Button(dc, l.SellAll[i], "SELL ALL", u, st.Held >= v.MarketLot, hover == HUD_SELL_ALL + i);
 	}
 	// Totals for the whole portfolio.
 	int ty = 11 * u + n * 4 * u;
@@ -375,7 +454,9 @@ static void Draw_Market(HDC dc, const Layout & l, const HudView & v, int hover)
 	Text(dc, Money(m2, worth), colx[5] * u, ty, colw[5] * u, 4 * u, u * 3 / 2, GOLD, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, FW_BOLD);
 	Text(dc, Money(m3, worth - paid, true), colx[6] * u, ty, colw[6] * u, 4 * u, u * 3 / 2, worth - paid > 0 ? BRIGHT : worth - paid < 0 ? ALERT : DIM, DT_RIGHT | DT_VCENTER | DT_SINGLELINE, FW_BOLD);
 	sprintf(s, "Trades are %d shares, %d%% fee, at most %d of each. Avg paid includes fees.", v.MarketLot, v.MarketFee, v.MarketCap);
-	Text(dc, s, u + u / 2, ty + 4 * u, w - 3 * u, 4 * u, u * 3 / 2, DIM, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, FW_NORMAL);
+	Text(dc, s, u + u / 2, ty + 4 * u, w - 19 * u, 4 * u, u * 3 / 2, DIM, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS, FW_NORMAL);
+	Button(dc, l.GraphBtn, v.GraphOpen ? "HIDE GRAPH" : "VIEW GRAPH", u, true, hover == HUD_GRAPH);
+	if (v.GraphOpen) Draw_Graph(dc, l, v, hover, ty + 8 * u);
 }
 
 static void Draw_Summary(HDC dc, const Layout & l, const HudView & v, int hover, bool ready)
@@ -537,9 +618,12 @@ static int Market_At(int x, int y)
 	Layout l = Make_Layout(g.right - g.left, g.bottom - g.top, v);
 	POINT p = {x, y};
 	if (PtInRect(&l.MarketHead, p)) return HUD_MARKET;
+	if (v.MarketOpen && PtInRect(&l.GraphBtn, p)) return HUD_GRAPH;
 	for (int i = 0; v.MarketOpen && i < v.MarketCount && i < 5; i++) {
 		if (PtInRect(&l.Buy[i], p)) return HUD_BUY + i;
 		if (PtInRect(&l.Sell[i], p)) return HUD_SELL + i;
+		if (PtInRect(&l.SellAll[i], p)) return HUD_SELL_ALL + i;
+		if (v.GraphOpen && PtInRect(&l.Chips[i], p)) return HUD_GRAPH_STOCK + i;
 	}
 	return -1;
 }
@@ -562,7 +646,7 @@ static void Paint(HWND wnd)
 		else if (wnd == Banner) Draw_Banner(mem, l, v);
 		else if (wnd == Shop) Draw_Shop(mem, l, v, ShopHover);
 		else if (wnd == Market) Draw_Market(mem, l, v, MarketHover);
-		else if (TipBuff >= 0 && TipBuff < v.BuffCount) Draw_Tip(mem, l, v.Buffs[TipBuff], c.right);
+		else if (Tip_Buff(v, TipBuff) != NULL) Draw_Tip(mem, l, *Tip_Buff(v, TipBuff), c.right);
 		BitBlt(dc, 0, 0, c.right, c.bottom, mem, 0, 0, SRCCOPY);
 		SelectObject(mem, old);
 		DeleteObject(bmp);
@@ -800,9 +884,12 @@ static DWORD WINAPI Thread(LPVOID module)
 			// The strip is click-through and gets no mouse messages, so look at the cursor instead.
 			POINT at;
 			if (focused && GetCursorPos(&at)) {
+				POINT in_shop = {at.x - g.left - l.ShopRect.left, at.y - g.top - l.ShopRect.top};
 				at.x -= g.left + l.StripRect.left;
 				at.y -= g.top + l.StripRect.top;
 				for (int i = 0; i < v.BuffCount && i < 40; i++) if (PtInRect(&l.Buffs[i], at)) buff = i;
+				bool cards_up = v.OfferSerial != 0 && (v.CardCount > 0 || v.SummaryActive);
+				for (int i = 0; v.ShopTitle[0] && !cards_up && i < v.ShopCount && i < 3; i++) if (PtInRect(&l.Shop[i], in_shop) && Tip_Buff(v, TIP_SHOP + i)) buff = TIP_SHOP + i;
 			}
 			if (buff >= 0) {
 				tip = Tip_Rect(l, v, buff);
@@ -948,10 +1035,10 @@ extern "C" __declspec(dllexport) int __cdecl Hud_Render(const HudView * v, const
 		SetViewportOrgEx(dc, l.MarketRect.left, l.MarketRect.top, NULL);
 		Draw_Market(dc, l, *v, hover);
 	}
-	if (tip >= 0 && tip < v->BuffCount) {
+	if (Tip_Buff(*v, tip) != NULL) {
 		RECT r = Tip_Rect(l, *v, tip);
 		SetViewportOrgEx(dc, r.left, r.top, NULL);
-		Draw_Tip(dc, l, v->Buffs[tip], r.right - r.left);
+		Draw_Tip(dc, l, *Tip_Buff(*v, tip), r.right - r.left);
 	}
 	GdiFlush();
 	FILE * f = fopen(path, "wb");

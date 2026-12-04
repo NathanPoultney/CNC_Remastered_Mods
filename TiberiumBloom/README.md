@@ -86,7 +86,7 @@ Like Antpocalypse's objectives, one at a time between blooms, each waiting safel
 | Clear the road | Clear Tiberium off a road so a supply convoy can reach you. |
 
 ### Stock market (optional)
-A STOCK MARKET bar at the left of the screen, under the game's messages; click it to open or close the market. It lists each company's price, your shares, what you paid on average, what they are worth now and the gain or loss, with totals for the whole portfolio. Players who never open it lose nothing.
+A STOCK MARKET bar at the left of the screen, under the game's messages; click it to open or close the market. It lists each company's price, your shares, what you paid on average, what they are worth now and the gain or loss, with totals for the whole portfolio. SELL ALL sells every share of a company at once. VIEW GRAPH opens a line graph of the last six minutes of prices; the coloured buttons above it switch each company's line on or off. Players who never open it lose nothing.
 
 - Buy and sell in lots of 10 shares with normal credits. Prices start in the hundreds, so a trade is worth thousands. Each trade costs 2%. At most 100 shares of one company.
 - Every 3 seconds each price moves partly at random and partly toward what the company is worth right now.
@@ -102,7 +102,16 @@ A STOCK MARKET bar at the left of the screen, under the game's messages; click i
 | Meridian Construction | Between blooms, and the more buildings you have |
 | Blossom Futures (speculative) | Each bloom; big random swings |
 
-### Look
+### Defence levels
+
+Every defence (Guard Tower, Advanced Guard Tower, Obelisk of Light, Gun Turret, SAM Site) is built at level 1. Select one to raise it, one building at a time, in either economy:
+
+- Level 2, for half the building's price: +50% attack speed.
+- Level 3, for three quarters of its price: +50% damage as well.
+
+The panel under the strip shows the level, and hovering the upgrade line shows a tooltip with the level now and what the next one adds.
+
+## Look
 Tiberium is drawn exactly as in the stock game. The renderer and its shaders are not part of EA's open source release, so there is no post-processing. A glow sprite under dense fields and cycling the growth frames were both considered and dropped.
 
 ### Phases

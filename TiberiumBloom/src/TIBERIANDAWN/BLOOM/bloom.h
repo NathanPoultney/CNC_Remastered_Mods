@@ -20,6 +20,8 @@ int Scale_Damage(class TechnoClass const * target, int damage);
 bool Run_Over(void);								// the player is beaten; true holds the match open for the summary
 void Save_State(unsigned char * buffer, int size);	// the run, inside the save game's spare room
 void Load_State(unsigned char const * buffer, int size);
+int Rearm(class TechnoClass const * shooter, int delay);		// upgraded defences fire faster
+int Defence_Damage(class TechnoClass const * source, int damage);	// and hit harder
 int Hero_Damage(class TechnoClass const * target, class TechnoClass const * source, WarheadType warhead, int damage);
 
 }

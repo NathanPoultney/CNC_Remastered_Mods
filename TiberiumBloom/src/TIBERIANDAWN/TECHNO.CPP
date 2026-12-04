@@ -2254,7 +2254,7 @@ void TechnoClass::Assign_Target(TARGET target)
 int TechnoClass::Rearm_Delay(bool second) const
 {
 	if (second) {
-		return(((int)Weapons[Techno_Type_Class()->Primary].ROF * House->ROFBias) + 3);
+		return Bloom::Rearm(this, ((int)Weapons[Techno_Type_Class()->Primary].ROF * House->ROFBias) + 3);	// BLOOM: level 2 defences
 	}
 	return(9);
 }
@@ -3010,6 +3010,7 @@ ResultType TechnoClass::Take_Damage(int & damage, int distance, WarheadType warh
 		damage = damage * House->ArmorBias;
 		damage = Bloom::Scale_Damage(this, damage);		// BLOOM: reinforced silos
 		damage = Bloom::Hero_Damage(this, source, warhead, damage);	// BLOOM: the Commando's rifle
+		damage = Bloom::Defence_Damage(source, damage);				// BLOOM: level 3 defences
 	}
 
 	ResultType result = ObjectClass::Take_Damage(damage, distance, warhead, source);

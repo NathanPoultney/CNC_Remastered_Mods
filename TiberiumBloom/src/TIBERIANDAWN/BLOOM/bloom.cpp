@@ -373,6 +373,8 @@ static CardDef const Cards[CARD_COUNT] = {
 
 enum { MAX_TRACKED = 48, MAX_TREES = 24, MAX_BONDS = 3 };
 struct Tracked { TARGET Target; int Heat; bool Hot; int Upgrade; long Weighted, Amount; CELL Cell; };	// refineries, silos and harvesters
+enum { MAX_DEFENCES = 80, DEFENCE_TOP = 3 };
+struct Defence { TARGET Target; CELL Cell; char Level; };		// defences above level 1; the cell guards against a reused slot
 
 enum { REROLL_COST = 300, BANISH_COST = 750, VISCEROID_XP = 20, HERO_RESPAWN = 60, POWER_SECONDS = 45, SCORCH_REACH = 3 };
 
@@ -424,6 +426,7 @@ static struct Progress {
 	int OverRank;							// place in the best scores, 0 = not placed
 	int LastStandUsed;						// Last Stands spent in the Commando's current life
 	unsigned long LastHarvested;			// harvest income seen, for Refinery Overtime
+	Defence Defences[MAX_DEFENCES];
 } Pro;
 
 static void Reset_Progress(void)
@@ -432,6 +435,7 @@ static void Reset_Progress(void)
 	Pro.Hero = TARGET_NONE;
 	Pro.Difficulty = 1;
 	for (int i = 0; i < MAX_TRACKED; i++) Pro.Track[i].Target = TARGET_NONE;
+	for (int i = 0; i < MAX_DEFENCES; i++) Pro.Defences[i].Target = TARGET_NONE;
 }
 
 static int XPPercent_Of(int d);
@@ -959,6 +963,105 @@ int Scale_Damage(TechnoClass const * target, int damage)
 
 static bool Is_Silo(BuildingClass const * b) { return *b == STRUCT_STORAGE; }
 
+/*
+** Defences go up to level 3, one building at a time: level 2 fires faster, level 3 hits harder.
+*/
+static bool Is_Defence(BuildingClass const * b)
+{
+	return *b == STRUCT_GTOWER || *b == STRUCT_ATOWER || *b == STRUCT_OBELISK || *b == STRUCT_TURRET || *b == STRUCT_SAM;
+}
+
+static char const * Defence_Name(BuildingClass const * b)
+{
+	return *b == STRUCT_GTOWER ? "Guard Tower" : *b == STRUCT_ATOWER ? "Advanced Guard Tower" : *b == STRUCT_OBELISK ? "Obelisk of Light" : *b == STRUCT_TURRET ? "Gun Turret" : "SAM Site";
+}
+
+static Defence * Find_Defence(TechnoClass const * t, bool add)
+{
+	if (t == NULL || t->What_Am_I() != RTTI_BUILDING) return NULL;
+	TARGET target = t->As_Target();
+	CELL cell = Coord_Cell(t->Center_Coord());
+	Defence * spare = NULL;
+	for (int i = 0; i < MAX_DEFENCES; i++) {
+		Defence & d = Pro.Defences[i];
+		if (d.Target == target && d.Cell == cell) return &d;
+		if (spare == NULL && (d.Target == TARGET_NONE || As_Techno(d.Target) == NULL)) spare = &d;
+	}
+	if (!add || spare == NULL) return NULL;
+	spare->Target = target; spare->Cell = cell; spare->Level = 1;
+	return spare;
+}
+
+static int Defence_Level(TechnoClass const * t)
+{
+	Defence * d = Find_Defence(t, false);
+	return d != NULL ? d->Level : 1;
+}
+
+// What the next level costs: half the building's price for level 2, three quarters for level 3.
+static int Level_Cost(BuildingClass const * b, int level) { return b->Class->Cost * (level == 2 ? 50 : 75) / 100; }
+
+static char const * const LevelEffect[DEFENCE_TOP + 1] = {"", "Standard", "+50% attack speed", "+50% speed, +50% damage"};
+static char const * const LevelAdds[DEFENCE_TOP + 1] = {"", "", "+50% attack speed", "+50% damage"};		// what buying the level adds
+
+int Rearm(TechnoClass const * t, int delay)
+{
+	if (!Enabled || t->What_Am_I() != RTTI_BUILDING) return delay;
+	return Defence_Level(t) >= 2 ? max(1, delay * 2 / 3) : delay;
+}
+
+int Defence_Damage(TechnoClass const * source, int damage)
+{
+	if (!Enabled || source == NULL || damage <= 0 || source->What_Am_I() != RTTI_BUILDING) return damage;
+	return Defence_Level(source) >= 3 ? damage * 3 / 2 : damage;
+}
+
+static bool Buy_Level(BuildingClass * b)
+{
+	HouseClass * h = Player();
+	if (h == NULL || b->House != h) return false;
+	int level = Defence_Level(b);
+	if (level >= DEFENCE_TOP) return false;
+	int cost = Level_Cost(b, level + 1);
+	if (h->Available_Money() < cost) return false;
+	Defence * d = Find_Defence(b, true);
+	if (d == NULL) { Tell("Too many upgraded defences to track another.", 5); return false; }
+	h->Spend_Money(cost);
+	d->Level = (char)(level + 1);
+	char text[96];
+	sprintf(text, "%s raised to level %d: %s.", Defence_Name(b), d->Level, LevelEffect[d->Level]);
+	Tell(text, 5);
+	return true;
+}
+
+static void Level_Tip(HudBuff & tip, char const * name, int level)
+{
+	strncpy(tip.Asset, "", sizeof(tip.Asset));
+	_snprintf(tip.Name, sizeof(tip.Name) - 1, "%s", name);
+	_snprintf(tip.Effect, sizeof(tip.Effect) - 1, "Level %d of %d", level, (int)DEFENCE_TOP);
+	_snprintf(tip.Desc, sizeof(tip.Desc) - 1, "Now: %s.%s%s", LevelEffect[level], level < DEFENCE_TOP ? " Next: " : " Fully upgraded.", level < DEFENCE_TOP ? LevelEffect[level + 1] : "");
+	tip.Rarity = level - 1;
+	tip.Stacks = 1;
+}
+
+static void Fill_Defence_Shop(HudView & v, BuildingClass * b)
+{
+	int level = Defence_Level(b);
+	char const * name = Defence_Name(b);
+	_snprintf(v.ShopTitle, sizeof(v.ShopTitle) - 1, "%s", name);
+	for (char * c = v.ShopTitle; *c; c++) *c = (char)toupper(*c);
+	sprintf(v.ShopNote, "Level %d of %d   %s", level, (int)DEFENCE_TOP, LevelEffect[level]);
+	if (level < DEFENCE_TOP) {
+		sprintf(v.ShopItem[0], "Level %d: %s", level + 1, LevelAdds[level + 1]);
+		v.ShopCost[0] = Level_Cost(b, level + 1);
+	} else {
+		strcpy(v.ShopItem[0], "Fully upgraded");
+		v.ShopCost[0] = 0;
+	}
+	v.ShopCount = 1;
+	Level_Tip(v.ShopTips[0], name, level);
+}
+
 // Extra storage from Storage Tanks, Pressurised silos and silos built next to each other.
 static long Bonus_Capacity(HouseClass * h)
 {
@@ -1023,7 +1126,7 @@ static BuildingClass * Selected_Building(void)
 		if (found != NULL) return NULL;
 		found = b;
 	}
-	return found != NULL && (*found == STRUCT_REFINERY || Is_Silo(found) || *found == STRUCT_CONST) ? found : NULL;
+	return found != NULL && (*found == STRUCT_REFINERY || Is_Silo(found) || *found == STRUCT_CONST || Is_Defence(found)) ? found : NULL;
 }
 
 static int Shop_Item(BuildingClass const * b, int slot)
@@ -1041,6 +1144,7 @@ static bool Buy_Upgrade(int slot)
 	BuildingClass * b = Selected_Building();
 	HouseClass * h = Player();
 	if (b != NULL && *b == STRUCT_CONST) return Buy_Investment(slot);
+	if (b != NULL && Is_Defence(b)) return slot == 0 && Buy_Level(b);
 	if (!Pro.Complex || b == NULL || h == NULL || slot < 0 || slot > 2) return false;
 	int up = Shop_Item(b, slot);
 	Tracked * t = Track(b, true);
@@ -1057,6 +1161,7 @@ static void Fill_Shop(HudView & v)
 {
 	BuildingClass * b = Selected_Building();
 	if (b != NULL && *b == STRUCT_CONST) { Fill_Yard_Shop(v); return; }
+	if (b != NULL && Is_Defence(b)) { Fill_Defence_Shop(v, b); return; }
 	if (!Pro.Complex || b == NULL) return;
 	Tracked * t = Track(b, false);
 	bool refinery = *b == STRUCT_REFINERY;
@@ -1431,6 +1536,20 @@ static char const * const CrashRumour[STOCKS] = {
 	"Meridian Construction is rumoured to be over-stretched.",
 	"Blossom Futures traders are said to be selling hard."};
 static unsigned long MarketState = 1;
+enum { GRAPH_POINTS = 60, GRAPH_EVERY = 2 };		// a point every second market tick: six minutes of prices
+static int PriceHistory[STOCKS][GRAPH_POINTS], HistoryCount;
+static bool GraphOpen;
+static int GraphMask = (1 << STOCKS) - 1;
+
+static void Record_Prices(void)
+{
+	if (HistoryCount == GRAPH_POINTS) {
+		for (int i = 0; i < STOCKS; i++) memmove(PriceHistory[i], PriceHistory[i] + 1, (GRAPH_POINTS - 1) * sizeof(int));
+		HistoryCount--;
+	}
+	for (int i = 0; i < STOCKS; i++) PriceHistory[i][HistoryCount] = Pro.Stocks[i].Price;
+	HistoryCount++;
+}
 
 static int Market_Roll(int lo, int hi)
 {
@@ -1473,6 +1592,8 @@ static void Market_Start(void)
 	}
 	Pro.Shock = 0;
 	strcpy(Pro.News, "Prices follow the run. Rumours come before crashes and booms.");
+	HistoryCount = 0;
+	Record_Prices();
 }
 
 // Changes on the market are shown against the price when the bloom began.
@@ -1481,6 +1602,7 @@ static void Market_Bloom_Begins(void) { for (int i = 0; i < STOCKS; i++) Pro.Sto
 static void Tick_Market(void)
 {
 	if (Frame % (MARKET_TICK * Second) != 0) return;
+	if (Frame % (GRAPH_EVERY * MARKET_TICK * Second) == 0 || HistoryCount == 0) Record_Prices();
 	for (int i = 0; i < STOCKS; i++) {
 		Stock & s = Pro.Stocks[i];
 		int vol = i == 4 ? 12 : i == 1 ? 6 : 4;			// how far a tick can move by chance, in percent
@@ -1556,6 +1678,11 @@ static void Market_View(HudView & v)
 		v.Stocks[i].Held = s.Held;
 		v.Stocks[i].Paid = (int)s.Paid;
 	}
+	v.GraphOpen = GraphOpen;
+	v.GraphMask = GraphMask;
+	v.GraphCount = HistoryCount;
+	v.GraphSeconds = GRAPH_EVERY * MARKET_TICK;
+	for (int i = 0; i < STOCKS; i++) memcpy(v.Graph[i], PriceHistory[i], sizeof(v.Graph[i]));
 }
 
 /*
@@ -2095,6 +2222,9 @@ bool Pause_Tick(void)
 	else if (poll == HUD_MARKET) Pro.MarketOpen = !Pro.MarketOpen;
 	else if (poll >= HUD_BUY && poll < HUD_BUY + STOCKS) Trade(poll - HUD_BUY, true);
 	else if (poll >= HUD_SELL && poll < HUD_SELL + STOCKS) Trade(poll - HUD_SELL, false);
+	else if (poll >= HUD_SELL_ALL && poll < HUD_SELL_ALL + STOCKS) while (Trade(poll - HUD_SELL_ALL, false)) {}
+	else if (poll == HUD_GRAPH) GraphOpen = !GraphOpen;
+	else if (poll >= HUD_GRAPH_STOCK && poll < HUD_GRAPH_STOCK + STOCKS) GraphMask ^= 1 << (poll - HUD_GRAPH_STOCK);
 	return false;
 }
 
@@ -2380,6 +2510,7 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 	if (!strcmp(cmd, "price")) { if (a >= 0 && a < STOCKS) Pro.Stocks[a].Price = b; return a >= 0 && a < STOCKS; }
 	if (!strcmp(cmd, "expect_held")) { int h = a >= 0 && a < STOCKS ? Pro.Stocks[a].Held : -1; _snprintf(out, size, "%d", h); return h == b; }
 	if (!strcmp(cmd, "expect_profit")) { _snprintf(out, size, "%ld", Pro.MarketProfit); return Pro.MarketProfit >= a; }
+	if (!strcmp(cmd, "expect_graph")) { _snprintf(out, size, "open %d mask %d points %d", (int)GraphOpen, GraphMask, HistoryCount); return GraphOpen == (a != 0) && GraphMask == b && HistoryCount >= 2; }
 	if (!strcmp(cmd, "expect_market_open")) { _snprintf(out, size, "%d", (int)Pro.MarketOpen); return Pro.MarketOpen == (a != 0); }
 	if (!strcmp(cmd, "expect_prices")) {		// every price positive and the news line set
 		bool fine = Pro.News[0] != 0;
@@ -2409,7 +2540,7 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 		if (yard == NULL || h == NULL) return 0;
 		CELL at = Coord_Cell(yard->Center_Coord());
 		for (int r = 0; r < 10; r++) for (int dy = -r; dy <= r; dy++) {
-			BuildingClass * nb = new BuildingClass(a == 0 ? STRUCT_REFINERY : STRUCT_STORAGE, h->Class->House);
+			BuildingClass * nb = new BuildingClass(a == 0 ? STRUCT_REFINERY : a == 1 ? STRUCT_STORAGE : STRUCT_GTOWER, h->Class->House);
 			if (nb == NULL) return 0;
 			if (nb->Unlimbo(Cell_Coord(XY_Cell(Cell_X(at) + b + r, Cell_Y(at) + dy)))) { TestBuilt = nb->As_Target(); return 1; }
 			delete nb;
@@ -2418,6 +2549,13 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 	}
 	if (!strcmp(cmd, "select")) { BuildingClass * b = As_Building(TestBuilt); HouseClass * h = Player(); if (b && h) { HouseClass * was = PlayerPtr; PlayerPtr = h; for (int i = 0; i < Buildings.Count(); i++) if (Buildings.Ptr(i)->House == h && Buildings.Ptr(i)->Is_Selected_By_Player(h)) Buildings.Ptr(i)->Unselect(); b->Select(); PlayerPtr = was; } return b != NULL && b->Is_Selected_By_Player(h); }
 	if (!strcmp(cmd, "shop")) { TestPick = HUD_SHOP + a; return 1; }
+	if (!strcmp(cmd, "expect_deflevel")) {		// a: level of the test building; b: its delay between shots, then raw damage 100 dealt
+		BuildingClass * bb = As_Building(TestBuilt);
+		int lv = bb ? Defence_Level(bb) : -1, rd = bb ? Rearm(bb, 30) : -1, dd = bb ? Defence_Damage(bb, 100) : -1;
+		_snprintf(out, size, "level %d rearm %d damage %d", lv, rd, dd);
+		return lv == a && rd == (lv >= 2 ? 20 : 30) && dd == (lv >= 3 ? 150 : 100);
+	}
+	if (!strcmp(cmd, "expect_shop")) { HudView sv; memset(&sv, 0, sizeof(sv)); Fill_Shop(sv); _snprintf(out, size, "%s | %s | %s $%d | %s", sv.ShopTitle, sv.ShopNote, sv.ShopItem[0], sv.ShopCost[0], sv.ShopTips[0].Effect); return sv.ShopCount > 0; }
 	if (!strcmp(cmd, "expect_upgrade")) { BuildingClass * b = As_Building(TestBuilt); Tracked * tr = b ? Track(b, false) : NULL; _snprintf(out, size, "%d", tr ? tr->Upgrade : -1); return tr != NULL && tr->Upgrade == a; }
 	if (!strcmp(cmd, "expect_capacity")) { HouseClass * h = Player(); _snprintf(out, size, "capacity=%ld bonus=%ld", h ? h->Capacity : -1, Pro.CapacityBonus); return h != NULL && h->Capacity >= a; }
 	if (!strcmp(cmd, "expect_bonus")) { _snprintf(out, size, "%ld", Pro.CapacityBonus); return Pro.CapacityBonus == a; }

@@ -42,6 +42,14 @@ int main(int argc, char ** argv)
 	  strcpy(m.MarketNews, "Word is Cinder Corp has won an army contract.");
 	  for (int i = 0; i < 5; i++) { strcpy(m.Stocks[i].Name, names[i]); m.Stocks[i].Price = price[i]; m.Stocks[i].Change = change[i]; m.Stocks[i].Held = held[i]; m.Stocks[i].Paid = paid[i]; }
 	  ok &= render(&m, argv[2], (p + "_market.bmp").c_str(), 1920, 1080, HUD_BUY + 1, -1);
+	  { HudView gr = m; gr.GraphOpen = 1; gr.GraphMask = 31 & ~2; gr.GraphCount = 60; gr.GraphSeconds = 6;
+	    for (int i = 0; i < 5; i++) { double x = price[i]; for (int k = 0; k < 60; k++) { x *= 1.0 + ((k * 37 + i * 11) % 17 - 8) / 200.0 + (i == 2 && k == 40 ? 0.6 : 0); gr.Graph[i][k] = (int)x; } }
+	    ok &= render(&gr, argv[2], (p + "_graph.bmp").c_str(), 1920, 1080, HUD_GRAPH_STOCK + 3, -1); }
+	  { HudView d = m; d.MarketOpen = 0; strcpy(d.ShopTitle, "ADVANCED GUARD TOWER"); strcpy(d.ShopNote, "Level 2 of 3   +50% attack speed"); d.ShopCount = 1;
+	    strcpy(d.ShopItem[0], "Level 3: +50% damage"); d.ShopCost[0] = 750;
+	    strcpy(d.ShopTips[0].Name, "Advanced Guard Tower"); strcpy(d.ShopTips[0].Effect, "Level 2 of 3");
+	    strcpy(d.ShopTips[0].Desc, "Now: +50% attack speed. Next: +50% speed, +50% damage"); d.ShopTips[0].Rarity = 1; d.ShopTips[0].Stacks = 1;
+	    ok &= render(&d, argv[2], (p + "_defence.bmp").c_str(), 1920, 1080, 0, 100); }
 	  m.MarketOpen = 0; strcpy(m.ShopTitle, "SILO"); strcpy(m.ShopNote, "Storage 1000"); m.ShopCount = 0;
 	  ok &= render(&m, argv[2], (p + "_market_closed.bmp").c_str(), 1920, 1080, -1, -1); }
 	v.CardCount = 4; strcpy(v.Title, "CHOOSE A CURSE");
