@@ -9,7 +9,7 @@ Unofficial, free fan-made mods for the Command & Conquer Remastered Collection b
 | Mod | Game | Status | Get it |
 |---|---|---|---|
 | [Antpocalypse: Endless Survival](Antpocalypse/README.md) | Red Alert | Available now | [Download](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases), or Steam Workshop: [mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3848962834) and [map](https://steamcommunity.com/sharedfiles/filedetails/?id=3848960047) |
-| [Tiberium Bloom](TiberiumBloom/README.md) | Tiberian Dawn | Available now | [Download](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases), or Steam Workshop (links to follow) |
+| [Tiberium Bloom](TiberiumBloom/README.md) | Tiberian Dawn | Available now | [Download](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases), or Steam Workshop: [mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3850480419) and [map](https://steamcommunity.com/sharedfiles/filedetails/?id=3850479632) |
 
 ### Antpocalypse: Endless Survival
 

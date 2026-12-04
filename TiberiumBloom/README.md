@@ -4,7 +4,7 @@
 
 A singleplayer survival roguelike for Tiberian Dawn in the Command & Conquer Remastered Collection, where the map itself is the enemy. Tiberium spreads from blossom trees, mutates and spawns Visceroids. Harvest it to fund the fight, but every field left alone grows toward your base.
 
-Version 1.0, on the Steam Workshop and the [releases page](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases). More on the [mod page](https://5yearsnow.com/mods/command-and-conquer-remastered/tiberium-bloom/).
+Version 1.0, on the Steam Workshop ([mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3850480419) and [map](https://steamcommunity.com/sharedfiles/filedetails/?id=3850479632)) and the [releases page](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases). More on the [mod page](https://5yearsnow.com/mods/command-and-conquer-remastered/tiberium-bloom/).
 
 ## Plan
 

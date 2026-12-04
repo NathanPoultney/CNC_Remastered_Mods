@@ -8,6 +8,6 @@ A singleplayer survival roguelike for Tiberian Dawn in the Command & Conquer Rem
 3. In Tiberian Dawn, open **Options > Mods**, press Refresh, turn Tiberium Bloom on and restart the game.
 4. Use windowed or borderless mode, then start a Skirmish as GDI or Nod on the Tiberium Bloom custom map.
 
-`INSTALL.txt` in the zip has the full steps. Also on the Steam Workshop: {LINKS}. Use one copy of the mod, not both.
+`INSTALL.txt` in the zip has the full steps. Also on the Steam Workshop: [mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3850480419) and [map](https://steamcommunity.com/sharedfiles/filedetails/?id=3850479632). Use one copy of the mod, not both.
 
 Feedback: [Discord](https://discord.gg/URsQvAdYRN).
