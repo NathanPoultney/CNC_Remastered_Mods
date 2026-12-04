@@ -365,6 +365,13 @@ static struct Progress {
 	int Shock;								// a rumoured crash (-) or boom (+) for company abs(Shock)-1
 	long ShockAt;
 	char News[96];
+	int Mission, MissionStage, MissionDir, MissionLast, MissionsWon, MissionsLost, MissionSaved;		// stage: 1 waiting for you, 2 under way
+	CELL MissionCell;
+	long MissionEnd, MissionNext, MissionSince;
+	int MissionEndBloom;
+	TARGET MissionUnits[4];
+	int RareDrafts;							// drafts still owed that offer only rare and legendary cards
+	bool RareOpen;							// the draft on offer is one of them
 } Pro;
 
 static void Reset_Progress(void)
@@ -400,6 +407,7 @@ static int Card_Weight(int c)
 {
 	CardDef const & d = Cards[c];
 	if (Pro.Banished[c] || (d.MaxStacks != 0 && Pro.Stacks[c] >= d.MaxStacks)) return 0;
+	if (Pro.RareOpen && d.Rare == COMMON) return 0;
 	return d.Rare == COMMON ? 10 : (d.Rare == RARE ? 3 : 1);
 }
 
@@ -425,6 +433,10 @@ static void Deal(void)
 	Pro.OfferCount = 0;
 	Pro.OfferSerial++;
 	for (int slot = 0; slot < 3; slot++) if (!Roll_Slot(slot)) break;
+	if (Pro.OfferCount == 0 && Pro.RareOpen) {			// no rare cards left to offer: an ordinary draft instead
+		Pro.RareOpen = false;
+		for (int slot = 0; slot < 3; slot++) if (!Roll_Slot(slot)) break;
+	}
 }
 
 static int Reroll_Cost(void) { return REROLL_COST * (Pro.Rerolls + 1); }
@@ -581,6 +593,8 @@ static void Tick_Progress(void)
 		Pro.Queued--;
 		Pro.Rerolls = 0;
 		Pro.DraftNumber++;
+		Pro.RareOpen = Pro.RareDrafts > 0;
+		if (Pro.RareOpen) Pro.RareDrafts--;
 		Deal();
 	}
 	Tick_Hero();
@@ -1385,6 +1399,309 @@ static void Market_View(HudView & v)
 	}
 }
 
+/*
+** ---------------------------------------------------------------- side missions
+**
+** One at a time between blooms. Each waits, safe, until your units arrive, except where a timer says otherwise.
+*/
+static BuildingClass * Put_Building(StructType type, HousesType owner, CELL around, int dx, int dy);
+static void Put_Unit(TechnoClass * t, CELL around);
+
+enum MissionType { MIS_NONE, MIS_EVAC, MIS_RESCUE, MIS_SAMPLE, MIS_LAB, MIS_ROAD, MIS_COUNT };
+enum { MISSION_GAP = 60, ARRIVE_REACH = 4, HOME_REACH = 6, ROAD_LENGTH = 12 };
+static char const * const MissionName[MIS_COUNT] = {"", "Evacuation", "Rescue", "Sample run", "Hold the lab", "Clear the road"};
+static int const Step8[8][2] = {{0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}};
+
+static bool Clear_Ground(CELL c)
+{
+	if (c == 0 || !Map.In_Radar(c)) return false;
+	CellClass & cell = Map[c];
+	return cell.Land_Type() == LAND_CLEAR && cell.Cell_Object() == NULL && cell.Overlay == OVERLAY_NONE;
+}
+
+// Open ground about `dist` cells from the yard in direction dir, or 0.
+static CELL Site_From(CELL yard, int dir, int dist)
+{
+	for (int tries = 0; tries < 40; tries++) {
+		int x = Cell_X(yard) + Step8[dir][0] * dist + Roll(-3, 3), y = Cell_Y(yard) + Step8[dir][1] * dist + Roll(-3, 3);
+		if (x < Map.MapCellX + 2 || y < Map.MapCellY + 2 || x >= Map.MapCellX + Map.MapCellWidth - 2 || y >= Map.MapCellY + Map.MapCellHeight - 2) continue;
+		if (Clear_Ground(XY_Cell(x, y))) return XY_Cell(x, y);
+	}
+	return 0;
+}
+
+// A unit or soldier of yours within reach of the site (an Engineer, if engineer is set).
+static TechnoClass * Arrived(CELL site, int reach, bool engineer)
+{
+	HouseClass * h = Player();
+	for (int i = 0; i < Infantry.Count(); i++) {
+		InfantryClass * t = Infantry.Ptr(i);
+		if (t->House == h && !t->IsInLimbo && (!engineer || *t == INFANTRY_E7) && Cells_Apart(Coord_Cell(t->Center_Coord()), site) <= reach) return t;
+	}
+	if (engineer) return NULL;
+	for (int i = 0; i < Units.Count(); i++) {
+		UnitClass * t = Units.Ptr(i);
+		if (t->House == h && !t->IsInLimbo && Cells_Apart(Coord_Cell(t->Center_Coord()), site) <= reach) return t;
+	}
+	return NULL;
+}
+
+static void Road_Cell(int k, int side, int & x, int & y)
+{
+	int d = Pro.MissionDir, p = (d + 2) & 7;
+	x = Cell_X(Pro.MissionCell) + Step8[d][0] * k + Step8[p][0] * side;
+	y = Cell_Y(Pro.MissionCell) + Step8[d][1] * k + Step8[p][1] * side;
+}
+
+static int Road_Left(void)
+{
+	int n = 0;
+	for (int k = 0; k < ROAD_LENGTH; k++) for (int side = -1; side <= 1; side++) {
+		int x, y;
+		Road_Cell(k, side, x, y);
+		n += Is_Tiberium(XY_Cell(x, y));
+	}
+	return n;
+}
+
+static InfantryClass * Put_Soldier(InfantryType type, CELL at)
+{
+	HouseClass * h = Player();
+	InfantryClass * t = h ? new InfantryClass(type, h->Class->House) : NULL;
+	if (t != NULL && !Scan_Place_Object(t, at)) { delete t; t = NULL; }
+	return t;
+}
+
+static void Start_Mission(int type)
+{
+	BuildingClass * yard = Yard();
+	HouseClass * h = Player();
+	if (yard == NULL || h == NULL) return;
+	CELL home = Coord_Cell(yard->Center_Coord());
+	int dir = Roll(0, 7);
+	CELL site = 0;
+	memset(Pro.MissionUnits, 0, sizeof(Pro.MissionUnits));
+	for (int i = 0; i < 4; i++) Pro.MissionUnits[i] = TARGET_NONE;
+	Pro.MissionSaved = 0;
+	char text[160];
+	switch (type) {
+		case MIS_EVAC:
+			site = Site_From(home, dir, Roll(16, 22));
+			if (site == 0) return;
+			Put_Building(STRUCT_V01, HOUSE_NEUTRAL, site, -2, -2);
+			Put_Building(STRUCT_V02, HOUSE_NEUTRAL, site, 2, -2);
+			for (int n = 0, tries = 0; n < 14 && tries < 80; tries++) { CELL c = Random_Near(site, 5); if (c && Cells_Apart(c, site) >= 3 && Can_Take_Tiberium(&Map[c])) { Place_Tiberium(&Map[c], 5); n++; } }
+			Pro.MissionEnd = Frame + 180 * Second;
+			sprintf(text, "Side mission: a village to the %s is being overrun. Reach it and bring the villagers home.", Compass[dir]);
+			break;
+		case MIS_RESCUE:
+			site = Site_From(home, dir, Roll(15, 21));
+			if (site == 0) return;
+			for (int n = 0, tries = 0; n < 18 && tries < 100; tries++) { CELL c = Random_Near(site, 5); if (c && Cells_Apart(c, site) >= 3 && Can_Take_Tiberium(&Map[c])) { Place_Tiberium(&Map[c], 8); n++; } }
+			Pro.MissionEnd = Frame + 120 * Second;
+			sprintf(text, "Side mission: a team is stranded in a growing field to the %s. Reach them before it closes in.", Compass[dir]);
+			break;
+		case MIS_SAMPLE: {
+			if (Pro.TreeCount == 0) return;
+			CELL tree = Pro.Trees[Roll(0, Pro.TreeCount - 1)];
+			site = tree;
+			dir = Direction_8(home, tree);
+			Pro.MissionEnd = Frame + 300 * Second;
+			sprintf(text, "Side mission: get an Engineer to the blossom tree to the %s for a sample, then bring him home. Pays a rare upgrade.", Compass[dir]);
+			break;
+		}
+		case MIS_LAB: {
+			site = Site_From(home, dir, Roll(9, 12));
+			if (site == 0) return;
+			BuildingClass * lab = Put_Building(STRUCT_BIO_LAB, h->Class->House, site, 0, 0);
+			if (lab == NULL) return;
+			Pro.MissionUnits[0] = lab->As_Target();
+			site = Coord_Cell(lab->Center_Coord());
+			Pro.MissionEndBloom = Run.Bloom + 1;
+			Pro.MissionEnd = 0;
+			sprintf(text, "Side mission: a research station has set up to the %s. Keep it standing until the next bloom ends.", Compass[dir]);
+			break;
+		}
+		case MIS_ROAD: {
+			int x = Cell_X(home) + Step8[dir][0] * 7, y = Cell_Y(home) + Step8[dir][1] * 7;
+			site = XY_Cell(x, y);
+			Pro.MissionCell = site;
+			Pro.MissionDir = dir;
+			for (int k = 0; k < ROAD_LENGTH; k++) for (int side = -1; side <= 1; side++) {
+				int cx, cy;
+				Road_Cell(k, side, cx, cy);
+				if (cx < Map.MapCellX || cy < Map.MapCellY || cx >= Map.MapCellX + Map.MapCellWidth || cy >= Map.MapCellY + Map.MapCellHeight) continue;
+				CellClass & cell = Map[XY_Cell(cx, cy)];
+				if (Can_Take_Tiberium(&cell)) Place_Tiberium(&cell, 6);
+			}
+			if (Road_Left() == 0) return;
+			Pro.MissionEnd = Frame + 180 * Second;
+			sprintf(text, "Side mission: a supply convoy is coming from the %s. Clear the Tiberium off its road.", Compass[dir]);
+			break;
+		}
+		default: return;
+	}
+	Pro.Mission = type;
+	Pro.MissionStage = type == MIS_LAB || type == MIS_ROAD ? 2 : 1;
+	Pro.MissionCell = site;
+	Pro.MissionDir = dir;
+	Pro.MissionSince = Frame;
+	Map.Sight_From(h, site, 3, false);
+	Tell(text, 10);
+}
+
+static void End_Mission(bool won, char const * text)
+{
+	if (won) Pro.MissionsWon++; else Pro.MissionsLost++;
+	Pro.MissionLast = Pro.Mission;
+	Pro.Mission = MIS_NONE;
+	Pro.MissionStage = 0;
+	Pro.MissionNext = Frame + MISSION_GAP * Second;
+	Tell(text, 8);
+}
+
+static void Mission_Reward(long cash, int xp)
+{
+	HouseClass * h = Player();
+	if (h != NULL && cash > 0) h->Refund_Money(cash);
+	if (xp > 0) Add_XP(xp);
+}
+
+static void Tick_Mission(void)
+{
+	if (Frame % Second != 0) return;
+	BuildingClass * yard = Yard();
+	if (Pro.Mission == MIS_NONE) {
+		if (Run.Bloom >= 1 && Run.Phase == PHASE_CALM && Frame >= Pro.MissionNext && yard != NULL) {
+			int type;
+			do { type = Roll(MIS_EVAC, MIS_COUNT - 1); } while (type == Pro.MissionLast);
+			Start_Mission(type);
+			if (Pro.Mission == MIS_NONE) Pro.MissionNext = Frame + 10 * Second;		// no room for it: try again soon
+		}
+		return;
+	}
+	CELL home = yard ? Coord_Cell(yard->Center_Coord()) : 0;
+	bool late = Pro.MissionEnd != 0 && Frame >= Pro.MissionEnd;
+	char text[128];
+	switch (Pro.Mission) {
+		case MIS_EVAC:
+			if (Pro.MissionStage == 1) {
+				if (late) { End_Mission(false, "The villagers fled on their own. Evacuation failed."); return; }
+				if (Arrived(Pro.MissionCell, ARRIVE_REACH, false) == NULL) return;
+				for (int i = 0; i < 4; i++) {
+					InfantryClass * c = Put_Soldier((InfantryType)(INFANTRY_C1 + Roll(0, 6)), Pro.MissionCell);
+					if (c != NULL) Pro.MissionUnits[i] = c->As_Target();
+				}
+				for (int i = 0; i < 2; i++) Birth_Near(Pro.MissionCell);
+				Pro.MissionStage = 2;
+				Tell("The villagers are yours to command. Get them back to your Construction Yard.", 8);
+				return;
+			}
+			{
+				int alive = 0;
+				for (int i = 0; i < 4; i++) {
+					TechnoClass * t = As_Techno(Pro.MissionUnits[i]);
+					if (t == NULL) { Pro.MissionUnits[i] = TARGET_NONE; continue; }
+					if (home && Cells_Apart(Coord_Cell(t->Center_Coord()), home) <= HOME_REACH) {
+						Pro.MissionSaved++;
+						Pro.MissionUnits[i] = TARGET_NONE;
+						delete t;				// taken away to safety
+						continue;
+					}
+					alive++;
+				}
+				if (alive > 0) return;
+				if (Pro.MissionSaved == 0) { End_Mission(false, "No villagers made it. Evacuation failed."); return; }
+				Mission_Reward(Pro.MissionSaved * (150 + 25 * Run.Bloom), 25 * Pro.MissionSaved);
+				sprintf(text, "Evacuation complete: %d villagers saved, $%d.", Pro.MissionSaved, Pro.MissionSaved * (150 + 25 * Run.Bloom));
+				End_Mission(true, text);
+			}
+			return;
+		case MIS_RESCUE:
+			if (late) { End_Mission(false, "The field closed over the stranded team. Rescue failed."); return; }
+			if (Frame % (5 * Second) == 0) {		// the field closes in
+				for (int tries = 0; tries < 12; tries++) { CELL c = Random_Near(Pro.MissionCell, 4); if (c && Cells_Apart(c, Pro.MissionCell) >= 2 && Can_Take_Tiberium(&Map[c])) { Place_Tiberium(&Map[c], 6); break; } }
+			}
+			if (Arrived(Pro.MissionCell, ARRIVE_REACH, false) == NULL) return;
+			Put_Soldier(INFANTRY_E1, Pro.MissionCell);
+			Put_Soldier(INFANTRY_E1, Pro.MissionCell);
+			Put_Soldier(INFANTRY_E3, Pro.MissionCell);
+			Put_Soldier(INFANTRY_E7, Pro.MissionCell);
+			Mission_Reward(300 + 50 * Run.Bloom, 60);
+			End_Mission(true, "Rescue complete: the team joins you.");
+			return;
+		case MIS_SAMPLE:
+			if (late) { End_Mission(false, "The sample was never brought home. Sample run failed."); return; }
+			if (Pro.MissionStage == 1) {
+				TechnoClass * e = Arrived(Pro.MissionCell, 2, true);
+				if (e == NULL) return;
+				Pro.MissionUnits[0] = e->As_Target();
+				Pro.MissionStage = 2;
+				Tell("Sample taken. Bring the Engineer back to your Construction Yard.", 8);
+				return;
+			}
+			{
+				TechnoClass * e = As_Techno(Pro.MissionUnits[0]);
+				if (e == NULL) { End_Mission(false, "The Engineer carrying the sample was lost. Sample run failed."); return; }
+				if (!home || Cells_Apart(Coord_Cell(e->Center_Coord()), home) > HOME_REACH) return;
+				Pro.RareDrafts++;
+				Pro.Queued++;
+				Mission_Reward(0, 40);
+				End_Mission(true, "Sample delivered: a rare upgrade is yours to choose.");
+			}
+			return;
+		case MIS_LAB:
+			if (As_Techno(Pro.MissionUnits[0]) == NULL) { End_Mission(false, "The research station was destroyed. Hold the lab failed."); return; }
+			if (Run.Bloom >= Pro.MissionEndBloom && Run.Phase == PHASE_CALM) {
+				long cash = 800 + 100 * Run.Bloom;
+				Mission_Reward(cash, 60);
+				sprintf(text, "The research station held: $%ld.", cash);
+				End_Mission(true, text);
+			}
+			return;
+		case MIS_ROAD:
+			if (Road_Left() == 0) {
+				int x, y;
+				Road_Cell(ROAD_LENGTH - 1, 0, x, y);
+				CELL end = XY_Cell(x, y);
+				HouseClass * h = Player();
+				if (h != NULL) {
+					bool nod = h->ActLike == HOUSE_BAD;
+					Put_Unit(new UnitClass(nod ? UNIT_LTANK : UNIT_MTANK, h->Class->House), end);
+					Put_Unit(new UnitClass(UNIT_APC, h->Class->House), end);
+				}
+				long cash = 600 + 100 * Run.Bloom;
+				Mission_Reward(cash, 40);
+				sprintf(text, "The convoy is through: a tank, an APC and $%ld.", cash);
+				End_Mission(true, text);
+				return;
+			}
+			if (late) End_Mission(false, "The convoy turned back. Clear the road failed.");
+			return;
+	}
+}
+
+static void Mission_Line(HudView & v)
+{
+	if (Pro.Mission == MIS_NONE) return;
+	long left = Pro.MissionEnd ? max(0L, (Pro.MissionEnd - Frame) / Second) : -1;
+	char time[16] = "";
+	if (left >= 0) sprintf(time, "  %ld:%02ld", left / 60, left % 60);
+	char const * where = Compass[Pro.MissionDir & 7];
+	switch (Pro.Mission) {
+		case MIS_EVAC: if (Pro.MissionStage == 1) sprintf(v.Objective, "Evacuation: %s%s", where, time); else sprintf(v.Objective, "Evacuation: bring them home"); break;
+		case MIS_RESCUE: sprintf(v.Objective, "Rescue: %s%s", where, time); break;
+		case MIS_SAMPLE: sprintf(v.Objective, Pro.MissionStage == 1 ? "Sample: Engineer %s%s" : "Sample: bring it home%s", Pro.MissionStage == 1 ? where : time, time); break;
+		case MIS_LAB: sprintf(v.Objective, "Hold the lab: to bloom %d's end", Pro.MissionEndBloom); break;
+		case MIS_ROAD: sprintf(v.Objective, "Clear the road: %d left%s", Road_Left(), time); break;
+	}
+	// A banner points the way for the first few seconds.
+	if (Frame - Pro.MissionSince < 8 * Second) {
+		sprintf(v.Alert, "%s to the %s", MissionName[Pro.Mission], where);
+		v.AlertDir = Pro.MissionDir;
+	}
+}
+
 static void Hud_Send(void)
 {
 	if (!Hud_Driving()) return;
@@ -1437,6 +1754,7 @@ static void Hud_Send(void)
 	}
 	Fill_Shop(v);
 	Market_View(v);
+	Mission_Line(v);
 	for (int c = 0; c < CARD_COUNT && v.BuffCount < 40; c++) {
 		if (Pro.Stacks[c] == 0 || c == CARD_CASH || c == CARD_REPAIR || c == CARD_PURGE) continue;
 		HudBuff & b = v.Buffs[v.BuffCount++];
@@ -1609,6 +1927,7 @@ void AI(void)
 	Tick_Bounties();
 	Tick_Contract();
 	Tick_Market();
+	Tick_Mission();
 	if (Run.Phase == PHASE_CALM) {
 		if (Frame >= Run.PhaseEnd) Begin_Bloom();
 		return;
@@ -1726,6 +2045,26 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 	if (!strcmp(cmd, "expect_contract_offer")) { _snprintf(out, size, "kind=%d count=%d", Pro.OfferKind, Pro.OfferCount); return Pro.OfferKind == OFFER_CONTRACT && Pro.OfferCount == 4; }
 	if (!strcmp(cmd, "contract")) { Take_Contract(a); return 1; }
 	if (!strcmp(cmd, "expect_contract")) { _snprintf(out, size, "contract=%d won=%d progress=%ld/%d", Pro.Contract, Pro.ContractsWon, Contract_Progress(), Pro.ContractTarget); return Pro.Contract == a && Pro.ContractsWon >= b; }
+	if (!strcmp(cmd, "mission")) { if (Run.Bloom < 1) Run.Bloom = 1; Start_Mission(a); _snprintf(out, size, "%d", Pro.Mission); return Pro.Mission == a; }
+	if (!strcmp(cmd, "expect_mission")) { _snprintf(out, size, "mission=%d stage=%d won=%d lost=%d", Pro.Mission, Pro.MissionStage, Pro.MissionsWon, Pro.MissionsLost); return Pro.Mission == a && Pro.MissionStage == b; }
+	if (!strcmp(cmd, "expect_mission_result")) { _snprintf(out, size, "won=%d lost=%d", Pro.MissionsWon, Pro.MissionsLost); return Pro.MissionsWon == a && Pro.MissionsLost == b; }
+	if (!strcmp(cmd, "expect_rare")) { _snprintf(out, size, "owed=%d open=%d offers=%d", Pro.RareDrafts, (int)Pro.RareOpen, Pro.OfferCount); bool all = Pro.OfferCount > 0; for (int i = 0; i < Pro.OfferCount; i++) all &= Cards[Pro.Offer[i]].Rare != COMMON; return all == (a != 0); }
+	if (!strcmp(cmd, "arrive")) { InfantryClass * t = Put_Soldier(INFANTRY_E7, Pro.MissionCell); return t != NULL; }
+	if (!strcmp(cmd, "home")) {				// every mission unit and arrived Engineer is moved next to the yard
+		BuildingClass * y = Yard();
+		if (y == NULL) return 0;
+		int n = 0;
+		for (int i = 0; i < 4; i++) {
+			TechnoClass * t = As_Techno(Pro.MissionUnits[i]);
+			if (t == NULL || t->What_Am_I() == RTTI_BUILDING) continue;
+			t->Limbo();
+			if (Scan_Place_Object(t, Coord_Cell(y->Center_Coord()))) n++;
+		}
+		_snprintf(out, size, "%d", n);
+		return n > 0;
+	}
+	if (!strcmp(cmd, "clearroad")) { for (int k = 0; k < ROAD_LENGTH; k++) for (int s = -1; s <= 1; s++) { int x, y; Road_Cell(k, s, x, y); Clear_Around(XY_Cell(x, y), 0); } _snprintf(out, size, "%d left", Road_Left()); return Road_Left() == 0; }
+	if (!strcmp(cmd, "killmission")) { TechnoClass * t = As_Techno(Pro.MissionUnits[0]); if (t) { int d = 30000; t->Take_Damage(d, 0, WARHEAD_HE, NULL); } return t != NULL; }
 	if (!strcmp(cmd, "price")) { if (a >= 0 && a < STOCKS) Pro.Stocks[a].Price = b; return a >= 0 && a < STOCKS; }
 	if (!strcmp(cmd, "expect_held")) { int h = a >= 0 && a < STOCKS ? Pro.Stocks[a].Held : -1; _snprintf(out, size, "%d", h); return h == b; }
 	if (!strcmp(cmd, "expect_profit")) { _snprintf(out, size, "%ld", Pro.MarketProfit); return Pro.MarketProfit >= a; }

@@ -1,0 +1,9 @@
+# args: --frames 300
+# Hold the lab: losing the station fails the mission.
+0 hud 1
+1 skipsetup
+2 deploy
+60 mission 4
+61 expect_mission 4 2
+70 killmission
+100 expect_mission_result 0 1
