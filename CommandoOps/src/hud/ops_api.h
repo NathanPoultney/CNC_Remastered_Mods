@@ -20,6 +20,7 @@ enum {
 	OPS_KEY_SUPPORT = 8192,		// T: ready the next air support for the next left click
 	OPS_KEY_BACK = 16384,		// Esc while a menu is open
 	OPS_KEY_HITLIST = 32768,	// H: the officers' hit list, open or shut
+	OPS_KEY_PRONE = 65536,		// C: lie down, or get up
 };
 
 enum { OPS_TOGGLE_CAMERA, OPS_TOGGLE_SIGHT, OPS_TOGGLE_MOUSE, OPS_TOGGLES };	// F5, F6, F7
@@ -38,7 +39,7 @@ struct OpsInput {
 };
 
 enum { OPS_MENU_ROWS = 8 };
-enum { OPS_BUFF_SPRINT = 1, OPS_BUFF_SLOWMO = 2, OPS_BUFF_ARMOUR = 4 };
+enum { OPS_BUFF_SPRINT = 1, OPS_BUFF_SLOWMO = 2, OPS_BUFF_ARMOUR = 4, OPS_BUFF_PRONE = 8 };
 
 struct OpsView {
 	int Size;					// sizeof(OpsView)
@@ -70,6 +71,8 @@ struct OpsView {
 	char MenuNote[96];
 	char Menu[OPS_MENU_ROWS][72];
 	int MenuEnabled;			// bit N: row N can be picked
+	int MenuBreak;				// a heading goes above this row (1 = first); 0 for none
+	char MenuBreakText[48];
 };
 #pragma pack(pop)
 

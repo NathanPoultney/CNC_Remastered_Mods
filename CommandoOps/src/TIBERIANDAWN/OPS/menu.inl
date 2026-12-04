@@ -9,6 +9,8 @@ struct Row { char Text[72]; int Cost; int Act; int Arg; bool Ok; };
 static int MenuOpen = MENU_NONE;
 static Row Rows[OPS_MENU_ROWS];
 static int RowCount;
+static int MenuBreakRow;				// a heading goes above this row (1 = first); 0 for none
+static char MenuBreakLabel[48];
 static char MenuTitleText[48], MenuNoteText[96];
 static TARGET MenuAt = TARGET_NONE;
 static int SeenClicks, PrevDigits;
@@ -98,6 +100,8 @@ static void Offer_Rows(void)
 static void Build_Menu(void)
 {
 	RowCount = 0;
+	MenuBreakRow = 0;
+	MenuBreakLabel[0] = 0;
 	MenuNoteText[0] = 0;
 	bool gdi = Side == HOUSE_GOOD;
 	switch (MenuOpen) {
@@ -143,8 +147,10 @@ static void Build_Menu(void)
 			break;
 		case MENU_COMMS:
 			sprintf(MenuTitleText, "%s communications centre", Side_Name(Side));
-			sprintf(MenuNoteText, "Contracts pay when done; up to three at once. Air support: T, then click. %d of %d officers dead.", OfficersDead, OfficerCount);
+			sprintf(MenuNoteText, "Contracts: paid when done, up to three at once. %d of %d officers dead.", OfficersDead, OfficerCount);
 			Offer_Rows();
+			MenuBreakRow = RowCount + 1;
+			strcpy(MenuBreakLabel, "Air support: T readies it, then click where");
 			Add_Row(SupportName[SUP_ARTILLERY], 1200, ACT_SUPPORT, SUP_ARTILLERY, true);
 			Add_Row(SupportName[SUP_NAPALM], 2000, ACT_SUPPORT, SUP_NAPALM, true);
 			Add_Row(SupportName[SUP_CARPET], 3000, ACT_SUPPORT, SUP_CARPET, true);
@@ -165,6 +171,8 @@ static void Build_Menu(void)
 			char text[64];
 			sprintf(text, "Smooth things over with %s", Side_Name(Side));
 			Add_Row(text, 2000, ACT_BRIBE, 25, Outcast || Standing < 80);
+			MenuBreakRow = RowCount + 1;
+			strcpy(MenuBreakLabel, "Contracts");
 			Offer_Rows();
 			break;
 		}
@@ -370,6 +378,8 @@ static void Hud_World(OpsView & v, HouseClass * player)
 	}
 	if (MenuOpen != MENU_NONE) {
 		v.MenuCount = RowCount;
+		v.MenuBreak = MenuBreakRow;
+		strncpy(v.MenuBreakText, MenuBreakLabel, sizeof(v.MenuBreakText) - 1);
 		strncpy(v.MenuTitle, MenuTitleText, sizeof(v.MenuTitle) - 1);
 		strncpy(v.MenuNote, MenuNoteText, sizeof(v.MenuNote) - 1);
 		for (int i = 0; i < RowCount; i++) {

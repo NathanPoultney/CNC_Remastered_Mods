@@ -14,6 +14,7 @@ static long HijackFrom;
 static long NextRunOver;
 static bool Landing;
 
+static int RideVX, RideVY;			// the ride's speed, 1/16ths of a lepton a frame
 static bool Is_Flyer(TechnoClass const * t) { return t != NULL && t->What_Am_I() == RTTI_AIRCRAFT; }
 static int Altitude_Of(TechnoClass const * t) { return Is_Flyer(t) ? ((AircraftClass const *)t)->Altitude : 0; }
 static char const * Name_Of(TechnoClass const * t) { return Text_String(t->Techno_Type_Class()->Full_Name()); }
@@ -76,9 +77,11 @@ static void Get_In(TechnoClass * v, HouseClass * player)
 	if (v->House != player) v->Captured(player);
 	Standing_Sync(player);						// taking a ride is not a kill
 	Park(v);
+	if (Prone) { Prone = false; Hero->IsProne = false; }
 	Hero->Limbo();
 	RideTarget = v->As_Target();
 	RideLast = v->Center_Coord();
+	RideVX = RideVY = 0;
 	HijackOf = TARGET_NONE;
 	Landing = false;
 	NextRideShot[0] = NextRideShot[1] = Frame + Second / 2;
@@ -123,6 +126,30 @@ static bool Get_Out(bool forced)
 	return true;
 }
 
+// Point a ride. Aircraft are drawn, and launch their missiles, along a second facing of their own: turn that too.
+static void Face(TechnoClass * v, DirType dir)
+{
+	((FootClass *)v)->PrimaryFacing.Set(dir);
+	if (Is_Flyer(v)) ((AircraftClass *)v)->SecondaryFacing.Set(dir);
+}
+
+// An aircraft in the air turns to face the cursor. False when there is no cursor to face.
+static bool Face_Cursor(TechnoClass * v)
+{
+	COORDINATE look;
+	if (!Is_Flyer(v) || Altitude_Of(v) == 0 || !Aim_Point(look)) return false;
+	Face(v, Direction256(v->Center_Coord(), look));
+	return true;
+}
+
+// How quickly a ride gets up to speed, in percent of the gap a frame: tracks are heavy, wheels light, aircraft drift.
+static int Ride_Accel(TechnoClass * v)
+{
+	if (Is_Flyer(v)) return 12;
+	if (v->What_Am_I() == RTTI_UNIT && ((UnitClass *)v)->Class->Speed == SPEED_TRACK) return 10;
+	return 18;
+}
+
 static int Drive_Speed(TechnoClass * v)
 {
 	int mph = v->What_Am_I() == RTTI_UNIT ? (int)((UnitClass *)v)->Class->MaxSpeed : (int)((AircraftClass *)v)->Class->MaxSpeed;
@@ -163,15 +190,33 @@ static void Drive(TechnoClass * v)
 		else a->Ops_Hover();
 		if (a->Altitude == 0) return;			// on the pad: no taxiing
 	}
+	int tx = 0, ty = 0;
 	if (dx != 0 || dy != 0) {
 		int speed = Drive_Speed(v);
 		if (keys & OPS_KEY_RUN) speed = speed * 5 / 4;
 		if (dx != 0 && dy != 0) speed = speed * 181 / 256;
-		int mx = dx * speed, my = dy * speed;
-		Moving = Ride_Step(v, mx, my) || (mx != 0 && Ride_Step(v, mx, 0)) || (my != 0 && Ride_Step(v, 0, my));
-		DirType dir = (DirType)Desired_Facing256(0, 0, dx * 16, dy * 16);
-		((FootClass *)v)->PrimaryFacing.Set(dir);
+		tx = dx * speed * 16; ty = dy * speed * 16;
+	}
+	int accel = Ride_Accel(v);
+	Ease(RideVX, tx, (tx != 0 && (tx > 0) == (RideVX > 0)) || RideVX == 0 ? accel : accel * 3 / 2);
+	Ease(RideVY, ty, (ty != 0 && (ty > 0) == (RideVY > 0)) || RideVY == 0 ? accel : accel * 3 / 2);
+	int mx = RideVX / 16, my = RideVY / 16;
+	if (mx != 0 || my != 0) {
+		Moving = Ride_Step(v, mx, my);
+		if (!Moving) {
+			bool sx = mx != 0 && Ride_Step(v, mx, 0);
+			bool sy = !sx && my != 0 && Ride_Step(v, 0, my);
+			if (!sx) RideVX = 0;
+			if (!sy) RideVY = 0;
+			Moving = sx || sy;
+		}
 		if (Moving && v->What_Am_I() == RTTI_UNIT) ((UnitClass *)v)->Overrun_Square(Coord_Cell(v->Coord), false);	// tracks crush soldiers
+	}
+	if (dx != 0 || dy != 0) {
+		DirType dir = (DirType)Desired_Facing256(0, 0, dx * 16, dy * 16);
+		if (!fly || !Face_Cursor(v)) Face(v, dir);		// in the air the nose follows the cursor; W A S D strafe
+	} else if (fly) {
+		Face_Cursor(v);
 	}
 	FootClass * f = (FootClass *)v;
 	f->Assign_Target(TARGET_NONE);
@@ -213,7 +258,7 @@ static bool Ride_Fire(TechnoClass * v, int which, COORDINATE at)
 	if (dist > range) { at = Along(from, at, range, 0); dist = range; }
 	TARGET target = Target_Near(at, v);
 	if (target == TARGET_NONE) target = ::As_Target(Coord_Cell(at));
-	int chance = Accuracy_At(Weapon_Accuracy(w), Weapons[w].Range, range, dist, Moving);
+	int chance = min(99, Accuracy_At(Weapon_Accuracy(w), Weapons[w].Range, range, dist, Moving) + 10);	// his hands on the gun: a steadier aim than the enemy's
 	LastChance = chance;
 	Shots++;
 	if (Roll(1, 100) > chance) {
@@ -225,7 +270,7 @@ static bool Ride_Fire(TechnoClass * v, int which, COORDINATE at)
 	DirType dir = Direction256(from, at);
 	AimDir = dir;
 	if (v->What_Am_I() == RTTI_UNIT && tc.IsTurretEquipped) ((UnitClass *)v)->SecondaryFacing.Set(dir);
-	else if (!Moving || Is_Flyer(v)) ((FootClass *)v)->PrimaryFacing.Set(dir);
+	else if (!Moving || Is_Flyer(v)) Face(v, dir);
 	if (tc.MaxAmmo > 0) v->Ammo = tc.MaxAmmo;		// the Commando's rides never run dry
 	BulletClass * b = v->Fire_At(target, which);
 	Gun_Noise(from, 9);

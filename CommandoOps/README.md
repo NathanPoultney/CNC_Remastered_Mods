@@ -81,13 +81,16 @@ weapon's own range, rate and accuracy. Tanks run soldiers over. Helicopters clim
 see further, and land with E. If the ride is destroyed the Commando crawls out hurt. A vehicle that hits the Commando
 knocks him aside instead of squashing him.
 
-Air support you call in plays in slow motion for a moment as it lands.
+Air support you call in plays in slow motion for a moment as it lands: when the napalm drops, the ion beam strikes or the shells hit.
+
+At the communications centre, contracts and air support are listed under their own headings.
 
 ## The controls test
 
 | Input | What it does |
 |---|---|
-| W A S D | Move. Shift runs. Walls and buildings stop you; you slide along them. |
+| W A S D | Move. Shift runs. He speeds up and slows down smoothly (`Accel`, `Brake`). Walls and buildings stop you; you slide along them. |
+| C | Go prone, or get up. Prone he aims half as well again (up to 99%) but crawls very slowly (`ProneSpeed`). The hotbar shows PRONE. |
 | Left mouse button (hold) | Fire toward the cursor. Tracer rounds fly until they hit something. |
 | 1 2 3 4, Q | Pistol, SMG, assault rifle, sniper rifle; Q picks the next one |
 | Right mouse button or G | Throw a grenade toward the cursor. It arcs over walls; the further the cursor from the centre, the further it goes. |
@@ -107,23 +110,23 @@ centre on the Commando (not near the map's edges). The panel says which one is i
 The hotbar along the bottom shows the weapon and its reload, grenades left (4, refilled when the Commando comes back)
 and cash. Every enemy killed pays a $100 bounty.
 
-Accuracy falls off with distance: the pistol hits 95% out to the usual infantry range of two cells, down to 55% at its
-full range of nine. Sniper rifles barely fall off, machine guns most. Firing on the move costs 15%. Enemy fire at the
+Accuracy falls off with distance: the pistol hits 97% out to the usual infantry range of two cells, down to 70% at its
+full range of nine. Sniper rifles barely fall off, machine guns most. Firing on the move costs 10%. Enemy fire at the
 Commando follows the same rules. Every ranged enemy reaches further than in the original game: infantry 3.5 times (flamethrowers and chem troopers keep their own reach),
 vehicles twice and buildings 1.5 times. Enemies only fire with a clear line of sight. The Commando takes 35% damage, gets back
 2 health a second (`Regen`), and comes back 3 seconds after dying. Destroying every enemy does not end the match: quit from the menu.
 
-Tuning lives in the map's `[CommandoOps]` section: `Speed`, `RunSpeed` (leptons a frame, 256 to a cell), `Rate`
+Tuning lives in the map's `[CommandoOps]` section: `Speed` (16), `RunSpeed` (26), `ProneSpeed` (5) (leptons a frame, 256 to a cell), `Accel`, `Brake` (percent of the gap closed each frame), `Rate`
 (frames between shots, 15 a second), `Damage`, `Range`, `Spread`, `HitNear`, `HitFar`, `HitMoving` (percent), `Sight`
 (cells), `Armour` (percent of damage taken), `Grenades`, `GrenadeRange`, `GrenadeDamage`, `GrenadeRate`, `Cash` and
 `Bounty`.
 
 | Gun | Shots a second | Damage | Best accuracy, out to | Worst, at full range | Moving costs |
 |---|---|---|---|---|---|
-| Pistol | 1 | 30 | 95%, 2 cells | 55%, 9 cells | 15% |
-| SMG | 3.75 | 12 | 80%, 1.5 cells | 30%, 7 cells | 8% |
-| Assault rifle | 1.9 | 25 | 92%, 3 cells | 60%, 10 cells | 20% |
-| Sniper rifle | 0.5 | 110 | 98%, 5 cells | 88%, 12 cells | 45% |
+| Pistol | 1 | 30 | 97%, 2 cells | 70%, 9 cells | 10% |
+| SMG | 3.75 | 12 | 88%, 1.5 cells | 50%, 7 cells | 6% |
+| Assault rifle | 1.9 | 25 | 95%, 3 cells | 72%, 10 cells | 12% |
+| Sniper rifle | 0.5 | 110 | 99%, 5 cells | 92%, 12 cells | 30% |
 
 The test map is 62 by 62 cells inside the border, with the arena in the middle; it is stored on the same 128-cell grid.
 

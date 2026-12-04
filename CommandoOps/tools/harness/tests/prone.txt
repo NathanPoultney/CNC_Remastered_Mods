@@ -1,0 +1,15 @@
+# args: --ai 1 --frames 200
+# C: the Commando lies down. His aim steadies by half again (pistol at 6 cells: 82% to 99%) and he crawls slowly.
+5 hero
+6 hit_chance 6 80
+7 prone 1
+8 hit_chance 6 99
+10 keys 8
+70 keys 0
+71 expect_x_above 4400
+72 expect_x_below 4650
+80 prone 0
+81 hit_chance 6 80
+82 keys 8
+120 keys 0
+121 expect_x_above 4900

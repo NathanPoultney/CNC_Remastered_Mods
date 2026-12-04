@@ -79,6 +79,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include "OPS/ops.h"		// OPS
 
 
 int const InfantryClass::HumanShape[32] = {0,0,7,7,7,7,6,6,6,6,5,5,5,5,5,4,4,4,3,3,3,3,2,2,2,2,1,1,1,1,1,0};
@@ -1081,7 +1082,9 @@ void InfantryClass::AI(void)
 		/*
 		**	Stand up if brave and lie down if afraid.
 		*/
-		if (IsProne) {
+		if (Ops::Own_Posture(this)) {
+			// OPS: the Commando lies down and gets up only when told
+		} else if (IsProne) {
 			if (Fear < FEAR_ANXIOUS) {
 				Do_Action(DO_GET_UP);
 			}

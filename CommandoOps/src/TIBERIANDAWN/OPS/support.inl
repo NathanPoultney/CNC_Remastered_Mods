@@ -122,7 +122,7 @@ static void Call_Support(int kind, COORDINATE at, HouseClass * player)
 		case SUP_ION: {
 			AnimClass * a = new AnimClass(ANIM_ION_CANNON, Cell_Coord(cell));
 			if (a != NULL) a->Set_Owner(player->Class->House);
-			Add_Blast(Frame + 6, at, BLAST_SLOW);
+			Add_Blast(Frame + 11, at, BLAST_SLOW);			// as the beam strikes
 			Noise(at, 12);
 			Speak(VOX_ION_CHARGING, player);
 			sprintf(text, "Ion cannon firing.");
@@ -167,7 +167,10 @@ static void Strikes_AI(HouseClass * player)
 		if (s.Kind == SUP_NAPALM) {
 			for (int k = 0; k < Aircraft.Count(); k++) {
 				AircraftClass * a = Aircraft.Ptr(k);
-				if (a->House == player && *a == AIRCRAFT_A10 && Distance(a->Center_Coord(), s.Where) < 0x0300) { s.Slowed = true; Slow_Motion(25); Noise(s.Where, 12); break; }
+				// Once the first A-10 has let its napalm go over the target: slow motion as it lands.
+				if (a->House == player && *a == AIRCRAFT_A10 && a->Ammo < a->Class->MaxAmmo && Distance(a->Center_Coord(), s.Where) < 0x0500) {
+					s.Slowed = true; Add_Blast(Frame + 6, s.Where, BLAST_SLOW); Noise(s.Where, 12); break;
+				}
 			}
 		} else if (s.Kind == SUP_NUKE) {
 			bool flying = false;

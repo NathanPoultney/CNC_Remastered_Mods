@@ -19,6 +19,7 @@ int Scale_Damage(TechnoClass const * target, int damage, TechnoClass const * sou
 int Weapon_Range(TechnoClass const * shooter, int range);	// longer ranges for a top-down shooter
 TARGET Aim(TechnoClass const * shooter, TARGET target, WeaponType weapon);	// enemy fire can miss the Commando
 bool Radar_On(HouseClass const * house);
+bool Own_Posture(TechnoClass const * t);			// the Commando lies down and gets up only when told
 bool Keep_Building(TechnoClass const * building);	// the player's radar post: no damage, no selling			// the radar map shows without a communications centre
 bool Keep_House(HouseClass const * house);			// the player owns no buildings: never defeated for that
 bool Slow_Skip(void);								// slow motion: true to skip this game update

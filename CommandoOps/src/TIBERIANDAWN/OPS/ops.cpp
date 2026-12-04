@@ -26,6 +26,8 @@ static char const * const SightName[SIGHT_MODES] = {"line of sight", "explored s
 // Tunable from the map's [CommandoOps] section.
 static struct Tuning {
 	int Speed, RunSpeed;		// leptons a frame (256 to a cell)
+	int ProneSpeed;				// crawling, leptons a frame
+	int Accel, Brake;			// percent of the gap to the wanted speed closed each frame: speeding up, slowing down
 	int Rate;					// frames between shots
 	int Damage, Range;			// per shot; leptons
 	int Spread;					// largest random turn of a shot, in 1/256ths of a circle
@@ -64,10 +66,10 @@ struct Gun {
 enum { GUN_PISTOL, GUN_SMG, GUN_RIFLE, GUN_SNIPER, GUN_COUNT };
 static Gun Guns[GUN_COUNT] = {
 	//	name				rate	damage	range	near	near%	far%	moving	sound
-	{"Pistol",			15,		30,		0x0900,	0x0200,	95,		55,		15,		VOC_RIFLE},
-	{"SMG",				4,		12,		0x0700,	0x0180,	80,		30,		8,		VOC_MGUN11},
-	{"Assault rifle",	8,		25,		0x0A00,	0x0300,	92,		60,		20,		VOC_MGUN2},
-	{"Sniper rifle",	30,		110,	0x0C00,	0x0500,	98,		88,		45,		VOC_SNIPER},
+	{"Pistol",			15,		30,		0x0900,	0x0200,	97,		70,		10,		VOC_RIFLE},
+	{"SMG",				4,		12,		0x0700,	0x0180,	88,		50,		6,		VOC_MGUN11},
+	{"Assault rifle",	8,		25,		0x0A00,	0x0300,	95,		72,		12,		VOC_MGUN2},
+	{"Sniper rifle",	30,		110,	0x0C00,	0x0500,	99,		92,		30,		VOC_SNIPER},
 };
 static int CurGun = GUN_PISTOL;
 static int Owned = (1 << GUN_COUNT) - 1;		// guns that can be picked: all in the arena; in the war, what was bought
@@ -118,6 +120,8 @@ static bool ClicksSeen;
 static DirType AimDir;
 static COORDINATE LastCamera;
 static bool Moving;
+static bool Prone;					// C: lying down; steadier aim, a slow crawl
+static int HeroVX, HeroVY;			// the Commando's speed, 1/16ths of a lepton a frame: eases up and down
 
 #ifdef OPS_TEST
 static int TestKeys, TestAimX, TestAimY;		// test builds: keys and a map offset to aim at
@@ -177,15 +181,18 @@ void Read_Scenario(char const * ini_buffer)
 	if (ini_buffer != NULL) WWGetPrivateProfileString("CommandoOps", "Version", "", value, sizeof(value), (char *)ini_buffer);
 	Enabled = GameToPlay == GAME_GLYPHX_MULTIPLAYER && value[0] != 0;
 	if (Enabled) {
-		Tune.Speed = Ini_Int(ini_buffer, "Speed", 22);
-		Tune.RunSpeed = Ini_Int(ini_buffer, "RunSpeed", 34);
+		Tune.Speed = Ini_Int(ini_buffer, "Speed", 16);
+		Tune.RunSpeed = Ini_Int(ini_buffer, "RunSpeed", 26);
+		Tune.ProneSpeed = max(1, Ini_Int(ini_buffer, "ProneSpeed", 5));
+		Tune.Accel = max(5, min(100, Ini_Int(ini_buffer, "Accel", 30)));
+		Tune.Brake = max(5, min(100, Ini_Int(ini_buffer, "Brake", 40)));
 		Tune.Rate = Ini_Int(ini_buffer, "Rate", Second);
 		Tune.Damage = Ini_Int(ini_buffer, "Damage", 30);
 		Tune.Range = Ini_Int(ini_buffer, "Range", 0x0900);
 		Tune.Spread = Ini_Int(ini_buffer, "Spread", 0);
-		Tune.HitNear = Ini_Int(ini_buffer, "HitNear", 95);
-		Tune.HitFar = Ini_Int(ini_buffer, "HitFar", 55);
-		Tune.HitMoving = Ini_Int(ini_buffer, "HitMoving", 15);
+		Tune.HitNear = Ini_Int(ini_buffer, "HitNear", 97);
+		Tune.HitFar = Ini_Int(ini_buffer, "HitFar", 70);
+		Tune.HitMoving = Ini_Int(ini_buffer, "HitMoving", 10);
 		Guns[GUN_PISTOL].Rate = Tune.Rate;
 		Guns[GUN_PISTOL].Damage = Tune.Damage;
 		Guns[GUN_PISTOL].Range = Tune.Range;
@@ -367,6 +374,11 @@ bool Keep_Building(TechnoClass const * building)
 	return Enabled && building != NULL && building->What_Am_I() == RTTI_BUILDING && building->House != NULL && building->House->IsHuman;
 }
 
+bool Own_Posture(TechnoClass const * t)
+{
+	return Enabled && t != NULL && t == Hero;
+}
+
 bool Radar_On(HouseClass const * house)
 {
 	return Enabled && Tune.Radar && house != NULL && house->IsHuman;
@@ -413,11 +425,23 @@ static void Spawn_Hero(HouseClass * player)
 	if (!Scan_Place_Object(h, at)) { delete h; return; }
 	Hero = h;
 	HeroTarget = h->As_Target();
+	HeroVX = HeroVY = 0;
+	Prone = false;
 	Grenades = Tune.Grenades;
 	h->Assign_Mission(MISSION_SLEEP);			// it never acts on its own: this file moves it and fires for it
 	h->Commence();
 	LastCamera = 0;
 	CameraAt = 0;
+}
+
+// Close 'percent' of the gap between a speed and the one wanted; the last little bit at once.
+static void Ease(int & v, int want, int percent)
+{
+	int gap = want - v;
+	if (abs(gap) <= 16) { v = want; return; }
+	int step = gap * percent / 100;
+	if (step == 0) step = gap > 0 ? 1 : -1;
+	v += step;
 }
 
 static bool Try_Step(int mx, int my)
@@ -442,18 +466,35 @@ static void Move_Hero(void)
 	int dy = ((keys & OPS_KEY_DOWN) ? 1 : 0) - ((keys & OPS_KEY_UP) ? 1 : 0);
 	Moving = false;
 	DirType walk = AimDir;
+	int tx = 0, ty = 0;
 	if (dx != 0 || dy != 0) {
-		int speed = (keys & OPS_KEY_RUN) ? Tune.RunSpeed : Tune.Speed;
+		int speed = Prone ? Tune.ProneSpeed : ((keys & OPS_KEY_RUN) ? Tune.RunSpeed : Tune.Speed);
 		if (dx != 0 && dy != 0) speed = speed * 181 / 256;		// the same speed on diagonals
-		int mx = dx * speed, my = dy * speed;
-		Moving = Try_Step(mx, my) || (mx != 0 && Try_Step(mx, 0)) || (my != 0 && Try_Step(0, my));	// slide along walls
+		tx = dx * speed * 16; ty = dy * speed * 16;
 		walk = (DirType)Desired_Facing256(0, 0, dx * 16, dy * 16);
+	}
+	Ease(HeroVX, tx, (tx != 0 && (tx > 0) == (HeroVX > 0)) || HeroVX == 0 ? Tune.Accel : Tune.Brake);
+	Ease(HeroVY, ty, (ty != 0 && (ty > 0) == (HeroVY > 0)) || HeroVY == 0 ? Tune.Accel : Tune.Brake);
+	int mx = HeroVX / 16, my = HeroVY / 16;
+	if (mx != 0 || my != 0) {
+		Moving = Try_Step(mx, my);
+		if (!Moving) {											// slide along walls; what is blocked stops dead
+			bool sx = mx != 0 && Try_Step(mx, 0);
+			bool sy = !sx && my != 0 && Try_Step(0, my);
+			if (!sx) HeroVX = 0;
+			if (!sy) HeroVY = 0;
+			Moving = sx || sy;
+		}
 	}
 	if (!Hero_Alive()) return;
 	bool shooting = Frame - LastShot < Second / 2;
 	Hero->PrimaryFacing.Set(shooting ? AimDir : walk);
-	if (Moving) {
-		if (Hero->Doing != DO_WALK) Hero->Do_Action(DO_WALK, true);
+	if (Prone) {
+		Hero->IsProne = true;
+		if (Moving) { if (Hero->Doing != DO_CRAWL && Hero->Doing != DO_LIE_DOWN) Hero->Do_Action(DO_CRAWL, true); }
+		else if (Hero->Doing == DO_CRAWL || Hero->Doing == DO_WALK) Hero->Do_Action(DO_PRONE, true);
+	} else if (Moving) {
+		if (Hero->Doing != DO_WALK && Hero->Doing != DO_GET_UP) Hero->Do_Action(DO_WALK, true);
 	} else if (Hero->Doing == DO_WALK) {
 		Hero->Do_Action(DO_STAND_READY, true);
 	}
@@ -516,7 +557,18 @@ static int Hit_Chance(int dist)
 	int chance = g.Near;
 	if (dist > near_range && g.Range > near_range) chance -= (g.Near - g.Far) * (min(dist, g.Range) - near_range) / (g.Range - near_range);
 	if (Moving) chance -= g.Moving;
+	if (Prone) chance = min(99, chance * 3 / 2);				// lying down steadies the aim by half again
 	return max(5, chance);
+}
+
+// C: down on the ground, or up again.
+static void Set_Prone(bool down)
+{
+	if (!Hero_Alive() || RideTarget != TARGET_NONE || down == Prone) return;
+	Prone = down;
+	HeroVX = HeroVY = 0;
+	Hero->Do_Action(down ? DO_LIE_DOWN : DO_GET_UP, true);
+	Hero->IsProne = down;
 }
 
 
@@ -621,7 +673,8 @@ static void Fire(COORDINATE at)
 	if (Is_Target_Infantry(hit) || Is_Target_Unit(hit) || Is_Target_Building(hit)) Hits++;
 	LastShot = Frame;
 	Hero->PrimaryFacing.Set(dir);
-	if (!Moving) Hero->Do_Action(DO_FIRE_WEAPON, true);
+	if (Prone) { if (!Moving) Hero->Do_Action(DO_FIRE_PRONE, true); }
+	else if (!Moving) Hero->Do_Action(DO_FIRE_WEAPON, true);
 }
 
 // How far to throw: the cursor's distance from the window centre, as a share of half the window height.
@@ -661,7 +714,8 @@ static void Throw(COORDINATE at, bool exact)
 	AimDir = dir;
 	LastShot = Frame;
 	Hero->PrimaryFacing.Set(dir);
-	if (!Moving) Hero->Do_Action(DO_FIRE_WEAPON, true);
+	if (Prone) { if (!Moving) Hero->Do_Action(DO_FIRE_PRONE, true); }
+	else if (!Moving) Hero->Do_Action(DO_FIRE_WEAPON, true);
 }
 
 bool Mouse(int input_event, COORDINATE where)
@@ -875,19 +929,16 @@ static void Toggles(void)
 	}
 }
 
-// Where to shoot: the latest forwarded click if there is a fresh one. Once clicks have been seen this match, wait for
-// a fresh one rather than guess; until then, aim from the window centre.
+// Where to shoot: the latest forwarded click if there is a fresh one; otherwise toward the cursor from the window centre.
 static bool Aim(COORDINATE & at, bool & exact)
 {
 	exact = false;
-	if (ClicksSeen) {
-		if (Frame - ClickFrame > 4 || ClickAt == 0) return false;
-		if (Distance(Body()->Center_Coord(), ClickAt) < 0x0020) return false;
+	if (ClicksSeen && Frame - ClickFrame <= 4 && ClickAt != 0 && Distance(Body()->Center_Coord(), ClickAt) >= 0x0020) {
 		at = ClickAt;
 		exact = true;
 		return true;
 	}
-	return Aim_Point(at);
+	return Aim_Point(at);			// no fresh click (the game missed some): toward the cursor from the window centre
 }
 
 /*
@@ -992,7 +1043,8 @@ static void Hud_Send(HouseClass * player)
 	v.Cash = player->Available_Money();
 	v.Grenades = Hero_Alive() ? Grenades : 0;
 	v.MaxGrenades = Tune.Grenades;
-	if (Hero_Alive() && Moving && (Input.Keys & OPS_KEY_RUN)) v.Buffs |= OPS_BUFF_SPRINT;
+	if (Hero_Alive() && Moving && !Prone && (Input.Keys & OPS_KEY_RUN)) v.Buffs |= OPS_BUFF_SPRINT;
+	if (Hero_Alive() && Prone && RideTarget == TARGET_NONE) v.Buffs |= OPS_BUFF_PRONE;
 	long wait = NextShot - Frame;
 	int rate = Held_Gun().Rate;
 	v.Reload = wait > 0 && rate > 0 ? (int)(min(wait, (long)rate) * 100 / rate) : 0;
@@ -1039,6 +1091,7 @@ void AI(void)
 		regen %= Second;
 	}
 	LastHp = Hero->Strength;
+	if (Pressed & OPS_KEY_PRONE) Set_Prone(!Prone);
 	if (Pressed & OPS_KEY_USE) Use(player);
 	if (HijackOf != TARGET_NONE) Hijack(player);
 	Support_Keys(Pressed);
@@ -1101,6 +1154,16 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 {
 	out[0] = 0;
 	if (!strcmp(cmd, "keys")) { TestKeys = a; return 1; }
+	if (!strcmp(cmd, "expect_ride_facing")) {	// expect_ride_facing D T: the ride is drawn facing D (0 north, 64 east, 128 south) within T
+		TechnoClass * v = Alive(RideTarget);
+		if (v == NULL) return 0;
+		int f = Is_Flyer(v) ? (int)((AircraftClass *)v)->SecondaryFacing.Current() : (int)((FootClass *)v)->PrimaryFacing.Current();
+		int diff = abs((int)(signed char)(f - a));
+		_snprintf(out, size, "facing=%d", f);
+		return diff <= b;
+	}
+	if (!strcmp(cmd, "prone")) { Set_Prone(a != 0); _snprintf(out, size, "prone=%d engine=%d", Prone, Hero_Alive() ? (int)Hero->IsProne : -1); return Prone == (a != 0); }	// prone 1/0: lie down, get up
+	if (!strcmp(cmd, "hit_chance")) { int c = Hit_Chance(a * 256); _snprintf(out, size, "chance=%d prone=%d", c, Prone); return c >= b; }	// hit_chance CELLS N: at least N percent
 	if (!strcmp(cmd, "aim")) { TestAimX = a; TestAimY = b; return 1; }
 	if (!strcmp(cmd, "sight")) { SightMode = a; return 1; }
 	if (!strcmp(cmd, "hero")) {
@@ -1114,6 +1177,7 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		Hero->Mark(MARK_UP);
 		Hero->Clear_Occupy_Bit(Hero->Coord);
 		Hero->Coord = Cell_Coord(XY_Cell(a, b));
+		HeroVX = HeroVY = 0;
 		Hero->Set_Occupy_Bit(Hero->Coord);
 		Hero->Mark(MARK_DOWN);
 		return 1;
@@ -1228,6 +1292,15 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		_snprintf(out, size, "radar=%d own=%d power=%d drain=%d", on, own, p ? p->Power : 0, p ? p->Drain : 0);
 		return on == a && (b == 0 || own == 1);
 	}
+	if (!strcmp(cmd, "expect_sams")) {			// expect_sams G N: GDI (G 0) or Nod (G 1) has at least N SAM sites standing
+		int n = 0;
+		for (int i = 0; i < Buildings.Count(); i++) {
+			BuildingClass * bl = Buildings.Ptr(i);
+			if (bl->IsActive && !bl->IsInLimbo && *bl == STRUCT_SAM && bl->House->Class->House == (a ? HOUSE_BAD : HOUSE_GOOD)) n++;
+		}
+		_snprintf(out, size, "sams=%d", n);
+		return n >= b;
+	}
 	if (!strcmp(cmd, "hit_post")) {				// hit_post: a big blast on every building of the player's; expect_post checks they stand
 		HouseClass * p = Player();
 		int n = 0;
@@ -1300,13 +1373,13 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		_snprintf(out, size, "drawn=%d refilled=%d taken=%d rebuilt=%d cleared=%d", Drawn, Refilled, Captures, Rebuilt, Cleared);
 		return a >= 0 && a < 5 && v[a] >= b;
 	}
-	if (!strcmp(cmd, "put")) {					// put WHO*1000+TYPE X*100+Y: WHO 0 ours, 1 the foe, 2 civilian; TYPE a unit, or 500+ an aircraft
+	if (!strcmp(cmd, "put")) {					// put WHO*1000+TYPE X*1000+Y: WHO 0 ours, 1 the foe, 2 civilian; TYPE a unit, or 500+ an aircraft
 		HouseClass * p = Player();
 		if (!p) return 0;
 		int who = a / 1000, type = a % 1000;
 		HousesType h = who == 0 ? p->Class->House : (who == 1 ? Foe : HOUSE_NEUTRAL);
 		char const * name = type >= 500 ? AircraftTypeClass::As_Reference((AircraftType)(type - 500)).IniName : UnitTypeClass::As_Reference((UnitType)type).IniName;
-		TechnoClass * t = Put(h, name, XY_Cell(b / 100, b % 100), who == 1 ? MISSION_SLEEP : MISSION_GUARD);
+		TechnoClass * t = Put(h, name, XY_Cell(b / 1000, b % 1000), who == 1 ? MISSION_SLEEP : MISSION_GUARD);
 		_snprintf(out, size, "%s %s", name, t ? "placed" : "failed");
 		return t != NULL;
 	}

@@ -1,5 +1,5 @@
 # args: @map=Mercenary --ai 1 --frames 240
-# Get in the Orca on the GDI helipad, climb, fly north, land and get out.
+# Get in the Orca on the GDI helipad, climb, fly north firing, turn to face the cursor, land and get out.
 4 side 1
 5 teleport 26 113
 6 use
@@ -12,6 +12,10 @@
 91 body
 91 expect_body_y_below 28860
 91 expect_shots 1 0
-92 use
+92 expect_ride_facing 0 8
+93 aim 1536 0
+100 expect_ride_facing 64 8
+101 aim 0 -1536
+102 use
 150 expect_riding 0
 151 expect_alive 1

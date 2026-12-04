@@ -110,17 +110,25 @@ static RECT Hint_Rect(const RECT & g)
 static RECT Goals_Rect(const RECT & g, int count)
 {
 	int u = Unit(g);
-	int top = g.top + (g.bottom - g.top) * (FIELD_TOP + 2) / 100;
+	int top = g.top + (g.bottom - g.top) * (FIELD_TOP + 7) / 100;		// below the game's own messages
 	RECT r = {g.left + u, top, g.left + u + 56 * u, top + (3 + 2 * max(1, count)) * u};
 	return r;
 }
 
-static const int MENU_TOP = 7, MENU_ROW = 3;		// units: title and note above the rows; one row's height
+static const int MENU_TOP = 7, MENU_ROW = 3, MENU_GAP = 3;	// units: title and note above the rows; one row's height; a heading
+// The menu's height in units, and where row i starts: rows from the heading on sit a heading's height lower.
+static int Menu_Units(const OpsView & v) { return MENU_TOP + MENU_ROW * max(1, v.MenuCount) + 3 + (v.MenuBreak > 0 ? MENU_GAP : 0); }
+static int Row_Top(const OpsView & v, int i) { return MENU_TOP + i * MENU_ROW + (v.MenuBreak > 0 && i >= v.MenuBreak - 1 ? MENU_GAP : 0); }
+static int Row_At(const OpsView & v, int y, int u)
+{
+	for (int i = 0; i < v.MenuCount && i < OPS_MENU_ROWS; i++) if (y >= Row_Top(v, i) * u && y < (Row_Top(v, i) + MENU_ROW) * u) return i;
+	return -1;
+}
 
-static RECT Choice_Rect(const RECT & g, int rows)
+static RECT Choice_Rect(const RECT & g, const OpsView & v)
 {
 	int u = Unit(g);
-	int w = 64 * u, h = (MENU_TOP + MENU_ROW * rows + 3) * u;
+	int w = 64 * u, h = Menu_Units(v) * u;
 	int cx = g.left + (g.right - g.left) * FIELD_RIGHT / 200, cy = (g.top + g.bottom) / 2;
 	RECT r = {cx - w / 2, cy - h / 2, cx + w / 2, cy - h / 2 + h};
 	return r;
@@ -193,6 +201,7 @@ static void Draw_Bar(HDC dc, int w, int h, const OpsView & v)
 	if (v.Buffs & OPS_BUFF_SPRINT) bx += Badge(dc, bx, 0, u, ">> SPRINT", RGB(90, 190, 240));
 	if (v.Buffs & OPS_BUFF_ARMOUR) bx += Badge(dc, bx, 0, u, "ARMOUR", RGB(200, 200, 210));
 	if (v.Buffs & OPS_BUFF_SLOWMO) bx += Badge(dc, bx, 0, u, "SLOW-MO", RGB(230, 120, 230));
+	if (v.Buffs & OPS_BUFF_PRONE) bx += Badge(dc, bx, 0, u, "PRONE: STEADY AIM", RGB(150, 210, 120));
 	int top = BADGE_ROW * u;
 	h -= top;
 	// Weapon: the bar fills as it reloads
@@ -242,7 +251,7 @@ static void Draw_Goals(HDC dc, int w, int h, const OpsView & v)
 
 static void Draw_Choice(HDC dc, int w, int h, const OpsView & v)
 {
-	int u = max(8, h / (MENU_TOP + MENU_ROW * max(1, v.MenuCount) + 3));
+	int u = max(8, h / Menu_Units(v));
 	Fill(dc, 0, 0, w, h, BACK);
 	Fill(dc, 0, 0, w, max(2, u / 3), TRIM);
 	Text(dc, v.MenuTitle, 2 * u, u, w - 4 * u, 3 * u, 2 * u, TEXT, FW_BOLD);
@@ -251,10 +260,15 @@ static void Draw_Choice(HDC dc, int w, int h, const OpsView & v)
 	int hover = -1;
 	if (GetCursorPos(&c) && WindowFromPoint(c) == Choice) {
 		ScreenToClient(Choice, &c);
-		hover = c.y >= MENU_TOP * u ? (c.y - MENU_TOP * u) / (MENU_ROW * u) : -1;
+		hover = Row_At(v, c.y, u);
+	}
+	if (v.MenuBreak > 0 && v.MenuBreak <= v.MenuCount) {		// a heading between sections
+		int y = (Row_Top(v, v.MenuBreak - 1) - MENU_GAP) * u;
+		Fill(dc, u, y + u / 2, w - 2 * u, max(2, u / 6), TRIM);
+		Text(dc, v.MenuBreakText, 2 * u, y + u, w - 4 * u, 2 * u, u * 7 / 5, WARN, FW_BOLD);
 	}
 	for (int i = 0; i < v.MenuCount && i < OPS_MENU_ROWS; i++) {
-		int y = (MENU_TOP + i * MENU_ROW) * u;
+		int y = Row_Top(v, i) * u;
 		bool ok = (v.MenuEnabled & (1 << i)) != 0;
 		Fill(dc, u, y, w - 2 * u, MENU_ROW * u - u / 3, i == hover && ok ? RGB(36, 52, 36) : SLOT);
 		char key[8];
@@ -370,9 +384,9 @@ static LRESULT CALLBACK Proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 				RECT c;
 				GetClientRect(wnd, &c);
 				OpsView v = Snapshot();
-				int u = max(8, (int)c.bottom / (MENU_TOP + MENU_ROW * max(1, v.MenuCount) + 3));
+				int u = max(8, (int)c.bottom / Menu_Units(v));
 				int y = (short)HIWORD(lp);
-				int row = y >= MENU_TOP * u ? (y - MENU_TOP * u) / (MENU_ROW * u) : -1;
+				int row = Row_At(v, y, u);
 				if (row >= 0 && row < v.MenuCount) {
 					EnterCriticalSection(&Lock);
 					MenuClick = row + 1;
@@ -428,6 +442,16 @@ static bool Covered(const RECT & r)
 	return false;
 }
 
+// The game came back to the front (Alt+Tab) above one of ours that still has its topmost flag: clicks would go to the
+// game. Windows that let clicks through can't be checked this way and keep their flag.
+static bool Buried(HWND wnd, const RECT & r)
+{
+	if (GetWindowLongA(wnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) return false;
+	POINT mid = {(r.left + r.right) / 2, (r.top + r.bottom) / 2};
+	HWND top = WindowFromPoint(mid);
+	return top != NULL && top != wnd && !Ours(top);
+}
+
 static void Place(HWND wnd, bool show, const RECT & r, bool focused)
 {
 	if (show && !focused && Covered(r)) show = false;
@@ -437,7 +461,7 @@ static void Place(HWND wnd, bool show, const RECT & r, bool focused)
 	if (!IsWindowVisible(wnd) || !EqualRect(&now, &r)) {
 		SetWindowPos(wnd, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 		InvalidateRect(wnd, NULL, FALSE);
-	} else if (!Is_Topmost(wnd)) {
+	} else if (!Is_Topmost(wnd) || (focused && Buried(wnd, r))) {
 		SetWindowPos(wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 	}
 }
@@ -457,7 +481,7 @@ static bool Taken[256];						// that key's press was kept from the game
 
 static bool Commando_Key(DWORD vk)
 {
-	return vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == 'G' || vk == 'Q' || vk == 'E' || vk == 'T' || vk == 'H' || (vk >= '1' && vk <= '8') || vk == VK_ESCAPE;
+	return vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == 'G' || vk == 'Q' || vk == 'E' || vk == 'T' || vk == 'H' || vk == 'C' || (vk >= '1' && vk <= '8') || vk == VK_ESCAPE;
 }
 
 static bool Game_In_Front(void)
@@ -639,6 +663,7 @@ static DWORD WINAPI Thread(LPVOID module)
 			if (Held('E')) in.Keys |= OPS_KEY_USE;
 			if (Held('T')) in.Keys |= OPS_KEY_SUPPORT;
 			if (Held('H')) in.Keys |= OPS_KEY_HITLIST;
+			if (Held('C')) in.Keys |= OPS_KEY_PRONE;
 			for (int d = 1; d <= 8; d++) if (Held('0' + d)) in.Digits |= 1 << d;
 		}
 		// While firing, tap the game with a click at the cursor every 100 ms: the game works out where on the map that
@@ -668,7 +693,7 @@ static DWORD WINAPI Thread(LPVOID module)
 		Place(Bar, live && usable, usable ? Bar_Rect(g) : g, focused);
 		Place(Hint, live && usable && v.Prompt[0], usable ? Hint_Rect(g) : g, focused);
 		Place(Goals, live && usable && v.ObjectiveCount > 0, usable ? Goals_Rect(g, v.ObjectiveCount) : g, focused);
-		Place(Choice, menu && usable, usable ? Choice_Rect(g, v.MenuCount) : g, focused);
+		Place(Choice, menu && usable, usable ? Choice_Rect(g, v) : g, focused);
 		if (memcmp(&drawn, &v, sizeof(v)) != 0) {
 			drawn = v;
 			InvalidateRect(Panel, NULL, FALSE); InvalidateRect(Bar, NULL, FALSE);
