@@ -1,0 +1,44 @@
+EA has not endorsed and does not support this product.
+
+A singleplayer survival roguelike for Tiberian Dawn, where the map itself is the enemy.
+
+Tiberium bursts out of blossom trees in blooms, spreads toward your base, mutates and hatches Visceroids. Harvest it to pay for the fight, burn it back before it swallows you, and see how many blooms you survive. Every kill and every field cleared earns XP, and every level lets you pick one of three upgrade cards that shape your run.
+{MAP}
+[h1]What you get[/h1]
+[list]
+[*]Blooms from 12 blossom trees around your base, with Tiberium that creeps toward your buildings, eats walls and throws spores over them
+[*]Visceroids that hatch from dense fields and get tougher with every bloom
+[*]Mutations: corrosive, volatile or creeping Tiberium
+[*]35 upgrade cards with reroll and banish, including a free Ion Cannon, Nuclear Strike or Airstrike, and unit drops
+[*]A Commando Commander whose power, Scorch, burns the Tiberium around him
+[*]Five side missions between blooms: evacuation, rescue, sample run, hold the lab, clear the road
+[*]Contracts, clearing bounties, bonds and a research lab
+[*]An optional stock market with five companies, rumours, crashes and booms, and a price graph
+[*]Defences you can upgrade to level 3
+[*]Original or Complex Economy (purity, refinery heat, building upgrades, linked silos)
+[*]Recruit, Veteran, Nightmare and a Daily Run, with best scores and a run summary
+[/list]
+
+[h1]How to play[/h1]
+[olist]
+[*]Subscribe to this mod and to the Tiberium Bloom map.
+[*]In Tiberian Dawn, open Options, then Mods. Turn Tiberium Bloom on and restart the game. Turn off other Tiberian Dawn code mods: only one can run at a time.
+[*]Use windowed or borderless mode, so the upgrade cards and panels can show.
+[*]Start a Skirmish on the Tiberium Bloom map as GDI or Nod. If the lobby asks for an opponent, add one AI. It is removed at the start.
+[/olist]
+Other maps play as normal. Singleplayer only.
+
+[h1]Controls[/h1]
+[list]
+[*]1-4 or click: choose a card
+[*]R: reroll the cards
+[*]` (left of 1): Scorch, your Commando's power
+[*]Select a refinery, silo, defence or the Construction Yard: buy upgrades and investments on the panel
+[*]STOCK MARKET bar on the left: open the market
+[/list]
+
+[h1]Feedback and source[/h1]
+Feedback and bug reports: https://discord.gg/URsQvAdYRN
+Source code (GPL version 3 with EA's additional terms): https://github.com/NathanPoultney/CNC_Remastered_Mods
+
+An unofficial, free fan-made mod for Tiberian Dawn in the Command & Conquer Remastered Collection.

@@ -4,7 +4,7 @@
 
 A singleplayer survival roguelike for Tiberian Dawn in the Command & Conquer Remastered Collection, where the map itself is the enemy. Tiberium spreads from blossom trees, mutates and spawns Visceroids. Harvest it to fund the fight, but every field left alone grows toward your base.
 
-In development: nothing is playable yet.
+Version 1.0, on the Steam Workshop ([mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3850480419) and [map](https://steamcommunity.com/sharedfiles/filedetails/?id=3850479632)) and the [releases page](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases). More on the [mod page](https://5yearsnow.com/mods/command-and-conquer-remastered/tiberium-bloom/).
 
 ## Plan
 
@@ -121,7 +121,7 @@ Tiberium is drawn exactly as in the stock game. The renderer and its shaders are
 4. Economy: difficulty and economy choice, Complex Economy, walls, contracts, clearing bounties and investments. **Done.**
 5. Stock market. **Done.**
 6. Side missions. **Done.**
-7. Mutations and map generator **done**; run summary, best scores and saved games **done**. Still to do: Workshop and website.
+7. Mutations and map generator **done**; run summary, best scores and saved games **done**. Workshop, GitHub release and website **done**.
 
 ### Progress
 - Phase 1 done: the DLL builds with the game's 43 exports and no build paths inside, and the test harness runs it headless.
@@ -141,10 +141,14 @@ Tiberium is drawn exactly as in the stock game. The renderer and its shaders are
     tools/mapgen/make_map.py   the game map
     scripts/make_icons.py      card pictures, from your install
     scripts/deploy.ps1         install the mod and map in the game
+    scripts/make_mod.py        assemble build/mod/TiberiumBloom
+    scripts/release.py         zip the mod and map for a GitHub release
+    scripts/workshop.ps1       fill the Steam Workshop uploader's folder
+    workshop/make_art.py       the Workshop preview and website banner
     scripts/test.ps1           every scenario
 
 Needs the same tools as Antpocalypse: Visual Studio 2022 with the v142 x86 toolset and Windows SDK 10.0.22621.
 
 ## License
 
-A modified version of EA's Tiberian Dawn source, under GPL version 3 with EA's additional terms: see `src/TIBERIANDAWN/License.txt`. The git history shows what changed.
+A modified version of EA's Tiberian Dawn source, under GPL version 3 with EA's additional terms: see [LICENSE.md](LICENSE.md). The git history shows what changed.
