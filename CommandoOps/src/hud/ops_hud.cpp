@@ -346,6 +346,7 @@ static DWORD WINAPI Thread(LPVOID module)
 	int toggles[OPS_TOGGLES] = {0, 0, 0};
 	static const int toggle_key[OPS_TOGGLES] = {VK_F5, VK_F6, VK_F7};
 	bool mouse_free = false, esc_was = false;
+	DWORD last_click = 0;
 	for (;;) {
 		MSG msg;
 		while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageA(&msg); }
@@ -433,6 +434,17 @@ static DWORD WINAPI Thread(LPVOID module)
 			if (Down(swap ? VK_LBUTTON : VK_RBUTTON)) in.Keys |= OPS_KEY_GRENADE;
 		}
 		if (in.Focused && !mouse_free && Down('G')) in.Keys |= OPS_KEY_GRENADE;
+		// While firing, tap the game with a click at the cursor every 100 ms: the game works out where on the map that
+		// is and tells the mod, which swallows the click. No button is held in the game, so no selection box.
+		if (capture && have_cursor && (in.Keys & (OPS_KEY_FIRE | OPS_KEY_GRENADE)) && now - last_click >= 100) {
+			last_click = now;
+			POINT c = at;
+			ScreenToClient(Game, &c);
+			LPARAM pos = MAKELPARAM(c.x, c.y);
+			PostMessageA(Game, WM_MOUSEMOVE, 0, pos);
+			PostMessageA(Game, WM_LBUTTONDOWN, MK_LBUTTON, pos);
+			PostMessageA(Game, WM_LBUTTONUP, 0, pos);
+		}
 
 		EnterCriticalSection(&Lock);
 		Latest = in;

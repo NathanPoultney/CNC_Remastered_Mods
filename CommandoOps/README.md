@@ -16,8 +16,10 @@ does shooter-style control work in this engine?
 | F7 | Hand the mouse to the game (sidebar, menus) and back. Esc hands it over too; W A S D takes it back. |
 
 The overlay takes the mouse over the battlefield, so holding a button never starts a selection box and the cursor is
-always the crosshair. The mouse wheel still zooms. The camera keeps the Commando mid-screen, so the cursor's direction
-from the centre is the aim.
+always the crosshair. The mouse wheel still zooms. While a fire button is held, the overlay taps the game with quick
+clicks at the cursor; the game reports where on the map each lands, and the mod aims there (and swallows the click). If
+the game ignores those taps, the mod aims from the window centre instead, which is only right while the camera can
+centre on the Commando (not near the map's edges). The panel says which one is in use.
 
 The hotbar along the bottom shows the weapon and its reload, grenades left (4, refilled when the Commando comes back)
 and cash. Every enemy killed pays a $100 bounty.

@@ -57,6 +57,11 @@ static int Kills, Shots, Hits, Misses, Clicks;
 static int Grenades, Thrown, PaidKills;
 static long NextGrenade;
 static bool MouseFree;
+// While a fire button is held the overlay sends the game quick clicks at the cursor; the game says where on the map
+// each one landed. That is the exact aim, wherever the camera is. Without them, aim from the window centre.
+static COORDINATE ClickAt;
+static long ClickFrame = -1000;
+static bool ClicksSeen;
 static DirType AimDir;
 static COORDINATE LastCamera;
 static bool Moving;
@@ -96,6 +101,9 @@ void Read_Scenario(char const * ini_buffer)
 	Grenades = Thrown = PaidKills = 0;
 	NextGrenade = 0;
 	MouseFree = false;
+	ClickAt = 0;
+	ClickFrame = -1000;
+	ClicksSeen = false;
 	LastCamera = 0;
 	RollState = timeGetTime() | 1;
 #ifdef OPS_TEST
@@ -112,7 +120,7 @@ void Read_Scenario(char const * ini_buffer)
 		Tune.Rate = Ini_Int(ini_buffer, "Rate", 2 * Second);
 		Tune.Damage = Ini_Int(ini_buffer, "Damage", 30);
 		Tune.Range = Ini_Int(ini_buffer, "Range", 0x0900);
-		Tune.Spread = Ini_Int(ini_buffer, "Spread", 3);
+		Tune.Spread = Ini_Int(ini_buffer, "Spread", 1);
 		Tune.HitNear = Ini_Int(ini_buffer, "HitNear", 95);
 		Tune.HitFar = Ini_Int(ini_buffer, "HitFar", 55);
 		Tune.HitMoving = Ini_Int(ini_buffer, "HitMoving", 15);
@@ -470,11 +478,11 @@ static int Throw_Distance(void)
 }
 
 // A grenade arcs over walls and lands near where it was thrown; the blast hurts everyone close by, the Commando too.
-static void Throw(COORDINATE at)
+static void Throw(COORDINATE at, bool exact)
 {
 	COORDINATE from = Hero->Center_Coord();
 	DirType dir = Direction256(from, at);
-	int dist = Throw_Distance();
+	int dist = exact ? max(0x0100, min(Distance(from, at), Tune.GrenadeRange)) : Throw_Distance();
 	COORDINATE land = Coord_Move(from, dir, dist);
 	land = Coord_Move(land, (DirType)Roll(0, 255), Roll(0, dist / 10));		// a little scatter, more the further it goes
 	CELL c = Coord_Cell(land);
@@ -504,6 +512,7 @@ bool Mouse(int input_event, COORDINATE where)
 		case INPUT_REQUEST_SELECT_AT_POSITION:
 		case INPUT_REQUEST_COMMAND_AT_POSITION:
 			Clicks++;
+			if (where != 0) { ClickAt = where; ClickFrame = Frame; ClicksSeen = true; }
 			if (Hero_Alive() && where != 0 && !Hud_Running() && Frame >= NextShot) { Fire(where); NextShot = Frame + Tune.Rate; }	// no overlay: fire where clicked
 			return true;
 		case INPUT_REQUEST_MOUSE_RIGHT_DOWN:
@@ -534,6 +543,19 @@ static void Update_Sight(HouseClass * player)
 			else if (SightMode == SIGHT_LOS) cell.Set_Mapped(player, false);
 		}
 	}
+	// Like the game's own Map_Cell: an unmapped cell whose neighbours make a pattern with no edge piece (shadow -1)
+	// is opened up as well, or the classic graphics draw broken pieces there.
+	for (int pass = 0; pass < 4; pass++) {
+		bool changed = false;
+		for (int y = y0 + 1; y < y1; y++) {
+			for (int x = x0 + 1; x < x1; x++) {
+				CellClass & cell = Map[XY_Cell(x, y)];
+				if (cell.Is_Mapped(player)) continue;
+				if (Map.Cell_Shadow(XY_Cell(x, y), player) == -1) { cell.Set_Mapped(player, true); changed = true; }
+			}
+		}
+		if (!changed) break;
+	}
 	// The soft edge: an unmapped cell next to a mapped one is "visible", and the game draws a shroud edge on it.
 	for (int y = y0; y <= y1; y++) {
 		for (int x = x0; x <= x1; x++) {
@@ -545,7 +567,7 @@ static void Update_Sight(HouseClass * player)
 					if ((i || j) && nx >= 0 && ny >= 0 && nx < MAP_CELL_W && ny < MAP_CELL_H && Map[XY_Cell(nx, ny)].Is_Mapped(player)) edge = true;
 				}
 			}
-			bool visible = cell.Is_Mapped(player) || edge;
+			bool visible = cell.Is_Mapped(player) || (edge && Map.Cell_Shadow(XY_Cell(x, y), player) >= 0);
 			if (cell.Is_Visible(player) != visible) cell.Set_Visible(player, visible);
 		}
 	}
@@ -653,6 +675,21 @@ static void Toggles(void)
 	}
 }
 
+// Where to shoot: the latest forwarded click if there is a fresh one. Once clicks have been seen this match, wait for
+// a fresh one rather than guess; until then, aim from the window centre.
+static bool Aim(COORDINATE & at, bool & exact)
+{
+	exact = false;
+	if (ClicksSeen) {
+		if (Frame - ClickFrame > 4 || ClickAt == 0) return false;
+		if (Distance(Hero->Center_Coord(), ClickAt) < 0x0020) return false;
+		at = ClickAt;
+		exact = true;
+		return true;
+	}
+	return Aim_Point(at);
+}
+
 static void Pay_Bounties(HouseClass * player)
 {
 	HouseClass * enemy = Enemy();
@@ -686,6 +723,7 @@ static void Hud_Send(HouseClass * player)
 	sprintf(v.Lines[v.LineCount++], "Shots %d  hits %d  missed %d", Shots, Hits, Misses);
 	sprintf(v.Lines[v.LineCount++], "Camera %s  sight: %s", Follow ? "follows" : "free", SightName[SightMode]);
 	if (MouseFree) sprintf(v.Lines[v.LineCount++], "Mouse is the game's: F7 to take it back");
+	sprintf(v.Lines[v.LineCount++], ClicksSeen ? "Aim: exact" : "Aim: from the window centre");
 	if (!Hero_Alive() && RespawnAt) sprintf(v.Lines[v.LineCount++], "Back in %ld s", (RespawnAt - Frame) / Second + 1);
 	HudUpdate(&v);
 }
@@ -710,12 +748,13 @@ void AI(void)
 	if (!Hero_Alive()) return;
 
 	COORDINATE at;
-	if ((Input.Keys & OPS_KEY_FIRE) != 0 && Frame >= NextShot && Aim_Point(at)) {
+	bool exact;
+	if ((Input.Keys & OPS_KEY_FIRE) != 0 && Frame >= NextShot && Aim(at, exact)) {
 		Fire(at);
 		NextShot = Frame + Tune.Rate;
 	}
-	if ((Input.Keys & OPS_KEY_GRENADE) != 0 && Grenades > 0 && Frame >= NextGrenade && Aim_Point(at)) {
-		Throw(at);
+	if ((Input.Keys & OPS_KEY_GRENADE) != 0 && Grenades > 0 && Frame >= NextGrenade && Aim(at, exact)) {
+		Throw(at, exact);
 		NextGrenade = Frame + Tune.GrenadeRate;
 	}
 	if (Follow) {
@@ -758,6 +797,39 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 	if (!strcmp(cmd, "expect_x_below")) { int x = Hero_Alive() ? Coord_X(Hero->Coord) : 1 << 30; _snprintf(out, size, "x=%d", x); return x < a; }
 	if (!strcmp(cmd, "expect_y_above")) { int y = Hero_Alive() ? Coord_Y(Hero->Coord) : -1; _snprintf(out, size, "y=%d", y); return y > a; }
 	if (!strcmp(cmd, "expect_shots")) { _snprintf(out, size, "shots=%d hits=%d misses=%d", Shots, Hits, Misses); return Shots >= a && Hits >= b; }
+	if (!strcmp(cmd, "rolls")) {				// rolls N P: how many of N rolls of 1-100 come up P or under
+		int n = 0;
+		char seq[64] = "";
+		for (int i = 0; i < a; i++) { int r = Roll(1, 100); if (r <= b) n++; if (i < 10) sprintf(seq + strlen(seq), "%d ", r); }
+		_snprintf(out, size, "%d of %d  first: %s", n, a, seq);
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_clean_shroud")) {	// no shroud edge the classic graphics cannot draw
+		HouseClass * p = Player();
+		if (p == NULL) return 0;
+		int bad = 0, edges = 0;
+		for (int y = Map.MapCellY; y < Map.MapCellY + Map.MapCellHeight; y++) for (int x = Map.MapCellX; x < Map.MapCellX + Map.MapCellWidth; x++) {
+			CELL c = XY_Cell(x, y);
+			if (Map[c].Is_Mapped(p)) continue;
+			int sh = Map.Cell_Shadow(c, p);
+			if (Map[c].Is_Visible(p)) { edges++; if (sh < 0) bad++; }
+			else if (sh == -1) bad++;
+		}
+		_snprintf(out, size, "edges=%d bad=%d", edges, bad);
+		return edges > 0 && bad == 0;
+	}
+	if (!strcmp(cmd, "click")) { return Mouse(INPUT_REQUEST_MOUSE_LEFT_CLICK, Cell_Coord(XY_Cell(a, b))) ? 1 : 0; }	// click X Y: the game reports a click on that cell
+	if (!strcmp(cmd, "probe")) {				// probe DX DY: the direction a shot toward that offset from the Commando takes
+		if (!Hero_Alive()) return 0;
+		TestAimX = a; TestAimY = b;
+		COORDINATE at;
+		if (!Aim_Point(at)) return 0;
+		COORDINATE from = Hero->Center_Coord();
+		DirType d = Direction256(from, at);
+		COORDINATE end = Coord_Move(from, d, 0x0400);
+		_snprintf(out, size, "dir=%d from=%d,%d at=%d,%d end=%+d,%+d", (int)d, Coord_X(from), Coord_Y(from), Coord_X(at), Coord_Y(at), Coord_X(end) - Coord_X(from), Coord_Y(end) - Coord_Y(from));
+		return 1;
+	}
 	if (!strcmp(cmd, "expect_thrown")) { _snprintf(out, size, "thrown=%d left=%d", Thrown, Grenades); return Thrown >= a && Grenades == b; }
 	if (!strcmp(cmd, "expect_cash")) { HouseClass * p = Player(); int c = p ? p->Available_Money() : -1; _snprintf(out, size, "cash=%d kills=%d", c, Kills); return c >= a; }
 	if (!strcmp(cmd, "expect_enemy_misses")) { _snprintf(out, size, "enemy shots=%d misses=%d", EnemyShots, EnemyMisses); return EnemyShots >= a && EnemyMisses >= b; }
