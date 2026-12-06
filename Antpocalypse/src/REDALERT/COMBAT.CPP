@@ -37,6 +37,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include "ANTPOC/antpoc.h"
 
 
 /***********************************************************************************************
@@ -247,7 +248,7 @@ void Explosion_Damage(COORDINATE coord, int strength, TechnoClass * source, Warh
 		}
 		if (optr->IsWall) {
 			if (whead->IsWallDestroyer || (whead->IsWoodDestroyer && optr->IsWooden)) {
-				Map[cell].Reduce_Wall(strength);
+				Map[cell].Reduce_Wall(Antpoc::Wall_Damage(cell, strength, source));		// ANTPOC: Hardened Walls
 			}
 		}
 	}

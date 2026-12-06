@@ -26,6 +26,10 @@ ICONS = {
     'AP_LASTST': 'IronCurtain', 'AP_FORTRESS': 'ConcreteWall', 'AP_DEASY': 'RifleInfantry', 'AP_DNORM': 'MediumTank', 'AP_DHARD': 'TeslaTank',
     'AP_DDAILY': 'GpsSatellite', 'AP_CTANYA': 'Tanya', 'AP_CVOLKOV': 'Grenadier', 'AP_CMECH': 'Mechanic', 'AP_REROLL': 'Chronosphere',
     'AP_ABILITY': 'AtomBomb', 'AP_PARA': 'Paratroopers', 'AP_DROP': 'Chinook', 'AP_BRIEF': 'RadarDome', 'AP_DEFLVL': 'Pillbox',
+    'AP_DECOY': 'RadarJammer', 'AP_SALVAGE': 'OreTruck', 'AP_MINES': 'MineLayer', 'AP_BANE': 'Longbow', 'AP_COLLAPSE': 'BarbedWire',
+    'AP_JAMMER': 'MobilieGapGen', 'AP_SAT': 'SpyPlane', 'AP_DEMO': 'DemoTruck', 'AP_ADREN': 'Medic', 'AP_COILS': 'TeslaCoil',
+    'AP_WALLS': 'ConcreteWall', 'AP_INTEREST': 'Silo', 'AP_VETS': 'SovietBarracks', 'AP_DOUBLE': 'MissileSilo', 'AP_LASTLINE': 'CamoPillbox',
+    'AP_NAPALM': 'FlameTower',
 }
 
 def cards():

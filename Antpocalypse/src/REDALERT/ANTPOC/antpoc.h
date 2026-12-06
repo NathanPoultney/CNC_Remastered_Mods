@@ -41,7 +41,10 @@ void On_Fire(TechnoClass * shooter, unsigned long target_coord, int warhead);
 bool Is_Ruin(TechnoClass const * building);			// part of the old base, still waiting for an Engineer
 bool Ant_Can_Hunt_Air(TechnoClass const * ant, TechnoClass const * aircraft);	// true for anything that is not an ant
 bool Ant_Ignores(TechnoClass const * ant, void const * object);
-int Rearm(TechnoClass const * t, int delay);		// upgraded defences fire faster		// ants leave harvesters alone (object: an ObjectClass)
+int Rearm(TechnoClass const * t, int delay);		// upgraded defences fire faster
+bool Coils_Overcharged(TechnoClass const * building);	// Overcharged Coils: this Tesla Coil ignores low power
+int Wall_Damage(int cell, int damage, TechnoClass const * source);	// an ant biting a wall: Hardened Walls, Napalm Moat
+void On_Exit(TechnoClass * object);				// a unit leaves a factory: Veteran Corps		// ants leave harvesters alone (object: an ObjectClass)
 bool Air_Shot_Misses(void);
 void Hunt_Fallback(FootClass * unit);
 bool Engineer_Entered(TechnoClass * engineer, TechnoClass * building);		// true = this was a capture, not a repair

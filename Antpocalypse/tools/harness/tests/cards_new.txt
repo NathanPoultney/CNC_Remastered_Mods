@@ -1,0 +1,62 @@
+# args: --frames 400
+# The 1.2 cards: combos unlock, banked drops land (decoy, mines, truck, satellite), and each lasting card changes what it should.
+1 god 1
+5 expect_weight 56 0
+6 stack 41 1
+7 stack 14 1
+8 expect_weight 56 1
+9 expect_weight 57 0
+10 stack 37 1
+11 stack 52 1
+12 expect_weight 57 1
+13 stack 37 -1
+14 stack 52 -1
+15 stack 41 -1
+16 stack 14 -1
+20 apply 0 42
+21 antsathero 1 6
+22 usedrop 0 3
+70 expect_decoy 3
+80 apply 0 44
+81 usedrop 0 -7
+82 expect_mines 0 6
+90 apply 0 49
+91 usedrop 0 6
+92 expect_demo 0 1
+95 apply 0 48
+96 usedrop 0 0
+101 expect_bane 100
+102 apply 0 45
+103 expect_bane 150
+104 apply 0 45
+105 expect_bane 200
+110 apply 0 50
+111 expect_rearm 0 60
+112 herohp 20
+113 expect_rearm 0 30
+114 herohp 100
+120 defence 0 4
+121 expect_rearm 1 60
+122 apply 0 56
+123 yardhp 20
+150 expect_rearm 1 30
+151 yardhp 100
+160 tesla
+161 expect_coils 0
+162 apply 0 51
+163 expect_coils 1
+170 spawn 0 3
+171 expect_walldmg 100
+172 apply 0 52
+173 expect_walldmg 60
+180 expect_interest 0
+181 apply 0 53
+182 expect_interest 1
+190 expect_vets 0
+191 apply 0 54
+192 expect_vets 1
+200 apply 0 8
+201 apply 0 55
+202 expect_wide 0 3
+210 xp 300
+240 expect_wide 4 2

@@ -46,7 +46,7 @@ enum {
 	NEST_LEASH = 7,								// cells a guard strays before it goes back
 	RAID_WARNING = 10, RAID_EVERY = 60,			// seconds
 	MAX_DEFENCES = 80, DEFENCE_TOP = 3,			// upgraded defences tracked, highest level
-	STATE_VERSION = 6
+	STATE_VERSION = 7
 };
 static unsigned long const STATE_MAGIC = 0x50544E41UL;	// "ANTP"
 
@@ -97,6 +97,10 @@ enum CardType {
 	CARD_PARATROOPS,
 	// Combos: each needs two other cards
 	CARD_CHAIN, CARD_BURN, CARD_WARMACHINE, CARD_BOUNTY, CARD_LASTSTAND, CARD_FORTRESS,
+	// Added in 1.2, after the rest so earlier card numbers stay put
+	CARD_DECOY, CARD_SALVAGE, CARD_MINES, CARD_BANE, CARD_COLLAPSE, CARD_JAMMER, CARD_SATELLITE, CARD_DEMO,
+	CARD_ADRENALINE, CARD_COILS, CARD_WALLS, CARD_INTEREST, CARD_VETERANS, CARD_DOUBLE,
+	CARD_LASTLINE, CARD_NAPALM,
 	CARD_UPGRADES,
 	// Curses: offered by vote, never in the upgrade pool
 	CARD_CURSE_ACID = CARD_UPGRADES, CARD_CURSE_NIGHT, CARD_CURSE_FRENZY, CARD_CURSE_NONE,
@@ -244,6 +248,54 @@ static CardDef const Cards[CARD_COUNT] = {
 	{"AP_FORTRESS", "Fortress", "buildings repair themselves",
 		"Combo of Plating and Night Shift. All your buildings repair a little every second.",
 		COMBO, IN_BOTH, 1},
+	{"AP_DECOY", "Pheromone Decoy", "banked: lure ants for 20s",
+		"Banked. Drop a scent lure where you like: for 20 seconds every ant within 12 cells heads for it instead of your base.",
+		RARE, IN_BOTH, 0},
+	{"AP_SALVAGE", "Chitin Salvage", "ants killed near base leave ore",
+		"Ants killed within 12 cells of your Construction Yard sometimes leave a patch of ore behind.",
+		RARE, IN_BOTH, 1},
+	{"AP_MINES", "Minefield", "banked: 12 anti-tank mines",
+		"Banked. Lays a ring of 12 anti-tank mines around the spot you choose. Ants that step on them blow up.",
+		COMMON, IN_BOTH, 0},
+	{"AP_BANE", "Queen's Bane", "+50% damage to Queens and nests",
+		"Everything you own does 50% more damage to Queens, nests and hives. Stacks twice.",
+		COMMON, IN_BOTH, 2},
+	{"AP_COLLAPSE", "Tunnel Collapse", "breaches warned earlier, half the ants",
+		"Tunnel breaches are announced 25 seconds ahead instead of 15, and bring half as many ants.",
+		COMMON, IN_BOTH, 1},
+	{"AP_JAMMER", "Hive Jammer", "nests send ants 30% slower",
+		"Every nest releases its ants 30% more slowly.",
+		RARE, IN_BOTH, 1},
+	{"AP_SAT", "Spy Satellite", "banked: reveal the map",
+		"Banked. Reveals the whole map and pings every nest when you use it.",
+		COMMON, IN_BOTH, 0},
+	{"AP_DEMO", "Demo Truck", "banked: one Demolition Truck",
+		"Banked. A Demolition Truck lands where you choose. Drive it into a swarm or a nest.",
+		COMMON, IN_BOTH, 0},
+	{"AP_ADREN", "Adrenaline", "Commander fires twice as fast when hurt",
+		"While your Commander is below 30% health, he fires twice as fast.",
+		RARE, IN_BOTH, 1},
+	{"AP_COILS", "Overcharged Coils", "Tesla Coils ignore low power",
+		"Tesla Coils keep firing at full strength even when your power is low.",
+		COMMON, IN_BOTH, 1},
+	{"AP_WALLS", "Hardened Walls", "walls take 40% less from ants",
+		"Ants and Sappers do 40% less damage to your walls.",
+		COMMON, IN_BOTH, 1},
+	{"AP_INTEREST", "Interest", "+5% of your credits each wave",
+		"At the end of every wave you gain 5% of your credits, up to $1500.",
+		RARE, IN_BOTH, 1},
+	{"AP_VETS", "Veteran Corps", "new units arrive as veterans",
+		"Every unit you build arrives as a veteran: 25% more firepower and 15% less damage taken.",
+		RARE, IN_BOTH, 1},
+	{"AP_DOUBLE", "Double or Nothing", "next 3 drafts show 4 cards",
+		"Your next three level-ups offer four cards instead of three, but you lose one stack of a random lasting upgrade now.",
+		LEGENDARY, IN_BOTH, 1},
+	{"AP_LASTLINE", "Last Line", "defences fire twice as fast in a crisis",
+		"Combo of Fortress and Autoloaders. When a Construction Yard drops below 25% health, all your defences fire twice as fast for 20 seconds. Once every 90 seconds.",
+		COMBO, IN_BOTH, 1},
+	{"AP_NAPALM", "Napalm Moat", "ants that bite walls catch fire",
+		"Combo of Burning Dead and Hardened Walls. Ants attacking your walls catch fire and burn the ants around them.",
+		COMBO, IN_BOTH, 1},
 	{"AP_CACID", "Curse: Acid", "ants explode, +30% XP",
 		"Ants burst when they die and burn whatever is next to them. Lasts 5 waves.",
 		COMMON, IN_BOTH, 0},
@@ -304,6 +356,7 @@ struct ComboDef { int Card, NeedA, NeedB; };
 static ComboDef const Combos[] = {
 	{CARD_CHAIN, CARD_ROF, CARD_GENERATOR}, {CARD_BURN, CARD_FIREPOWER, CARD_HERO_ROCKETS}, {CARD_WARMACHINE, CARD_SPEED, CARD_ARMOR},
 	{CARD_BOUNTY, CARD_INCOME, CARD_CHEAP}, {CARD_LASTSTAND, CARD_HERO_PLATE, CARD_HERO_REGEN}, {CARD_FORTRESS, CARD_ARMOR, CARD_BUILD},
+	{CARD_LASTLINE, CARD_FORTRESS, CARD_ROF}, {CARD_NAPALM, CARD_BURN, CARD_WALLS},
 };
 
 struct UnlockDef { int Card, Wave; };
@@ -334,6 +387,9 @@ struct PlayerState {
 	int Bank[SPC_COUNT];			// special weapons held in reserve, including the one shown as ready
 	bool Armed[SPC_COUNT];		// the ready one came from the bank
 	int Drops[MAX_DROPS];			// cards of the banked reinforcements, oldest first
+	long LastLineUntil, LastLineReady;		// Last Line: defences fire faster until; may fire again from
+	int BigDrafts;				// Double or Nothing: drafts left that show four cards
+	bool Wide;					// the draft on offer shows four cards
 };
 
 struct NestState { TARGET Target; CELL Cell; int Level, GrowWave, LastStrength; long NextAnt, NextGuard, NextAlarm, RaidFrame; };	// RaidFrame: when the next raid sets out, level 4 only
@@ -353,6 +409,8 @@ struct RunState {
 	int Wave, Phase;
 	long PhaseEnd, NextSpawn;
 	long TimersFrom;				// the frame the opening break started: when the choices at the start were made
+	CELL DecoyCell;				// Pheromone Decoy: where ants go until DecoyEnd
+	long DecoyEnd;
 	int Pending[ROLE_COUNT];
 	int QueensAlive, NoSapperUntil;
 	// objective
@@ -1031,8 +1089,52 @@ static char const * const LevelAdds[DEFENCE_TOP + 1] = {"", "", "+50% attack spe
 
 int Rearm(TechnoClass const * t, int delay)
 {
-	if (!Active() || t->What_Am_I() != RTTI_BUILDING) return delay;
-	return Defence_Level(t) >= 2 ? max(1, delay * 2 / 3) : delay;
+	if (!Active()) return delay;
+	PlayerState * p = Player_For(t->House);
+	if (t->What_Am_I() == RTTI_BUILDING) {
+		if (Defence_Level(t) >= 2) delay = max(1, delay * 2 / 3);
+		if (p != NULL && p->LastLineUntil > (long)Frame && Is_Defence((BuildingClass const *)t)) delay = max(1, delay / 2);
+		return delay;
+	}
+	if (p != NULL && p->Stacks[CARD_ADRENALINE] > 0 && p->Hero == t->As_Target() && t->Strength * 10 < t->Techno_Type_Class()->MaxStrength * 3) delay = max(1, delay / 2);
+	return delay;
+}
+
+static bool Any_Card(int card)
+{
+	for (int i = 0; i < Run.PlayerCount; i++) if (Alive(Run.Players[i]) && Run.Players[i].Stacks[card] > 0) return true;
+	return false;
+}
+
+bool Coils_Overcharged(TechnoClass const * building)
+{
+	if (!Active() || building == NULL || building->What_Am_I() != RTTI_BUILDING || ((BuildingClass const *)building)->Class->Type != STRUCT_TESLA) return false;
+	PlayerState * p = Player_For(building->House);
+	return p != NULL && p->Stacks[CARD_COILS] > 0;
+}
+
+// Ants biting a player's wall: Hardened Walls takes 40% off, Napalm Moat sets the biter alight.
+int Wall_Damage(int cell, int damage, TechnoClass const * source)
+{
+	if (!Active() || !Is_Ant(source)) return damage;
+	PlayerState * p = Player_For(HouseClass::As_Pointer(Map[(CELL)cell].Owner));
+	if (p == NULL) return damage;
+	if (p->Stacks[CARD_WALLS] > 0) damage = damage * 6 / 10;
+	if (p->Stacks[CARD_NAPALM] > 0 && Run.BurnCount < ARRAY_SIZE(Run.Burns) && Random_Pick(0, 2) == 0) Run.Burns[Run.BurnCount++] = source->Center_Coord();
+	return damage;
+}
+
+// Veteran Corps: what comes out of a factory is a veteran.
+void On_Exit(TechnoClass * object)
+{
+	if (!Active() || object == NULL) return;
+	RTTIType r = object->What_Am_I();
+	if (r != RTTI_UNIT && r != RTTI_INFANTRY && r != RTTI_AIRCRAFT) return;
+	if (r == RTTI_UNIT && *(UnitClass *)object == UNIT_HARVESTER) return;		// in and out of the refinery all game
+	PlayerState * p = Player_For(object->House);
+	if (p == NULL || p->Stacks[CARD_VETERANS] == 0 || p->Hero == object->As_Target()) return;
+	object->FirepowerBias = fixed(125, 100);
+	object->ArmorBias = fixed(85, 100);
 }
 
 static int Defence_Damage(TechnoClass const * source, int damage)
@@ -1088,6 +1190,10 @@ int Scale_Damage(TechnoClass * victim, int damage, int warhead, TechnoClass cons
 	// Outposts, the relay and the ruined base cannot be hurt until somebody owns them.
 	if (victim->What_Am_I() == RTTI_BUILDING && victim->House->Class->House == HOUSE_NEUTRAL) return 0;
 	if (BlastFromAcid && victim->House->Class->House == ANT_HOUSE) return 0;
+	if (source != NULL && ((Is_Ant(victim) && ((UnitClass *)victim)->AntRole == ROLE_QUEEN) || (victim->What_Am_I() == RTTI_BUILDING && victim->House->Class->House == ANT_HOUSE))) {
+		PlayerState * sp = Player_For(source->House);
+		if (sp != NULL && sp->Stacks[CARD_BANE] > 0) damage = damage * (2 + sp->Stacks[CARD_BANE]) / 2;		// Queen's Bane
+	}
 	if (!Is_Ant(victim) || damage > 1000) {
 		int d = damage * victim->ArmorBias * victim->House->ArmorBias;
 		PlayerState * p = Player_For(victim->House);
@@ -1149,6 +1255,21 @@ static int const RoleXP[ROLE_COUNT] = {0, 10, 14, 8, 16, 300};
 
 static void Nest_Destroyed(int index);
 
+// Chitin Salvage: ants that die near a base sometimes leave ore.
+static void Salvage(CELL cell)
+{
+	for (int i = 0; i < Run.PlayerCount; i++) {
+		PlayerState const & p = Run.Players[i];
+		if (!Alive(p) || p.Stacks[CARD_SALVAGE] == 0) continue;
+		CELL home = Home_Cell(p.House);
+		if (home == 0 || Cells_Apart(home, cell) > 12 || Random_Pick(0, 2) != 0) continue;
+		if (Map[cell].Overlay != OVERLAY_NONE || !Map[cell].Can_Tiberium_Germinate()) return;
+		new OverlayClass(OVERLAY_GOLD1, cell);
+		Map[cell].OverlayData = 3;
+		return;
+	}
+}
+
 void On_Kill(TechnoClass * victim, TechnoClass * source)
 {
 	if (!Active()) return;
@@ -1174,6 +1295,7 @@ void On_Kill(TechnoClass * victim, TechnoClass * source)
 
 	if (Is_Ant(victim)) {
 		int role = ((UnitClass *)victim)->AntRole;
+		Salvage(Coord_Cell(victim->Center_Coord()));
 		Run.Kills++;
 		PlayerState * killer = source != NULL ? Player_For(source->House) : NULL;
 		if (killer != NULL) {
@@ -1426,6 +1548,14 @@ static void Order_Ants(void)
 	for (int i = 0; i < Units.Count(); i++) {
 		UnitClass * u = Units.Ptr(i);
 		if (!Is_Ant(u) || u->IsInLimbo || (Frame + i) % 45 != 0) continue;
+		if (Run.DecoyEnd > (long)Frame && u->AntRole != ROLE_QUEEN && Cells_Apart(Coord_Cell(u->Coord), Run.DecoyCell) <= 12) {
+			if (u->NavCom != ::As_Target(Run.DecoyCell)) {			// Pheromone Decoy
+				u->Assign_Target(TARGET_NONE);
+				u->Assign_Mission(MISSION_MOVE);
+				u->Assign_Destination(::As_Target(Run.DecoyCell));
+			}
+			continue;
+		}
 		if (u->AntNest >= 1 && u->AntNest <= MAX_NESTS) {
 			NestState const & nest = Run.Nests[u->AntNest - 1];
 			if (nest.Level == 0) { u->AntNest = NEST_RAIDER; u->Assign_Mission(MISSION_HUNT); continue; }		// nothing left to guard
@@ -1455,6 +1585,42 @@ static void Order_Ants(void)
 /*
 ** ---------------------------------------------------------------- waves
 */
+// Interest: a cut of the bank at the end of each wave.
+static void Pay_Interest(void)
+{
+	for (int i = 0; i < Run.PlayerCount; i++) {
+		PlayerState & p = Run.Players[i];
+		if (!Alive(p) || p.Stacks[CARD_INTEREST] == 0) continue;
+		HouseClass * h = House_Of(p);
+		int gain = min(1500L, h->Available_Money() * 5 / 100);
+		if (gain <= 0) continue;
+		h->Refund_Money(gain);
+		char text[64];
+		sprintf(text, "Interest: +$%d.", gain);
+		Tell(p, text, 5);
+	}
+}
+
+// Last Line: a Construction Yard in trouble sets every defence firing twice as fast.
+static void Tick_Last_Line(void)
+{
+	if (Frame % Second != 0) return;
+	for (int i = 0; i < Run.PlayerCount; i++) {
+		PlayerState & p = Run.Players[i];
+		if (!Alive(p) || p.Stacks[CARD_LASTLINE] == 0 || (long)Frame < p.LastLineReady) continue;
+		for (int k = 0; k < Buildings.Count(); k++) {
+			BuildingClass * b = Buildings.Ptr(k);
+			if (b == NULL || b->IsInLimbo || b->Strength <= 0 || b->House->Class->House != p.House || b->Class->Type != STRUCT_CONST) continue;
+			if (b->Strength * 4 >= b->Class->MaxStrength) continue;
+			p.LastLineUntil = Frame + 20 * Second;
+			p.LastLineReady = Frame + 90 * Second;
+			Tell(p, "Last Line! Your defences fire twice as fast for 20 seconds.", 6);
+			Sound(p, VOC_IRON1);
+			break;
+		}
+	}
+}
+
 static int Pending_Total(void)
 {
 	int n = 0;
@@ -1605,6 +1771,7 @@ static void Tick_Waves(void)
 			if (Frame >= Run.PhaseEnd || (Pending_Total() == 0 && Wave_Ants() <= Run.Wave / 4)) {
 				Run.Phase = WAVE_LULL;
 				Run.PhaseEnd = Frame + LULL_SECONDS * Second;
+				Pay_Interest();
 				Plan_Next_Wave();
 			}
 			break;
@@ -1633,8 +1800,11 @@ static void Tick_Breach(void)
 		Run.NextBreach = Frame + Random_Pick(180, 300) * Second;
 		if (at == 0) return;
 		Run.BreachCell = at;
-		Run.BreachFrame = Frame + 15 * Second;
-		Tell_All("Seismic activity! Ants tunnelling in 15 seconds.", 12, VOX_BASE_UNDER_ATTACK);
+		int warn = Any_Card(CARD_COLLAPSE) ? 25 : 15;
+		Run.BreachFrame = Frame + warn * Second;
+		char text[64];
+		sprintf(text, "Seismic activity! Ants tunnelling in %d seconds.", warn);
+		Tell_All(text, 12, VOX_BASE_UNDER_ATTACK);
 		Sound_All(VOC_KABOOM22);
 		Ping_All(at);
 	} else if (Frame >= Run.BreachFrame) {
@@ -1644,6 +1814,7 @@ static void Tick_Breach(void)
 		BlastFromAnts = false;
 		Ping_All(Run.BreachCell);
 		int n = min(2 + Run.Wave / 2, 10);
+		if (Any_Card(CARD_COLLAPSE)) n = max(1, n / 2);
 		for (int i = 0; i < n; i++) Spawn_Ant(i % 3 == 2 ? ROLE_SCOUT : ROLE_WARRIOR, Run.BreachCell);
 	}
 }
@@ -1871,6 +2042,33 @@ bool Use_Drop(HouseClass * house, int cell)
 		case CARD_ROCKET_DROP:	for (int i = 0; i < 6; i++) Veteran(Spawn_Infantry(INFANTRY_E3, p->House, cell)); break;
 		case CARD_ELITE:		for (int i = 0; i < 4; i++) Veteran(Spawn_Infantry(INFANTRY_SHOCK, p->House, cell)); break;
 		case CARD_MAMMOTH:		Veteran(Spawn_Unit(UNIT_HTANK, p->House, cell)); break;
+		case CARD_DEMO: {
+			UnitClass * truck = Spawn_Unit(UNIT_DEMOTRUCK, p->House, cell);
+			if (truck != NULL) truck->Assign_Mission(MISSION_GUARD);
+			break;
+		}
+		case CARD_DECOY:
+			Run.DecoyCell = cell;
+			Run.DecoyEnd = Frame + 20 * Second;
+			for (int i = 0; i < Run.PlayerCount; i++) if (Alive(Run.Players[i])) Antpoc_Ping(House_Of(Run.Players[i]), Cell_Coord(cell));
+			Tell(*p, "Pheromone Decoy down: ants nearby are drawn to it for 20 seconds.", 5);
+			break;
+		case CARD_MINES:
+			for (int k = 0; k < 12; k++) {
+				static const signed char ring[12][2] = {{3,0},{3,1},{2,2},{1,3},{0,3},{-1,3},{-2,2},{-3,1},{-3,0},{-2,-2},{0,-3},{2,-2}};
+				CELL c = XY_Cell(Cell_X(cell) + ring[k][0], Cell_Y(cell) + ring[k][1]);
+				if (!BuildingTypeClass::As_Reference(STRUCT_AVMINE).Legal_Placement(c)) continue;
+				BuildingClass * mine = new BuildingClass(STRUCT_AVMINE, p->House);
+				if (mine != NULL && !mine->Unlimbo(Cell_Coord(c))) delete mine;
+			}
+			break;
+		case CARD_SATELLITE:
+			for (int y = Map.MapCellY; y < Map.MapCellY + Map.MapCellHeight; y++) {
+				for (int x = Map.MapCellX; x < Map.MapCellX + Map.MapCellWidth; x++) Map.Map_Cell(XY_Cell(x, y), house);
+			}
+			for (int i = 0; i < MAX_NESTS; i++) if (Run.Nests[i].Level > 0) Antpoc_Ping(house, Cell_Coord(Run.Nests[i].Cell));
+			Tell(*p, "Spy Satellite: the whole map is revealed.", 5);
+			break;
 	}
 	Map.Sight_From(cell, 4, house);
 	Speak(VOX_REINFORCEMENTS, house);
@@ -1998,6 +2196,36 @@ static void Apply_Card(PlayerState & p, int card)
 		case CARD_SOLO_MARKET:	h->CostBias *= Ratio(85, 100); break;
 		case CARD_SOLO_GRID:	break;
 
+		case CARD_DECOY:
+		case CARD_MINES:
+		case CARD_SATELLITE:
+		case CARD_DEMO:			Bank_Drop(p, card); break;
+		case CARD_DOUBLE: {
+			p.BigDrafts = 3;
+			static int const lasting[] = {CARD_FIREPOWER, CARD_ARMOR, CARD_SPEED, CARD_INCOME, CARD_CHEAP, CARD_BUILD, CARD_ROF, CARD_GENERATOR, CARD_HERO_SPRINT, CARD_HERO_PLATE, CARD_HERO_POWER};
+			int held[ARRAY_SIZE(lasting)], n = 0;
+			for (int i = 0; i < ARRAY_SIZE(lasting); i++) if (p.Stacks[lasting[i]] > 0) held[n++] = lasting[i];
+			if (n == 0) break;
+			int c = held[Random_Pick(0, n - 1)];
+			p.Stacks[c]--;
+			switch (c) {
+				case CARD_FIREPOWER:	h->FirepowerBias = h->FirepowerBias * Ratio(100, 110); break;
+				case CARD_ARMOR:		h->ArmorBias = h->ArmorBias * Ratio(100, 92); break;
+				case CARD_SPEED:		h->GroundspeedBias = h->GroundspeedBias * Ratio(100, 110); break;
+				case CARD_INCOME:		p.IncomePerSecond -= 4; break;
+				case CARD_CHEAP:		h->CostBias = h->CostBias * Ratio(100, 92); break;
+				case CARD_BUILD:		h->BuildSpeedBias = h->BuildSpeedBias * Ratio(100, 88); break;
+				case CARD_ROF:			h->ROFBias = h->ROFBias * Ratio(100, 91); break;
+				case CARD_HERO_SPRINT:
+				case CARD_HERO_PLATE:
+				case CARD_HERO_POWER:	Apply_Hero_Cards(p); break;
+			}
+			char text[80];
+			sprintf(text, "Double or Nothing: lost one %s.", Cards[c].Name);
+			Tell(p, text, 6);
+			break;
+		}
+
 		default: break;			// the rest are read where they act
 	}
 }
@@ -2065,7 +2293,7 @@ static void Deal(PlayerState & p)
 {
 	p.OfferCount = 0;
 	p.OfferSerial++;
-	for (int slot = 0; slot < 3; slot++) {
+	for (int slot = 0; slot < (p.Wide ? 4 : 3); slot++) {
 		if (!Roll_Slot(p, slot, p.DraftNumber * 64 + p.Rerolls * 4 + slot)) break;
 	}
 	if (p.OfferCount > 0) Announce_Offer(p);
@@ -2078,6 +2306,8 @@ static void Roll_Draft(PlayerState & p, bool rare)
 	p.OfferRare = rare;
 	p.Rerolls = 0;
 	p.DraftNumber++;
+	p.Wide = p.BigDrafts > 0;
+	if (p.Wide) p.BigDrafts--;
 	Deal(p);
 }
 
@@ -2799,7 +3029,7 @@ static void Tick_Nests(void)
 
 		// A steady trickle, faster as it grows.
 		if (Frame >= nest.NextAnt) {
-			nest.NextAnt = Frame + (32 - 4 * nest.Level) * Second;
+			nest.NextAnt = Frame + (32 - 4 * nest.Level) * Second * (Any_Card(CARD_JAMMER) ? 13 : 10) / 10;
 			for (int k = 0; k < (nest.Level >= 3 ? 2 : 1); k++) Nest_Ant(nest, k == 0 ? ROLE_WARRIOR : ROLE_SCOUT, NEST_RAIDER);
 		}
 
@@ -3418,6 +3648,7 @@ void AI(void)
 	Tick_Heroes();
 	Tick_Waves();
 	Order_Ants();
+	Tick_Last_Line();
 	Order_Anti_Air();
 	Tick_Breach();
 	Tick_Queens();
@@ -3658,6 +3889,84 @@ extern "C" __declspec(dllexport) int __cdecl ANTPOC_Test_Command(const char * cm
 	if (!strcmp(cmd, "clearpending")) { memset(Run.Pending, 0, sizeof(Run.Pending)); return 1; }
 	if (!strcmp(cmd, "setup")) { Start_Setup(); return 1; }
 	if (!strcmp(cmd, "briefing")) { Start_Briefing(); return 1; }
+	if (!strcmp(cmd, "usedrop")) {				// usedrop P N: player P lands their oldest banked drop N cells east of their yard
+		HouseClass * h = House_Of(Run.Players[a]);
+		CELL home = Home_Cell(Run.Players[a].House);
+		h->SuperWeapon[SPC_SONAR_PULSE].Forced_Charge(true);
+		return Use_Drop(h, XY_Cell(Cell_X(home) + b, Cell_Y(home)));
+	}
+	if (!strcmp(cmd, "expect_decoy")) {			// ants within 12 cells of the decoy heading for it, at least a
+		int n = 0;
+		for (int i = 0; i < Units.Count(); i++) { UnitClass * u = Units.Ptr(i); if (Is_Ant(u) && !u->IsInLimbo && u->NavCom == ::As_Target(Run.DecoyCell)) n++; }
+		_snprintf(out, size, "%d heading for it, ends in %ld", n, Run.DecoyEnd - (long)Frame);
+		return Run.DecoyEnd > (long)Frame && n >= a;
+	}
+	if (!strcmp(cmd, "expect_mines")) {			// player a owns at least b mines
+		int n = 0;
+		for (int i = 0; i < Buildings.Count(); i++) { BuildingClass * m = Buildings.Ptr(i); if (m->Class->Type == STRUCT_AVMINE && m->House->Class->House == Run.Players[a].House && !m->IsInLimbo) n++; }
+		_snprintf(out, size, "%d", n);
+		return n >= b;
+	}
+	if (!strcmp(cmd, "expect_demo")) {
+		int n = 0;
+		for (int i = 0; i < Units.Count(); i++) if (*Units.Ptr(i) == UNIT_DEMOTRUCK && Units.Ptr(i)->House->Class->House == Run.Players[a].House) n++;
+		return n == b;
+	}
+	if (!strcmp(cmd, "expect_rearm")) {			// a: 0 hero, 1 test pillbox; the delay a base of 60 becomes, b
+		TechnoClass * t = a == 0 ? As_Techno(Run.Players[0].Hero) : As_Techno(TestDefence);
+		int d = t != NULL ? Rearm(t, 60) : -1;
+		_snprintf(out, size, "%d", d);
+		return d == b;
+	}
+	if (!strcmp(cmd, "herohp")) { TechnoClass * t = As_Techno(Run.Players[0].Hero); if (t) t->Strength = max(1, t->Techno_Type_Class()->MaxStrength * a / 100); return t != NULL; }
+	if (!strcmp(cmd, "yardhp")) { BuildingClass * y = Construction_Yard(Run.Players[0].House); if (y) y->Strength = max(1, y->Class->MaxStrength * a / 100); return y != NULL; }
+	if (!strcmp(cmd, "tesla")) return Spawn_Building(STRUCT_TESLA, Run.Players[0].House, XY_Cell(Cell_X(Home_Cell(Run.Players[0].House)) - 6, Cell_Y(Home_Cell(Run.Players[0].House)))) != NULL;
+	if (!strcmp(cmd, "expect_interest")) {
+		HouseClass * h = House_Of(Run.Players[0]);
+		long before = h->Available_Money();
+		Pay_Interest();
+		long gain = h->Available_Money() - before;
+		_snprintf(out, size, "+%ld of %ld", gain, before);
+		return gain == (a ? min(1500L, before * 5 / 100) : 0);
+	}
+	if (!strcmp(cmd, "expect_coils")) { for (int i = 0; i < Buildings.Count(); i++) { BuildingClass * t = Buildings.Ptr(i); if (t->Class->Type == STRUCT_TESLA && t->House->Class->House == Run.Players[0].House) return Coils_Overcharged(t) == (a != 0); } return Coils_Overcharged(NULL) == (a != 0); }
+	if (!strcmp(cmd, "expect_walldmg")) {		// damage 100 from an ant to a wall of player 0 becomes a
+		CELL home = Home_Cell(Run.Players[0].House);
+		UnitClass * ant = NULL;
+		for (int i = 0; i < Units.Count() && ant == NULL; i++) if (Is_Ant(Units.Ptr(i)) && !Units.Ptr(i)->IsInLimbo) ant = Units.Ptr(i);
+		HousesType was = Map[home].Owner;
+		Map[home].Owner = Run.Players[0].House;
+		int d = ant != NULL ? Wall_Damage(home, 100, ant) : -1;
+		Map[home].Owner = was;
+		_snprintf(out, size, "%d", d);
+		return d == a;
+	}
+	if (!strcmp(cmd, "expect_bane")) {			// damage 100 dealt by player 0's Commander to a nest building scales to a
+		TechnoClass * hero = As_Techno(Run.Players[0].Hero);
+		BuildingClass * nest = NULL;
+		for (int i = 0; i < MAX_NESTS && nest == NULL; i++) if (Run.Nests[i].Level > 0) nest = As_Building(Run.Nests[i].Target);
+		static TARGET stand_in = TARGET_NONE;		// the stand-in map has no nest sites: a larva building of the ants' stands in
+		if (nest == NULL) nest = As_Building(stand_in);
+		if (nest == NULL) { CELL home = Home_Cell(Run.Players[0].House); nest = Spawn_Building(STRUCT_LARVA1, ANT_HOUSE, XY_Cell(Cell_X(home) + 12, Cell_Y(home))); if (nest != NULL) stand_in = nest->As_Target(); }
+		if (hero == NULL || nest == NULL) { _snprintf(out, size, "no hero or nest"); return 0; }
+		int stacks = Run.Players[0].Stacks[CARD_BANE];
+		Run.Players[0].Stacks[CARD_BANE] = 0;
+		int base = Scale_Damage(nest, 1000, WARHEAD_HE, hero);
+		Run.Players[0].Stacks[CARD_BANE] = stacks;
+		int d = Scale_Damage(nest, 1000, WARHEAD_HE, hero);
+		int pct = base > 0 ? d * 100 / base : -1;
+		_snprintf(out, size, "%d%% (%d of %d)", pct, d, base);
+		return pct == a;
+	}
+	if (!strcmp(cmd, "expect_wide")) { _snprintf(out, size, "count %d big %d", Run.Players[0].OfferCount, Run.Players[0].BigDrafts); return Run.Players[0].OfferCount == a && Run.Players[0].BigDrafts == b; }
+	if (!strcmp(cmd, "interest")) { Pay_Interest(); return 1; }
+	if (!strcmp(cmd, "expect_vets")) {			// a unit of player 0 put out of a factory is a veteran (a=1) or not
+		UnitClass * u = Spawn_Unit(UNIT_MTANK, Run.Players[0].House, Home_Cell(Run.Players[0].House));
+		if (u == NULL) return 0;
+		On_Exit(u);
+		_snprintf(out, size, "firepower %d", (int)(u->FirepowerBias * 100));
+		return (u->FirepowerBias == Ratio(125, 100)) == (a != 0);
+	}
 	if (!strcmp(cmd, "defence")) {				// defence P N: a pillbox for player P, N cells east of their yard, selected by them alone
 		HouseClass * h = House_Of(Run.Players[a]);
 		CELL at = Home_Cell(Run.Players[a].House);

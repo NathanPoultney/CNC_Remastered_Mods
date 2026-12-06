@@ -1938,6 +1938,7 @@ int BuildingClass::Exit_Object(TechnoClass * base)
 	assert(IsActive);
 
 	if (!base) return(0);
+	Antpoc::On_Exit(base);		// ANTPOC: Veteran Corps
 
 	TechnoTypeClass const * ttype = (TechnoTypeClass const *)&base->Class_Of();
 
@@ -3053,7 +3054,7 @@ FireErrorType BuildingClass::Can_Fire(TARGET target, int which) const
 		/*
 		**	Certain buildings cannot fire if there is insufficient power.
 		*/
-		if (Class->IsPowered && House->Power_Fraction() < 1) {
+		if (Class->IsPowered && House->Power_Fraction() < 1 && !Antpoc::Coils_Overcharged(this)) {		// ANTPOC: Overcharged Coils
 			return(FIRE_BUSY);
 		}
 
@@ -5715,7 +5716,7 @@ void BuildingClass::Rotation_AI(void)
 void BuildingClass::Charging_AI(void)
 {
 	if (Class->PrimaryWeapon != NULL && Class->PrimaryWeapon->IsElectric && BState != BSTATE_CONSTRUCTION) {
-		if (Target_Legal(TarCom) && House->Power_Fraction() >= 1) {
+		if (Target_Legal(TarCom) && (House->Power_Fraction() >= 1 || Antpoc::Coils_Overcharged(this))) {		// ANTPOC: Overcharged Coils
 			if (!IsCharged) {
 				if (IsCharging) {
 //					if (stagechange) {
