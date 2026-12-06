@@ -1,5 +1,7 @@
 # args: @map=Mercenary --ai 1 --frames 60
-# The start asks how to see the map, then the side: "map always visible" opens the whole map.
+# The start shows the mission objective, then asks how to see the map, then the side: "map always visible" opens the whole map.
+3 expect_menu 11
+3 pick 1
 3 expect_menu 10
 4 pick 2
 5 expect_menu 1

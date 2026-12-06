@@ -330,10 +330,10 @@ static void Draw_Choice(HDC dc, int w, int h, const OpsView & v)
 		Fill(dc, u, y, w - 2 * u, MENU_ROW * u - u / 3, i == hover && ok ? RGB(36, 52, 36) : SLOT);
 		char key[8];
 		sprintf(key, "%d", i + 1);
-		Text(dc, key, 2 * u, y + u / 2, 2 * u, 2 * u, 3 * u / 2, ok ? WARN : DIM, FW_BOLD);
+		if (ok) Text(dc, key, 2 * u, y + u / 2, 2 * u, 2 * u, 3 * u / 2, WARN, FW_BOLD);		// rows that cannot be picked are information
 		Text(dc, v.Menu[i], 5 * u, y + u / 2, w - 7 * u, 2 * u, 3 * u / 2, ok ? TEXT : DIM, ok ? FW_SEMIBOLD : FW_NORMAL);
 	}
-	Text(dc, "Number key or click to choose.   E or Esc closes", 2 * u, h - 5 * u / 2, w - 4 * u, 2 * u, u, DIM, FW_NORMAL);
+	Text(dc, "Number key or click to choose.   E or Esc closes a shop", 2 * u, h - 5 * u / 2, w - 4 * u, 2 * u, u, DIM, FW_NORMAL);
 }
 
 static void Paint(HWND wnd)
@@ -758,6 +758,7 @@ static DWORD WINAPI Thread(LPVOID module)
 			if (Held('C')) in.Keys |= OPS_KEY_PRONE;
 			if (Held('F')) in.Keys |= OPS_KEY_FLARE;
 			for (int d = 1; d <= 8; d++) if (Held('0' + d)) in.Digits |= 1 << d;
+			if (menu && Held(VK_RETURN)) in.Digits |= 1 << 1;		// Enter picks the first row
 		}
 		// While firing, tap the game with a click at the cursor every 100 ms: the game works out where on the map that
 		// is and tells the mod, which swallows the click. No button is held in the game, so no selection box.
