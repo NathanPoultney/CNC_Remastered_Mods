@@ -44,6 +44,15 @@ int main(int argc, char ** argv)
 	const char * more[] = {"AP_CHAIN","AP_BURN","AP_BOUNTY","AP_TANKS","AP_NUKE","AP_ELITE","AP_MAMMOTH","AP_HSPRINT"};
 	for (int i = 0; i < 8; i++) { v.Buffs[v.BuffCount] = v.Buffs[0]; strcpy(v.Buffs[v.BuffCount].Asset, more[i]); v.Buffs[v.BuffCount].Rarity = i < 3 ? 4 : 0; v.Buffs[v.BuffCount++].Stacks = 1; }
 	ok &= render(&v, argv[2], (p + "_summary.bmp").c_str(), 2560, 1440, -1, -1);
+	v.SummaryActive = 0; v.BriefingActive = 1; v.BuffCount = 0; v.LineCount = 0; strcpy(v.Title, "MISSION OBJECTIVE");
+	const char * brief[] = {"Survive as many waves of giant ants as you can. The", "run ends when you have no production building or MCV", "left. Kill ants to level up and pick upgrade cards.", "Destroy nests before they grow, hold outposts, and", "take back the ruined base with Engineers. A Queen", "comes every fifth wave."};
+	for (int i = 0; i < 6; i++) strcpy(v.Lines[v.LineCount++], brief[i]);
+	ok &= render(&v, argv[2], (p + "_briefing.bmp").c_str(), 2560, 1440, 0, -1);
+	ok &= render(&v, argv[2], (p + "_briefing_1080.bmp").c_str(), 1920, 1080, -1, -1);
+	v.BriefingActive = 0; v.OfferSerial = 0; v.LineCount = 0; v.Credits = 800;
+	strcpy(v.ShopTitle, "TESLA COIL"); strcpy(v.ShopNote, "Level 2 of 3   +50% attack speed"); v.ShopCount = 1;
+	strcpy(v.ShopItem[0], "Level 3: +50% damage"); v.ShopCost[0] = 900;
+	ok &= render(&v, argv[2], (p + "_shop.bmp").c_str(), 1920, 1080, 0, -1);
 	printf("rendered=%d\n", ok);
 	return !ok;
 }

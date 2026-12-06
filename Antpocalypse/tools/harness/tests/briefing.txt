@@ -1,0 +1,16 @@
+# args: --frames 300
+# The mission objective comes first, holds the game, and Continue moves on to the difficulty. The opening break starts after the Commander.
+1 god 1
+5 fakehud 1
+10 briefing
+15 expect_briefing 0
+16 mark
+30 expect_frozen
+31 hudpick 0
+40 expect_offer 0 4
+45 mark
+46 hudpick 1
+55 expect_offer 0 3
+56 hudpick 0
+65 expect_offer 0 0
+66 expect_lull_after

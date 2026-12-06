@@ -3,7 +3,7 @@
 `Antpoc::AI()` runs once per frame. `Pause_Tick()` runs first and holds the simulation still while the overlay shows a choice or the run summary.
 
 - **Clock:** timers use the measured frame rate, so seconds are real at any game speed.
-- **Start:** difficulty, then Commander. Without the overlay both are sidebar cards with a 30-second limit. Each player gets a Construction Yard, the first ant mission's base, defenses, a garrison, a harvester and the Commander.
+- **Start:** the mission objective, then difficulty, then Commander; the opening break starts after the last of them. Without the overlay all three are sidebar cards with a 30-second limit. Each player gets a Construction Yard, the first ant mission's base, defenses, a garrison, a harvester and the Commander.
 - **Difficulty:** Recruit, Veteran, Nightmare: ant strength and numbers 75/100/130%, XP 80/100/130%.
 - **Daily run (solo):** Veteran. `Fate()` keys card draws, wave types, wave mix, objectives and Commander to the UTC date, so they do not depend on what happens on the battlefield. Everything is unlocked and scores go on their own table.
 - **Waves:** 30 s before the first, 20 s between. Size `6 + 3w + w^2/20`, x1.5 in co-op. At most 55 live wave ants and 120 waiting. Ants start at 40% strength and reach full strength at wave 6; after that effective HP is `1 + 0.11w + 0.002w^2` and damage grows 7% a wave.

@@ -45,7 +45,8 @@ enum {
 	NEST_RAIDER = 10,
 	NEST_LEASH = 7,								// cells a guard strays before it goes back
 	RAID_WARNING = 10, RAID_EVERY = 60,			// seconds
-	STATE_VERSION = 5
+	MAX_DEFENCES = 80, DEFENCE_TOP = 3,			// upgraded defences tracked, highest level
+	STATE_VERSION = 6
 };
 static unsigned long const STATE_MAGIC = 0x50544E41UL;	// "ANTP"
 
@@ -63,7 +64,7 @@ enum Rarity { COMMON, RARE, LEGENDARY, CURSED, COMBO, SETUP, LOCKED };		// order
 enum WavePhase { WAVE_LULL, WAVE_SPAWNING, WAVE_FIGHTING };
 enum ObjectiveType { OBJ_NONE, OBJ_EVAC, OBJ_RELAY, OBJ_CONVOY, OBJ_HIVE, OBJ_COUNT };
 enum { CURSE_ACID = 1, CURSE_NIGHT = 2, CURSE_FRENZY = 4 };
-enum OfferKind { OFFER_UPGRADE, OFFER_CURSE, OFFER_DIFFICULTY, OFFER_COMMANDER };
+enum OfferKind { OFFER_UPGRADE, OFFER_CURSE, OFFER_DIFFICULTY, OFFER_COMMANDER, OFFER_BRIEFING };
 enum DifficultyType { DIFF_RECRUIT, DIFF_VETERAN, DIFF_NIGHTMARE };
 enum CommanderType { COMMANDER_TANYA, COMMANDER_VOLKOV, COMMANDER_MECHANIC, COMMANDER_COUNT };
 enum ThemeType { THEME_PLAIN, THEME_SCOUTS, THEME_FIRE, THEME_SAPPERS, THEME_SIDES, THEME_SHELLS, THEME_QUEEN, THEME_COUNT };
@@ -106,6 +107,10 @@ enum CardType {
 	CARD_REROLL, CARD_ABILITY,
 	// Cameo of the banked reinforcement drop
 	CARD_DROP,
+	// Closes the mission objective for players without the overlay
+	CARD_BRIEFING,
+	// Raises the one defence selected, for players without the overlay
+	CARD_DEFENCE,
 	CARD_COUNT
 };
 
@@ -281,7 +286,19 @@ static CardDef const Cards[CARD_COUNT] = {
 	{"AP_DROP", "Reinforcements", "land your next banked drop",
 		"Lands the oldest banked reinforcements at the spot you choose.",
 		SETUP, IN_BOTH, 0},
+	{"AP_BRIEF", "Continue", "start the run",
+		"Survive as many waves of giant ants as you can. The run ends when you have no production building or MCV left.",
+		SETUP, IN_BOTH, 0},
+	{"AP_DEFLVL", "Upgrade Defence", "raise the selected defence a level",
+		"Level 2 fires 50% faster, level 3 also does 50% more damage. Costs half, then three quarters, of the building's price.",
+		SETUP, IN_BOTH, 0},
 };
+
+// The mission objective shown before anything else.
+static char const Briefing[] =
+	"Survive as many waves of giant ants as you can. The run ends when you have no production building or MCV left. "
+	"Kill ants to level up and pick upgrade cards. Destroy nests before they grow, hold outposts, and take back the "
+	"ruined base with Engineers. A Queen comes every fifth wave.";
 
 struct ComboDef { int Card, NeedA, NeedB; };
 static ComboDef const Combos[] = {
@@ -320,6 +337,8 @@ struct PlayerState {
 };
 
 struct NestState { TARGET Target; CELL Cell; int Level, GrowWave, LastStrength; long NextAnt, NextGuard, NextAlarm, RaidFrame; };	// RaidFrame: when the next raid sets out, level 4 only
+struct Defence { TARGET Target; CELL Cell; char Level; };		// a defence above level 1
+
 struct OutpostState { TARGET Target; CELL Cell; int Kind, Owner, Hold, Lose; bool Seeded; };		// Owner -1 = nobody
 
 struct RunState {
@@ -333,6 +352,7 @@ struct RunState {
 	// waves
 	int Wave, Phase;
 	long PhaseEnd, NextSpawn;
+	long TimersFrom;				// the frame the opening break started: when the choices at the start were made
 	int Pending[ROLE_COUNT];
 	int QueensAlive, NoSapperUntil;
 	// objective
@@ -369,6 +389,7 @@ struct RunState {
 	// deaths whose blast is applied on the next tick, outside the damage call that caused them
 	int BlastCount;
 	COORDINATE Blasts[32];
+	Defence Defences[MAX_DEFENCES];
 };
 
 static RunState Run;
@@ -376,9 +397,13 @@ static bool OverlayAllowed = true;	// [Antpocalypse] Overlay=no turns the overla
 static bool Enabled;				// the current map carries the marker section
 static int OverRank;				// place the finished run took in its score table
 static bool BlastFromAcid;			// acid never hurts ants
+static bool BlastFromAnts;			// the ants' own blasts (acid, breaches) never hurt harvesters
 static CCINIClass * DefaultRules;
 #ifdef ANTPOC_TEST
 static bool TestGod;
+static TARGET TestDefence;			// test builds: the pillbox being upgraded
+static TARGET TestHarvester;			// test builds: the harvester left out among the ants
+static int TestHarvesterHP;
 static int TestWalls;
 static TARGET TestAir;
 static long TestMark;
@@ -505,6 +530,18 @@ static int Cells_Apart(CELL a, CELL b)
 static bool Is_Ant(TechnoClass const * t)
 {
 	return t != NULL && t->What_Am_I() == RTTI_UNIT && ((UnitClass const *)t)->AntRole != ROLE_NONE;
+}
+
+static bool Is_Harvester(ObjectClass const * o)
+{
+	return o != NULL && o->What_Am_I() == RTTI_UNIT && *(UnitClass const *)o == UNIT_HARVESTER;
+}
+
+// Ants leave harvesters alone: they never pick one as a target, go round one in their way, and their bites,
+// spit and blasts never hurt one.
+bool Ant_Ignores(TechnoClass const * ant, void const * object)
+{
+	return Active() && Is_Ant(ant) && Is_Harvester((ObjectClass const *)object);
 }
 
 static int Live_Ants(void)
@@ -738,12 +775,21 @@ static void Build_Base(PlayerState & p, int zone)
 static void Place_Ruins(void);
 static void Place_Outposts(void);
 static void Start_Setup(void);
+static void Start_Briefing(void);
 
 static void Start_Timers(void)
 {
-	Run.PhaseEnd = FIRST_LULL_SECONDS * Second;
-	Run.NextObjective = 240 * Second;
-	Run.NextBreach = 300 * Second;
+	Run.PhaseEnd = Run.TimersFrom + FIRST_LULL_SECONDS * Second;
+	Run.NextObjective = Run.TimersFrom + 240 * Second;
+	Run.NextBreach = Run.TimersFrom + 300 * Second;
+}
+
+// The opening break starts once the briefing, difficulty and Commander are chosen.
+static void Start_Timers_Now(void)
+{
+	if (Run.Wave != 0 || Run.Phase != WAVE_LULL) return;
+	Run.TimersFrom = Frame;
+	Start_Timers();
 }
 
 static bool ClockSkip;			// the last tick was a pause, so the window being measured is no good
@@ -874,7 +920,7 @@ void Start_Match(void)
 	Place_Ruins();
 	Place_Outposts();
 #ifndef ANTPOC_TEST
-	Start_Setup();
+	Start_Briefing();
 #endif
 }
 
@@ -933,8 +979,105 @@ void Adjust_Power(HouseClass const * house, int & power, int & drain)
 ** Damage after armor, in 1/64ths with the remainder settled by the synchronized RNG. Plain rounding would
 ** make a heavily armored late-wave ant immune to small weapons.
 */
-int Scale_Damage(TechnoClass * victim, int damage, int warhead)
+/*
+** Defences go up to level 3, one building at a time: level 2 fires faster, level 3 hits harder.
+*/
+static bool Is_Defence(BuildingClass const * b)
 {
+	StructType t = b->Class->Type;
+	return t == STRUCT_PILLBOX || t == STRUCT_CAMOPILLBOX || t == STRUCT_TURRET || t == STRUCT_FLAME_TURRET || t == STRUCT_TESLA || t == STRUCT_AAGUN || t == STRUCT_SAM;
+}
+
+static char const * Defence_Name(BuildingClass const * b)
+{
+	switch (b->Class->Type) {
+		case STRUCT_PILLBOX: return "Pillbox";
+		case STRUCT_CAMOPILLBOX: return "Camo Pillbox";
+		case STRUCT_TURRET: return "Turret";
+		case STRUCT_FLAME_TURRET: return "Flame Tower";
+		case STRUCT_TESLA: return "Tesla Coil";
+		case STRUCT_AAGUN: return "AA Gun";
+		default: return "SAM Site";
+	}
+}
+
+static Defence * Find_Defence(TechnoClass const * t, bool add)
+{
+	if (t == NULL || t->What_Am_I() != RTTI_BUILDING) return NULL;
+	TARGET target = t->As_Target();
+	CELL cell = Coord_Cell(t->Center_Coord());
+	Defence * spare = NULL;
+	for (int i = 0; i < MAX_DEFENCES; i++) {
+		Defence & d = Run.Defences[i];
+		if (d.Target == target && d.Cell == cell && d.Level > 1) return &d;
+		if (spare == NULL && (d.Level <= 1 || As_Techno(d.Target) == NULL)) spare = &d;
+	}
+	if (!add || spare == NULL) return NULL;
+	spare->Target = target; spare->Cell = cell; spare->Level = 1;
+	return spare;
+}
+
+static int Defence_Level(TechnoClass const * t)
+{
+	Defence * d = Find_Defence(t, false);
+	return d != NULL ? d->Level : 1;
+}
+
+// What the next level costs: half the building's price for level 2, three quarters for level 3.
+static int Level_Cost(BuildingClass const * b, int level) { return b->Class->Raw_Cost() * (level == 2 ? 50 : 75) / 100; }
+
+static char const * const LevelEffect[DEFENCE_TOP + 1] = {"", "Standard", "+50% attack speed", "+50% speed, +50% damage"};
+static char const * const LevelAdds[DEFENCE_TOP + 1] = {"", "", "+50% attack speed", "+50% damage"};		// what buying the level adds
+
+int Rearm(TechnoClass const * t, int delay)
+{
+	if (!Active() || t->What_Am_I() != RTTI_BUILDING) return delay;
+	return Defence_Level(t) >= 2 ? max(1, delay * 2 / 3) : delay;
+}
+
+static int Defence_Damage(TechnoClass const * source, int damage)
+{
+	if (source == NULL || damage <= 0 || source->What_Am_I() != RTTI_BUILDING) return damage;
+	return Defence_Level(source) >= 3 ? damage * 3 / 2 : damage;
+}
+
+// The one defence of this player's that they have selected, if that is all they have selected.
+static BuildingClass * Selected_Defence(PlayerState const & p)
+{
+	HouseClass * h = House_Of(p);
+	if (h == NULL) return NULL;
+	BuildingClass * found = NULL;
+	for (int i = 0; i < Buildings.Count(); i++) {
+		BuildingClass * b = Buildings.Ptr(i);
+		if (b == NULL || b->IsInLimbo || (HouseClass *)b->House != h || !b->Is_Selected_By_Player(h)) continue;
+		if (found != NULL) return NULL;
+		found = b;
+	}
+	return found != NULL && Is_Defence(found) ? found : NULL;
+}
+
+static bool Buy_Level(PlayerState & p, BuildingClass * b)
+{
+	HouseClass * h = House_Of(p);
+	if (h == NULL || b == NULL || (HouseClass *)b->House != h || !Is_Defence(b)) return false;
+	int level = Defence_Level(b);
+	if (level >= DEFENCE_TOP) return false;
+	int cost = Level_Cost(b, level + 1);
+	if (h->Available_Money() < cost) return false;
+	Defence * d = Find_Defence(b, true);
+	if (d == NULL) { Tell(p, "Too many upgraded defences to track another.", 5); return false; }
+	h->Spend_Money(cost);
+	d->Level = (char)(level + 1);
+	char text[96];
+	sprintf(text, "%s raised to level %d: %s.", Defence_Name(b), d->Level, LevelEffect[d->Level]);
+	Tell(p, text, 5);
+	Sound(p, VOC_CASHTURN);
+	return true;
+}
+
+int Scale_Damage(TechnoClass * victim, int damage, int warhead, TechnoClass const * source)
+{
+	if (Is_Harvester(victim) && (Is_Ant(source) || warhead == WARHEAD_ANT || BlastFromAnts)) return 0;
 #ifdef ANTPOC_TEST
 	if (TestGod && victim->House->IsHuman) return 0;
 #endif
@@ -957,6 +1100,7 @@ int Scale_Damage(TechnoClass * victim, int damage, int warhead)
 		}
 		return d;
 	}
+	damage = Defence_Damage(source, damage);
 	if (warhead == WARHEAD_TESLA && ((UnitClass *)victim)->AntRole == ROLE_SAPPER) damage = max(1, damage / 2);		// Sappers are insulated
 	int q = (damage * 64) * victim->ArmorBias;
 	int whole = q / 64;
@@ -1192,7 +1336,7 @@ static TechnoClass * Nearest_Human_Asset(CELL from, bool defenses_only)
 	}
 	for (int i = 0; best == NULL && !defenses_only && i < Units.Count(); i++) {
 		UnitClass * u = Units.Ptr(i);
-		if (u != NULL && !u->IsInLimbo && u->House->IsHuman) best = u;
+		if (u != NULL && !u->IsInLimbo && u->House->IsHuman && !Is_Harvester(u)) best = u;
 	}
 	for (int i = 0; best == NULL && !defenses_only && i < Infantry.Count(); i++) {
 		InfantryClass * n = Infantry.Ptr(i);
@@ -1495,7 +1639,9 @@ static void Tick_Breach(void)
 		Ping_All(at);
 	} else if (Frame >= Run.BreachFrame) {
 		Run.BreachFrame = 0;
+		BlastFromAnts = true;
 		Blast(Cell_Coord(Run.BreachCell), 60, WARHEAD_HE);
+		BlastFromAnts = false;
 		Ping_All(Run.BreachCell);
 		int n = min(2 + Run.Wave / 2, 10);
 		for (int i = 0; i < n; i++) Spawn_Ant(i % 3 == 2 ? ROLE_SCOUT : ROLE_WARRIOR, Run.BreachCell);
@@ -1978,6 +2124,25 @@ static void Offer_Commanders(PlayerState & p)
 	if (!Hud_Driving()) Tell(p, "Choose a Commander on the infantry tab.", 15);
 }
 
+static void Start_Briefing(void)
+{
+	Run.VoteEnd = Frame + SETUP_SECONDS * Second;
+	Run.VoteKind = OFFER_BRIEFING;
+	for (int i = 0; i < Run.PlayerCount; i++) {
+		PlayerState & p = Run.Players[i];
+		p.OfferKind = OFFER_BRIEFING;
+		p.OfferIsVote = false;
+		p.OfferCount = 1;
+		p.OfferSerial++;
+		p.Vote = -1;
+		p.Offer[0] = CARD_BRIEFING;
+		if (!Hud_Driving()) {
+			Tell(p, "MISSION OBJECTIVE: survive as many waves of giant ants as you can. The run ends when you have no production building or MCV left.", 20);
+			Tell(p, "Kill ants to level up and pick cards. Destroy nests, hold outposts, and retake the ruined base with Engineers. Click Continue on the infantry tab.", 20);
+		}
+	}
+}
+
 static void Start_Setup(void)
 {
 	Run.VoteEnd = Frame + SETUP_SECONDS * Second;
@@ -2002,6 +2167,7 @@ static void Set_Difficulty(int card)
 		Run.DailySeed = utc.wYear * 10000 + utc.wMonth * 100 + utc.wDay;
 		Run.Difficulty = DIFF_VETERAN;
 		for (int i = 0; i < Run.PlayerCount; i++) Set_Commander(Run.Players[i], Fate(FATE_COMMANDER, 0, COMMANDER_COUNT - 1));
+		Start_Timers_Now();
 	} else {
 		Run.Difficulty = card - CARD_DIFF_RECRUIT;
 		for (int i = 0; i < Run.PlayerCount; i++) if (Alive(Run.Players[i])) Offer_Commanders(Run.Players[i]);
@@ -2020,6 +2186,8 @@ int Offered_Cards(HouseClass const * house, int ids[MAX_SIDEBAR_CARDS])
 	for (int i = 0; i < p->OfferCount; i++) ids[n++] = CARD_ID_BASE + p->Offer[i];
 	if (p->OfferCount > 0 && p->OfferKind == OFFER_UPGRADE) ids[n++] = CARD_ID_BASE + CARD_REROLL;
 	if (Power_Is_Ready(*p)) ids[n++] = CARD_ID_BASE + CARD_ABILITY;
+	BuildingClass * def = Selected_Defence(*p);
+	if (def != NULL && Defence_Level(def) < DEFENCE_TOP && n < MAX_SIDEBAR_CARDS) ids[n++] = CARD_ID_BASE + CARD_DEFENCE;
 	return n;
 }
 
@@ -2034,6 +2202,10 @@ int Card_Cost(HouseClass const * house, int id)
 	int card = id - CARD_ID_BASE;
 	PlayerState * p = Player_For(house);
 	if (card == CARD_REROLL && p != NULL) return Reroll_Cost(*p);
+	if (card == CARD_DEFENCE && p != NULL) {
+		BuildingClass * b = Selected_Defence(*p);
+		return b != NULL && Defence_Level(b) < DEFENCE_TOP ? Level_Cost(b, Defence_Level(b) + 1) : 0;
+	}
 	return card < CARD_UPGRADES ? 1 : 0;
 }
 
@@ -2045,6 +2217,7 @@ bool Pick_Card(HouseClass * house, int id)
 	if (p == NULL || !Alive(*p)) return false;
 	if (card == CARD_ABILITY) return Use_Power(*p);
 	if (card == CARD_REROLL) return Reroll(*p);
+	if (card == CARD_DEFENCE) return Buy_Level(*p, Selected_Defence(*p));
 	bool offered = false;
 	for (int i = 0; i < p->OfferCount; i++) if (p->Offer[i] == card) offered = true;
 	if (!offered || !Unlocked(card)) return false;			// stale click, or a Commander not earned yet
@@ -2060,6 +2233,7 @@ bool Pick_Card(HouseClass * house, int id)
 		Set_Commander(*p, card - CARD_CMD_TANYA);
 		return true;
 	}
+	if (p->OfferKind == OFFER_BRIEFING) return true;
 	if (house->Available_Money() >= 1) house->Spend_Money(1);
 	char text[96];
 	sprintf(text, "%s: %s", Cards[card].Name, Cards[card].Effect);
@@ -2131,8 +2305,8 @@ static void Tick_Drafts(void)
 		for (int i = 0; i < Run.PlayerCount; i++) {
 			PlayerState & p = Run.Players[i];
 			if (!Alive(p)) continue;
-			if (Run.VoteKind == OFFER_COMMANDER) {
-				if (p.OfferKind == OFFER_COMMANDER && p.OfferCount > 0) waiting = true;
+			if (Run.VoteKind == OFFER_COMMANDER || Run.VoteKind == OFFER_BRIEFING) {
+				if (p.OfferKind == Run.VoteKind && p.OfferCount > 0) waiting = true;
 			} else if (p.Vote >= 0) {
 				votes[n++] = p.Vote;
 			} else {
@@ -2144,11 +2318,13 @@ static void Tick_Drafts(void)
 			Run.VoteEnd = 0;
 			for (int i = 0; i < Run.PlayerCount; i++) {
 				PlayerState & p = Run.Players[i];
-				if (p.OfferIsVote || p.OfferKind == OFFER_COMMANDER) { p.OfferIsVote = false; p.OfferCount = 0; p.OfferKind = OFFER_UPGRADE; }
+				if (p.OfferIsVote || p.OfferKind == OFFER_COMMANDER || p.OfferKind == OFFER_BRIEFING) { p.OfferIsVote = false; p.OfferCount = 0; p.OfferKind = OFFER_UPGRADE; }
 				p.Vote = -1;
 			}
 			if (kind == OFFER_CURSE) Start_Curse(n == 0 ? (int)CARD_CURSE_NONE : votes[Random_Pick(0, n - 1)]);
 			if (kind == OFFER_DIFFICULTY) Set_Difficulty(n == 0 ? (int)CARD_DIFF_VETERAN : votes[Random_Pick(0, n - 1)]);
+			if (kind == OFFER_COMMANDER) Start_Timers_Now();
+			if (kind == OFFER_BRIEFING) Start_Setup();
 		}
 	}
 	for (int i = 0; i < Run.PlayerCount; i++) {
@@ -2570,7 +2746,7 @@ static TechnoClass * Intruder_Near(CELL cell, int range)
 		if (o == NULL || !o->IsActive || o->IsInLimbo || !o->Is_Foot() || o->Height > 0) continue;
 		TechnoClass * u = (TechnoClass *)o;
 		int d = Cells_Apart(Coord_Cell(u->Coord), cell);
-		if (u->House->IsHuman && d < bestdist) { bestdist = d; best = u; }
+		if (u->House->IsHuman && !Is_Harvester(u) && d < bestdist) { bestdist = d; best = u; }
 	}
 	return best;
 }
@@ -2885,9 +3061,9 @@ static void Queen_Power(UnitClass * queen, int kind, long age)
 			if (age % (8 * Second) == 0) {
 				TechnoClass * t = Nearest_Human_Asset(here, false);
 				if (t == NULL || Cells_Apart(here, Coord_Cell(t->Center_Coord())) > 10) break;
-				BlastFromAcid = true;
+				BlastFromAcid = BlastFromAnts = true;
 				Blast(t->Center_Coord(), 60 + 2 * Run.Wave, WARHEAD_FIRE);
-				BlastFromAcid = false;
+				BlastFromAcid = BlastFromAnts = false;
 			}
 			break;
 	}
@@ -2967,6 +3143,40 @@ static char const * Score_Table(void)
 static bool One_Shot(int c)
 {
 	return c < CARD_FIREPOWER || c == CARD_SWAP || c == CARD_SOLO_RECALL || c == CARD_ELITE || c == CARD_MAMMOTH || c == CARD_PARATROOPS;
+}
+
+// Word wraps text into the panel's lines.
+static void Wrap_Lines(HudView & v, char const * text)
+{
+	int width = (int)sizeof(v.Lines[0]) - 2;
+	while (*text != 0 && v.LineCount < ARRAY_SIZE(v.Lines)) {
+		int n = (int)strlen(text);
+		if (n > width) {
+			n = width;
+			while (n > 0 && text[n] != ' ') n--;
+			if (n == 0) n = width;
+		}
+		memcpy(v.Lines[v.LineCount], text, n);
+		v.Lines[v.LineCount++][n] = 0;
+		text += n;
+		while (*text == ' ') text++;
+	}
+}
+
+static void Fill_Defence_Shop(HudView & v, BuildingClass * b)
+{
+	int level = Defence_Level(b);
+	_snprintf(v.ShopTitle, sizeof(v.ShopTitle) - 1, "%s", Defence_Name(b));
+	for (char * c = v.ShopTitle; *c; c++) *c = (char)toupper(*c);
+	sprintf(v.ShopNote, "Level %d of %d   %s", level, (int)DEFENCE_TOP, LevelEffect[level]);
+	if (level < DEFENCE_TOP) {
+		sprintf(v.ShopItem[0], "Level %d: %s", level + 1, LevelAdds[level + 1]);
+		v.ShopCost[0] = Level_Cost(b, level + 1);
+	} else {
+		strcpy(v.ShopItem[0], "Fully upgraded");
+		v.ShopCost[0] = 0;
+	}
+	v.ShopCount = 1;
 }
 
 static void Fill_Summary(HudView & v)
@@ -3063,15 +3273,19 @@ static void Hud_Send(void)
 		v.OfferSerial = p.OfferSerial + 1;
 		Fill_Summary(v);
 	} else if (Alive(p) && p.OfferCount > 0) {
-		static char const * const titles[] = {"CHOOSE AN UPGRADE", "CHOOSE A CURSE", "CHOOSE A DIFFICULTY", "CHOOSE A COMMANDER"};
+		static char const * const titles[] = {"CHOOSE AN UPGRADE", "CHOOSE A CURSE", "CHOOSE A DIFFICULTY", "CHOOSE A COMMANDER", "MISSION OBJECTIVE"};
 		v.OfferSerial = p.OfferSerial;
 		v.CardCount = p.OfferCount;
 		strcpy(v.Title, p.OfferKind == OFFER_UPGRADE && p.OfferRare ? "RARE UPGRADE" : titles[p.OfferKind]);
-		if (p.OfferKind == OFFER_UPGRADE) {
+		if (p.OfferKind == OFFER_BRIEFING) {
+			v.BriefingActive = 1;
+			v.CardCount = 0;
+			Wrap_Lines(v, Briefing);
+		} else if (p.OfferKind == OFFER_UPGRADE) {
 			v.RerollCost = p.Rerolls < 10 ? Reroll_Cost(p) : 0;
 			v.BanishCost = BANISH_COST;
 		}
-		for (int i = 0; i < p.OfferCount; i++) {
+		for (int i = 0; i < v.CardCount; i++) {
 			CardDef const & d = Cards[p.Offer[i]];
 			HudCard & c = v.Cards[i];
 			strncpy(c.Asset, d.Asset, sizeof(c.Asset) - 1);
@@ -3084,6 +3298,10 @@ static void Hud_Send(void)
 				sprintf(c.Effect, "Reach wave %d to unlock", Unlock_Wave(p.Offer[i]));
 			}
 		}
+	}
+	if (!Run.Over && Alive(p) && p.OfferCount == 0) {
+		BuildingClass * def = Selected_Defence(p);
+		if (def != NULL) Fill_Defence_Shop(v, def);
 	}
 	for (int c = 0; c < CARD_UPGRADES && v.BuffCount < ARRAY_SIZE(v.Buffs); c++) {
 		// In play only lasting upgrades matter; the summary lists every card taken.
@@ -3120,7 +3338,8 @@ static int Poll(int serial)
 #ifdef ANTPOC_TEST
 	int pick = TestPick;
 	TestPick = -1;
-	return serial >= 0 ? pick : -1;
+	if (serial < 0) return pick >= HUD_SHOP && pick < HUD_SHOP + 3 ? pick : -1;		// shop clicks come back on the power serial
+	return pick;
 #else
 	return HudPoll(serial);
 #endif
@@ -3152,8 +3371,14 @@ bool Pause_Tick(void)
 			open = false;
 		}
 		Hud_Send();
-	} else if (Hud_Driving() && Poll(HUD_POWER_SERIAL) == HUD_POWER) {
-		Use_Power(p);
+	} else if (Hud_Driving()) {
+		int pick = Poll(HUD_POWER_SERIAL);
+		if (pick == HUD_POWER) Use_Power(p);
+		if (pick == HUD_SHOP) {
+			Logic_Switch_Player_Context(House_Of(p));
+			Buy_Level(p, Selected_Defence(p));
+			Hud_Send();
+		}
 	}
 	if (open) ClockSkip = true;
 	return open;
@@ -3179,9 +3404,9 @@ static void Tick_Blasts(void)
 	COORDINATE at[ARRAY_SIZE(Run.Blasts)];
 	memcpy(at, Run.Blasts, sizeof(at));
 	Run.BlastCount = 0;
-	BlastFromAcid = true;
+	BlastFromAcid = BlastFromAnts = true;
 	for (int i = 0; i < n; i++) Blast(at[i], 40 + 2 * Run.Wave, WARHEAD_FIRE);
-	BlastFromAcid = false;
+	BlastFromAcid = BlastFromAnts = false;
 }
 
 void AI(void)
@@ -3369,6 +3594,35 @@ extern "C" __declspec(dllexport) int __cdecl ANTPOC_Test_Command(const char * cm
 		strcat(out, part);
 		return n;
 	}
+	if (!strcmp(cmd, "harvester_out")) {			// harvester_out P N: player P's harvester alone at an ant spawn, N ants beside it
+		HouseClass * h = House_Of(Run.Players[a]);
+		UnitClass * harv = NULL;
+		for (int i = 0; i < Units.Count() && harv == NULL; i++) if (Units.Ptr(i)->House == h && *Units.Ptr(i) == UNIT_HARVESTER && !Units.Ptr(i)->IsInLimbo) harv = Units.Ptr(i);
+		if (harv == NULL) { _snprintf(out, size, "no harvester"); return 0; }
+		CELL c = Pick_Spawn();
+		harv->Limbo();
+		if (!harv->Unlimbo(Cell_Coord(Map.Nearby_Location(c, SPEED_WHEEL)), DIR_N)) return 0;
+		harv->Assign_Mission(MISSION_GUARD);
+		TestHarvester = harv->As_Target();
+		TestHarvesterHP = harv->Strength;
+		int n = 0;
+		for (int i = 0; i < b; i++) n += Spawn_Ant(i % 3 == 2 ? ROLE_FIRE : ROLE_WARRIOR, c) != NULL;
+		_snprintf(out, size, "ants %d at %d,%d", n, Cell_X(c), Cell_Y(c));
+		return n > 0;
+	}
+	if (!strcmp(cmd, "expect_harvester_safe")) {	// the harvester from harvester_out is unhurt and no ant is after it
+		UnitClass * harv = As_Unit(TestHarvester);
+		if (harv == NULL || harv->IsInLimbo) { _snprintf(out, size, "harvester gone"); return 0; }
+		int after = 0, ants = 0;
+		for (int i = 0; i < Units.Count(); i++) {
+			UnitClass * u = Units.Ptr(i);
+			if (!Is_Ant(u)) continue;
+			ants++;
+			if (u->TarCom == TestHarvester || u->NavCom == TestHarvester) after++;
+		}
+		_snprintf(out, size, "hp %d of %d, ants %d, after it %d", (int)harv->Strength, TestHarvesterHP, ants, after);
+		return harv->Strength >= TestHarvesterHP && after == 0;
+	}
 	if (!strcmp(cmd, "expect_base")) {				// complete base, powered, with a harvester
 		HouseClass * h = House_Of(Run.Players[a]);
 		int n = 0, harvesters = 0;
@@ -3403,6 +3657,48 @@ extern "C" __declspec(dllexport) int __cdecl ANTPOC_Test_Command(const char * cm
 	}
 	if (!strcmp(cmd, "clearpending")) { memset(Run.Pending, 0, sizeof(Run.Pending)); return 1; }
 	if (!strcmp(cmd, "setup")) { Start_Setup(); return 1; }
+	if (!strcmp(cmd, "briefing")) { Start_Briefing(); return 1; }
+	if (!strcmp(cmd, "defence")) {				// defence P N: a pillbox for player P, N cells east of their yard, selected by them alone
+		HouseClass * h = House_Of(Run.Players[a]);
+		CELL at = Home_Cell(Run.Players[a].House);
+		BuildingClass * built = NULL;
+		for (int r = 0; r < 10 && built == NULL; r++) for (int dy = -r; dy <= r && built == NULL; dy++) {
+			BuildingClass * nb = new BuildingClass(STRUCT_PILLBOX, h->Class->House);
+			if (nb == NULL) return 0;
+			if (nb->Unlimbo(Cell_Coord(XY_Cell(Cell_X(at) + b + r, Cell_Y(at) + dy)))) built = nb;
+			else delete nb;
+		}
+		if (built == NULL) return 0;
+		TestDefence = built->As_Target();
+		HouseClass * was = PlayerPtr;
+		PlayerPtr = h;
+		for (int i = 0; i < Buildings.Count(); i++) if (Buildings.Ptr(i)->House == h && Buildings.Ptr(i)->Is_Selected_By_Player(h)) Buildings.Ptr(i)->Unselect();
+		built->Select();
+		PlayerPtr = was;
+		return Selected_Defence(Run.Players[a]) == built;
+	}
+	if (!strcmp(cmd, "shop")) { TestPick = HUD_SHOP + a; return 1; }
+	if (!strcmp(cmd, "buydef")) return Pick_Card(House_Of(Run.Players[a]), CARD_ID_BASE + CARD_DEFENCE);
+	if (!strcmp(cmd, "expect_defcard")) {		// whether player a is offered the sidebar card
+		int ids[MAX_SIDEBAR_CARDS], n = Offered_Cards(House_Of(Run.Players[a]), ids), has = 0;
+		for (int i = 0; i < n; i++) has |= ids[i] == CARD_ID_BASE + CARD_DEFENCE;
+		return has == b;
+	}
+	if (!strcmp(cmd, "expect_deflevel")) {		// a: level of the test pillbox, with its delay between shots and the damage it deals
+		BuildingClass * bb = As_Building(TestDefence);
+		int lv = bb ? Defence_Level(bb) : -1, rd = bb ? Rearm(bb, 30) : -1, dd = bb ? Defence_Damage(bb, 100) : -1;
+		_snprintf(out, size, "level %d rearm %d damage %d money %ld", lv, rd, dd, bb ? bb->House->Available_Money() : -1L);
+		return lv == a && rd == (lv >= 2 ? 20 : 30) && dd == (lv >= 3 ? 150 : 100);
+	}
+	if (!strcmp(cmd, "expect_shop")) {
+		HudView sv; memset(&sv, 0, sizeof(sv));
+		BuildingClass * bb = As_Building(TestDefence);
+		if (bb != NULL) Fill_Defence_Shop(sv, bb);
+		_snprintf(out, size, "%s | %s | %s $%d", sv.ShopTitle, sv.ShopNote, sv.ShopItem[0], sv.ShopCost[0]);
+		return sv.ShopCount > 0;
+	}
+	if (!strcmp(cmd, "expect_briefing")) return Run.Players[a].OfferKind == OFFER_BRIEFING && Run.Players[a].OfferCount > 0;
+	if (!strcmp(cmd, "expect_lull_after")) return Run.PhaseEnd >= TestMark + FIRST_LULL_SECONDS * Second;
 	if (!strcmp(cmd, "theme")) { Run.NextTheme = a; return 1; }
 	if (!strcmp(cmd, "plan")) { Plan_Next_Wave(); return Run.NextTheme; }
 	if (!strcmp(cmd, "pending")) return Run.Pending[a];

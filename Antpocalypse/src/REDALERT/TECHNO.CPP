@@ -1635,6 +1635,14 @@ bool TechnoClass::Evaluate_Object(ThreatType method, int mask, int range, Techno
 	}
 
 	/*
+	**	ANTPOC: ants leave harvesters alone.
+	*/
+	if (otype == RTTI_UNIT && Antpoc::Ant_Ignores(this, object)) {
+		BEnd(BENCH_EVAL_OBJECT);
+		return(false);
+	}
+
+	/*
 	**	Special case so that SAM site doesn't fire on aircraft that are landed.
 	*/
 	if (otype == RTTI_AIRCRAFT && What_Am_I() == RTTI_BUILDING && *((BuildingClass *)this) == STRUCT_SAM) {
@@ -3016,7 +3024,7 @@ int TechnoClass::Rearm_Delay(bool second, int which) const
 
 	WeaponTypeClass const * weapon = (which == 0) ? Techno_Type_Class()->PrimaryWeapon : Techno_Type_Class()->SecondaryWeapon;
 	if (second && weapon != NULL) {
-		return(weapon->ROF * House->ROFBias);
+		return(Antpoc::Rearm(this, weapon->ROF * House->ROFBias));	// ANTPOC: defence levels
 	}
 	return(3);
 }
@@ -4025,7 +4033,7 @@ ResultType TechnoClass::Take_Damage(int & damage, int distance, WarheadType warh
 	*/
 	if (!forced && damage > 0) {
 		if (Antpoc::Active()) {
-			damage = Antpoc::Scale_Damage(this, damage, warhead);
+			damage = Antpoc::Scale_Damage(this, damage, warhead, source);
 		} else {
 			damage = damage * ArmorBias * House->ArmorBias;
 		}

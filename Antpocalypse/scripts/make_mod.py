@@ -25,7 +25,7 @@ ICONS = {
     'AP_PROFITS': 'OreTruck', 'AP_CHAIN': 'TeslaCoil', 'AP_BURN': 'FlameTower', 'AP_WARMACH': 'HeavyTank', 'AP_BOUNTY': 'Spy',
     'AP_LASTST': 'IronCurtain', 'AP_FORTRESS': 'ConcreteWall', 'AP_DEASY': 'RifleInfantry', 'AP_DNORM': 'MediumTank', 'AP_DHARD': 'TeslaTank',
     'AP_DDAILY': 'GpsSatellite', 'AP_CTANYA': 'Tanya', 'AP_CVOLKOV': 'Grenadier', 'AP_CMECH': 'Mechanic', 'AP_REROLL': 'Chronosphere',
-    'AP_ABILITY': 'AtomBomb', 'AP_PARA': 'Paratroopers', 'AP_DROP': 'Chinook',
+    'AP_ABILITY': 'AtomBomb', 'AP_PARA': 'Paratroopers', 'AP_DROP': 'Chinook', 'AP_BRIEF': 'RadarDome', 'AP_DEFLVL': 'Pillbox',
 }
 
 def cards():
