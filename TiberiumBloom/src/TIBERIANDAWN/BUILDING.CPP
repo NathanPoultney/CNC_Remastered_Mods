@@ -1097,7 +1097,7 @@ void BuildingClass::AI(void)
 		if ((Frame % 15) == 0) {
 			IsWrenchVisible = (IsWrenchVisible == false);
 			Mark(MARK_CHANGE);
-			int cost = Class->Repair_Cost();
+			int cost = Bloom::Repair_Cost(this, Class->Repair_Cost());		// BLOOM: Rapid Response
 			int step = Class->Repair_Step();
 
 			/*

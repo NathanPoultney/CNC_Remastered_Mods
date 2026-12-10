@@ -24,6 +24,11 @@ void Load_State(unsigned char const * buffer, int size);
 int Rearm(class TechnoClass const * shooter, int delay);		// upgraded defences fire faster
 int Defence_Damage(class TechnoClass const * source, int damage);	// and hit harder
 int Hero_Damage(class TechnoClass const * target, class TechnoClass const * source, WarheadType warhead, int damage);
+bool Ignores(class TechnoClass const * attacker, class ObjectClass const * object);	// Visceroids leave harvesters alone: no targeting, no damage
+int Blast_Damage(class TechnoClass const * target, class TechnoClass const * source, int damage);	// Chain Reaction
+bool Toxic_Immune(class TechnoClass const * soldier);	// Toxic Immunity: no harm from walking through Tiberium
+int Repair_Cost(class TechnoClass const * building, int cost);	// Rapid Response: free repairs
+void On_Air_Strike(class HouseClass * house, CELL cell);	// Defoliant Run
 
 }
 

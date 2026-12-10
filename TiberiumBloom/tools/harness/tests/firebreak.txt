@@ -1,0 +1,12 @@
+# args: --frames 2400
+# Firebreak: the same ring of walls as walls.txt, but the Tiberium never eats it.
+1 god 1
+2 noxp 1
+10 give 46
+60 wallring 11 0
+61 fieldnear 12
+62 setbloom 3
+63 bloom
+70 expect_sources 1
+71 fieldnear 12
+2000 expect_nobites

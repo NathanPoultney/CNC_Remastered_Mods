@@ -1343,6 +1343,7 @@ bool TechnoClass::Evaluate_Object(ThreatType method, int mask, int range, Techno
 	**	object is a friend.
 	*/
 	if (House->Is_Ally(object)) return(false);
+	if (Bloom::Ignores(this, object)) return(false);		// BLOOM: Visceroids leave harvesters alone
 
 	/*
 	**	If the object is farther away than allowed, bail.
@@ -2223,6 +2224,7 @@ void TechnoClass::Assign_Target(TARGET target)
 			if (object && (object->IsActive == false || object->Strength == 0)) {
 				target = TARGET_NONE;
 			}
+			if (object && Bloom::Ignores(this, object)) target = TARGET_NONE;	// BLOOM: Visceroids leave harvesters alone
 		}
 	}
 
@@ -3011,6 +3013,7 @@ ResultType TechnoClass::Take_Damage(int & damage, int distance, WarheadType warh
 		damage = Bloom::Scale_Damage(this, damage);		// BLOOM: reinforced silos
 		damage = Bloom::Hero_Damage(this, source, warhead, damage);	// BLOOM: the Commando's rifle
 		damage = Bloom::Defence_Damage(source, damage);				// BLOOM: level 3 defences
+		damage = Bloom::Blast_Damage(this, source, damage);			// BLOOM: Chain Reaction
 	}
 
 	ResultType result = ObjectClass::Take_Damage(damage, distance, warhead, source);

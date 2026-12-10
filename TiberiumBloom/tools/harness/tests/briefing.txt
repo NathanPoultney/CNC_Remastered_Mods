@@ -1,0 +1,17 @@
+# args: --frames 120
+# The mission objective comes up first and holds the game until it is closed, then the difficulty choice follows.
+1 god 1
+0 hud 1
+10 expect_setup 0 4
+10 expect_briefing 5
+12 expect_paused 1
+14 pick 0
+16 expect_setup 0 4
+20 close
+22 expect_setup 0 1
+22 expect_offer 4
+24 pick 1
+26 expect_setup 0 2
+28 pick 0
+30 expect_setup 2 0
+30 expect_economy 0 1

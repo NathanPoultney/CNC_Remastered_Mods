@@ -1,6 +1,8 @@
 # args: --frames 400
 0 waitsetup 1
 100 hud 1
+102 expect_setup 0 4
+103 close
 104 expect_setup 0 1
 110 pick 1
 114 expect_setup 0 2

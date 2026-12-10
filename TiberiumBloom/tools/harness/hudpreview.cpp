@@ -60,6 +60,11 @@ int main(int argc, char ** argv)
 	Card(v.Cards[1], "B_COMPLEX", "Complex Economy", "Purity, heat and building upgrades", "Purity, refinery heat, building upgrades, linked silos and overflow. Economy cards and the market stay.", 5);
 	ok &= render(&v, argv[2], (p + "_setup.bmp").c_str(), 1920, 1080, -1, -1);
 	ok &= render(&v, argv[2], (p + "_setup43.bmp").c_str(), 1280, 960, -1, -1);
+	{ HudView br = v; br.CardCount = 0; br.BriefingActive = 1; strcpy(br.Title, "MISSION OBJECTIVE");
+	  const char * text[] = {"Tiberium blooms from blossom trees and spreads toward", "your base. Visceroids hatch from dense fields. Survive", "as many blooms as you can and keep the Tiberium back.", "You lose when your base is destroyed. Clear Tiberium", "and kill Visceroids to level up and pick cards."};
+	  for (int i = 0; i < 5; i++) strcpy(br.Lines[br.LineCount++], text[i]);
+	  ok &= render(&br, argv[2], (p + "_briefing.bmp").c_str(), 1920, 1080, -1, -1);
+	  ok &= render(&br, argv[2], (p + "_briefing43.bmp").c_str(), 1280, 960, HUD_CLOSE, -1); }
 	v.CardCount = 0; v.SummaryActive = 1; strcpy(v.Title, "RUN OVER: WAVE 12");
 	const char * lines[] = {"Veteran", "Survived 14:32", "Level 9", "312 ants killed, 48 by your Commander", "2 Queens, 1 nests destroyed", "3 objectives completed"};
 	for (int i = 0; i < 6; i++) strcpy(v.Lines[v.LineCount++], lines[i]);

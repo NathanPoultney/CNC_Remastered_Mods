@@ -119,6 +119,9 @@ struct Layout { int W, H, Unit; RECT StripRect, PanelRect, BannerRect, ShopRect,
 
 static int Strip_Rows(const HudView & v) { return (v.WaveNote[0] != 0) + (v.Objective[0] != 0) + (v.Curse[0] != 0) + (v.Field[0] != 0) + (v.NestLine[0] != 0) + (v.Banked[0] != 0) + 1; }	// 1 = the power line
 
+// A page of text with one button (the run summary, the mission objective) instead of cards.
+static bool Page(const HudView & v) { return v.SummaryActive || v.BriefingActive; }
+
 static Layout Make_Layout(int w, int h, const HudView & v)
 {
 	Layout l;
@@ -147,8 +150,9 @@ static Layout Make_Layout(int w, int h, const HudView & v)
 	bool buttons = v.RerollCost > 0 || v.BanishCost > 0;
 	int pw = n * cw + (n + 1) * gap, ph = ch + 13 * u + (buttons ? 8 * u : 0);
 	if (v.SummaryActive) { pw = 92 * u; ph = 72 * u; }
+	if (v.BriefingActive) { pw = 92 * u; ph = 22 * u + (v.LineCount < 8 ? v.LineCount : 8) * 7 * u / 2; }
 	int area = w - sidebar;
-	if (pw > area && !v.SummaryActive) { cw = (area - (n + 1) * gap) / n; pw = n * cw + (n + 1) * gap; }
+	if (pw > area && !Page(v)) { cw = (area - (n + 1) * gap) / n; pw = n * cw + (n + 1) * gap; }
 	if (pw > area) pw = area;
 	int px = (area - pw) / 2, py = (h - ph) / 2;
 	// Never cover the strip: move aside if there is room, otherwise below it.
@@ -164,7 +168,7 @@ static Layout Make_Layout(int w, int h, const HudView & v)
 		if (v.BanishCost > 0) SetRect(&l.Banish[i], x, 8 * u + ch + u, x + cw, 8 * u + ch + 4 * u);
 	}
 	if (v.RerollCost > 0) SetRect(&l.Reroll, pw / 2 - 16 * u, 8 * u + ch + 5 * u, pw / 2 + 16 * u, 8 * u + ch + 8 * u + u / 2);
-	if (v.SummaryActive) SetRect(&l.Close, pw / 2 - 12 * u, ph - 7 * u, pw / 2 + 12 * u, ph - 3 * u);
+	if (Page(v)) SetRect(&l.Close, pw / 2 - 12 * u, ph - 7 * u, pw / 2 + 12 * u, ph - 3 * u);
 
 	// The building shop sits under the strip while a refinery or silo is selected.
 	if (v.ShopTitle[0]) {
@@ -489,6 +493,15 @@ static void Draw_Summary(HDC dc, const Layout & l, const HudView & v, int hover,
 	Button(dc, l.Close, "Close  [ Enter ]", u, ready, hover == HUD_CLOSE);
 }
 
+static void Draw_Briefing(HDC dc, const Layout & l, const HudView & v, int hover, bool ready)
+{
+	int w = l.PanelRect.right - l.PanelRect.left, h = l.PanelRect.bottom - l.PanelRect.top, u = l.Unit;
+	int y = 9 * u;
+	for (int i = 0; i < v.LineCount && i < 8; i++, y += 7 * u / 2) Text(dc, v.Lines[i], 4 * u, y, w - 8 * u, 7 * u / 2, u * 5 / 2, TEXT, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+	Button(dc, l.Close, "Continue  [ Enter ]", u, ready, hover == HUD_CLOSE);
+	Text(dc, "Game paused.", 0, h - 3 * u, w, 5 * u / 2, u * 17 / 10, DIM, DT_CENTER | DT_SINGLELINE);
+}
+
 // A bar across the top with an arrow. Up is north: the camera never rotates.
 static void Draw_Banner(HDC dc, const Layout & l, const HudView & v)
 {
@@ -518,6 +531,10 @@ static void Draw_Panel(HDC dc, const Layout & l, const HudView & v, int hover, b
 	Text(dc, v.Title, 0, u, w, 5 * u, u * 3, GOLD, DT_CENTER | DT_VCENTER | DT_SINGLELINE, FW_BOLD);
 	if (v.SummaryActive) {
 		Draw_Summary(dc, l, v, hover, ready);
+		return;
+	}
+	if (v.BriefingActive) {
+		Draw_Briefing(dc, l, v, hover, ready);
 		return;
 	}
 
@@ -591,7 +608,7 @@ static int Card_At(int x, int y)
 	HudView v = Snapshot();
 	Layout l = Make_Layout(g.right - g.left, g.bottom - g.top, v);
 	POINT p = {x, y};
-	if (v.SummaryActive) return PtInRect(&l.Close, p) ? HUD_CLOSE : -1;
+	if (Page(v)) return PtInRect(&l.Close, p) ? HUD_CLOSE : -1;
 	for (int i = 0; i < v.CardCount && i < 4; i++) {
 		if (PtInRect(&l.Cards[i], p)) return i;
 		if (v.BanishCost > 0 && PtInRect(&l.Banish[i], p)) return HUD_BANISH + i;
@@ -889,7 +906,7 @@ static DWORD WINAPI Thread(LPVOID module)
 				at.x -= g.left + l.StripRect.left;
 				at.y -= g.top + l.StripRect.top;
 				for (int i = 0; i < v.BuffCount && i < 40; i++) if (PtInRect(&l.Buffs[i], at)) buff = i;
-				bool cards_up = v.OfferSerial != 0 && (v.CardCount > 0 || v.SummaryActive);
+				bool cards_up = v.OfferSerial != 0 && (v.CardCount > 0 || Page(v));
 				for (int i = 0; v.ShopTitle[0] && !cards_up && i < v.ShopCount && i < 3; i++) if (PtInRect(&l.Shop[i], in_shop) && Tip_Buff(v, TIP_SHOP + i)) buff = TIP_SHOP + i;
 			}
 			if (buff >= 0) {
@@ -902,7 +919,7 @@ static DWORD WINAPI Thread(LPVOID module)
 			OffsetRect(&l.ShopRect, g.left, g.top);
 			OffsetRect(&l.MarketRect, g.left, g.top);
 		}
-		bool cards = show && v.OfferSerial != 0 && (v.CardCount > 0 || v.SummaryActive);
+		bool cards = show && v.OfferSerial != 0 && (v.CardCount > 0 || Page(v));
 		if (cards && v.OfferSerial != ShownSerial) { ShownSerial = v.OfferSerial; ShownAt = now; Hover = Pressed = -1; }
 		bool was_ready = Ready;
 		Ready = cards && now - ShownAt >= INPUT_DELAY;
@@ -933,13 +950,14 @@ static DWORD WINAPI Thread(LPVOID module)
 		for (int i = 0; i < 4; i++) {
 			bool pressed = cards && focused && ((GetAsyncKeyState('1' + i) | GetAsyncKeyState(VK_NUMPAD1 + i)) & 0x8000) != 0;
 			if (pressed && !down[i] && Ready && i < v.CardCount) Pick(i);		// a key held since before the delay ended does not count
+			if (pressed && !down[i] && Ready && i == 0 && v.BriefingActive) Pick(HUD_CLOSE);
 			down[i] = pressed;
 		}
 		bool reroll = cards && focused && (GetAsyncKeyState('R') & 0x8000) != 0;
 		if (reroll && !down[4] && Ready && v.RerollCost > 0) Pick(HUD_REROLL);
 		down[4] = reroll;
 		bool enter = cards && focused && (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0;
-		if (enter && !down[5] && Ready && v.SummaryActive) Pick(HUD_CLOSE);
+		if (enter && !down[5] && Ready && Page(v)) Pick(HUD_CLOSE);
 		down[5] = enter;
 		// The Commander's power key, the one left of 1 on most keyboards, works whenever the match is running.
 		bool power = show && !cards && focused && talking && (GetAsyncKeyState(VK_OEM_3) & 0x8000) != 0;
@@ -1032,7 +1050,7 @@ extern "C" __declspec(dllexport) int __cdecl Hud_Render(const HudView * v, const
 		SetViewportOrgEx(dc, l.BannerRect.left, l.BannerRect.top, NULL);
 		Draw_Banner(dc, l, *v);
 	}
-	if (v->CardCount > 0 || v->SummaryActive) {
+	if (v->CardCount > 0 || Page(*v)) {
 		SetViewportOrgEx(dc, l.PanelRect.left, l.PanelRect.top, NULL);
 		Draw_Panel(dc, l, *v, hover, hover >= 0);
 	}
@@ -1040,7 +1058,7 @@ extern "C" __declspec(dllexport) int __cdecl Hud_Render(const HudView * v, const
 		SetViewportOrgEx(dc, l.ShopRect.left, l.ShopRect.top, NULL);
 		Draw_Shop(dc, l, *v, hover);
 	}
-	if (v->MarketCount > 0 && v->CardCount == 0 && !v->SummaryActive) {
+	if (v->MarketCount > 0 && v->CardCount == 0 && !Page(*v)) {
 		SetViewportOrgEx(dc, l.MarketRect.left, l.MarketRect.top, NULL);
 		Draw_Market(dc, l, *v, hover);
 	}

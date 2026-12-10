@@ -1,0 +1,16 @@
+# args: --frames 1300
+# Visceroids never target or hurt a harvester: not when hunting, not when told to attack it, not when Volatile ones burst beside it.
+# Then, with the rule switched off, the same blast and the same Visceroids do hurt it, so the checks mean something.
+2 mutate 2
+4 expect_mutations 1
+10 harvbait 4
+600 expect_harv_safe 1
+602 harvbait 4 1
+604 burstnear
+606 expect_harv_safe 1
+610 ignoreoff 1
+612 harvbait 4 1
+614 burstnear
+616 expect_harv_safe 0
+618 harvbait 4
+1250 expect_harv_safe 0
