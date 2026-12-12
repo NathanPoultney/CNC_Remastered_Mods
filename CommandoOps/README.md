@@ -1,5 +1,11 @@
 # Mercenary: Playground of Tiberium
 
+**EA has not endorsed and does not support this product.**
+
+Version 1.0, on the Steam Workshop ([mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3854713063) and [map](https://steamcommunity.com/sharedfiles/filedetails/?id=3854713093)) and the [releases page](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases). More on the [mod page](https://5yearsnow.com/mods/command-and-conquer-remastered/mercenary/).
+
+> **Turn this mod off to play anything else.** While it is on, the normal Tiberian Dawn maps and campaign don't load properly.
+
 An action RPG for Tiberian Dawn Remastered: you are the Commando on a big map you do not own, hunting down the other
 side's officers. The working folder is still called CommandoOps. There are two maps: **the war** (the game itself) and
 the **controls test** (an arena for trying the controls).
