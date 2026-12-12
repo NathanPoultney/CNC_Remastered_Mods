@@ -136,7 +136,8 @@ your standing with your side.
 The hotbar along the bottom shows the weapon and its reload, grenades left (4, refilled when the Commando comes back)
 and cash. Every enemy killed pays a $100 bounty.
 
-Accuracy falls off with distance: the pistol hits 97% out to the usual infantry range of two cells, down to 70% at its
+A crosshair anywhere on an enemy's picture, head included, aims at him. A hit always does its full damage, however fast he is
+walking, and a miss flies past him. Accuracy falls off with distance: the pistol hits 97% out to the usual infantry range of two cells, down to 70% at its
 full range of nine. Sniper rifles barely fall off, machine guns most. Firing on the move costs 10%. Enemy fire at the
 Commando follows the same rules. Every ranged enemy reaches further than in the original game: infantry 3.5 times (flamethrowers and chem troopers keep their own reach),
 vehicles twice and buildings 1.5 times. Enemies only fire with a clear line of sight. The Commando has 200 health (`Health`), takes 35% damage, gets back

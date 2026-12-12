@@ -142,6 +142,8 @@ static bool Prone;					// C: lying down; steadier aim, a slow crawl
 static int HeroVX, HeroVY;			// the Commando's speed, 1/16ths of a lepton a frame: eases up and down
 
 #ifdef OPS_TEST
+static bool TestFollow, TestSure;				// test builds: aim stays on TestVictim, TestFollowY below his middle; no roll misses
+static int TestFollowY;
 static int TestKeys, TestAimX, TestAimY;		// test builds: keys and a map offset to aim at
 #endif
 
@@ -196,7 +198,8 @@ void Read_Scenario(char const * ini_buffer)
 #ifdef OPS_TEST
 	if (const char * fixed = getenv("OPS_SEED")) RollState = strtoul(fixed, NULL, 10) | 1;
 	for (int i = 0; i < 16; i++) Roll(0, 1);		// a small seed starts with small numbers
-	TestKeys = TestAimX = TestAimY = 0;
+	TestKeys = TestAimX = TestAimY = TestFollowY = 0;
+	TestFollow = TestSure = false;
 #endif
 	char value[16] = "";
 	if (ini_buffer != NULL) WWGetPrivateProfileString("CommandoOps", "Version", "", value, sizeof(value), (char *)ini_buffer);
@@ -566,6 +569,7 @@ static void Move_Hero(void)
 ** when the game misses a click (the cursor over its top bar, say).
 */
 static int AnchorPX, AnchorPY;		// the cursor pixel of the latest click
+static int OddK16;					// the last sample far from the scale in use
 static int AnchorRX, AnchorRY;		// its spot on the map, less the camera centre, leptons
 
 // The camera centre the game is showing, as last sent; 0 when the camera is free (the player moves it).
@@ -601,9 +605,16 @@ static void View_Learn(int px, int py, COORDINATE world, COORDINATE cam, int wid
 	if (ViewAnchored) {
 		double dpx = px - AnchorPX, dpy = py - AnchorPY, drx = rx - AnchorRX, dry = ry - AnchorRY;
 		double dp = sqrt(dpx * dpx + dpy * dpy), dr = sqrt(drx * drx + dry * dry);
-		if (dp >= 40 && dpx * drx + dpy * dry > 0) {
+		// One odd sample (the mouse or the camera moving fast) must not bend the scale: it is eased toward close
+		// samples, and only thrown out for a very different one when two in a row agree (the wheel zoomed).
+		if (dp >= 120 && dpx * drx + dpy * dry > 0.95 * dp * dr) {
 			int k16 = (int)(dr * 16 / dp + 0.5);
-			if (k16 >= 16 && k16 <= 16 * 64) ViewK16 = ViewK16 ? (ViewK16 + k16) / 2 : k16;
+			if (k16 >= 16 && k16 <= 16 * 64) {
+				if (ViewK16 == 0) ViewK16 = k16;
+				else if (abs(k16 - ViewK16) * 10 <= ViewK16) ViewK16 = (ViewK16 * 3 + k16 + 2) / 4;
+				else if (OddK16 != 0 && abs(k16 - OddK16) * 10 <= OddK16) { ViewK16 = k16; OddK16 = 0; }
+				else OddK16 = k16;
+			}
 		}
 	}
 	AnchorPX = px; AnchorPY = py; AnchorRX = rx; AnchorRY = ry;
@@ -622,12 +633,25 @@ static bool View_Point(int px, int py, COORDINATE cam, COORDINATE & at, int widt
 	return true;
 }
 
+static bool Aim_Cursor(COORDINATE & at)
+{
+	if (Input.Width <= 0 || !View_Point(Input.CursorX, Input.CursorY, View_Centre(), at, Input.Width, Input.Height)) return false;
+	AimLearned = true;
+	return true;
+}
+
 // Where the Commando aims when the game has not reported a click: the spot under the cursor if the mod has learned
 // the view, otherwise along the line from him toward the cursor, taking him to be mid-screen.
 static bool Aim_Point(COORDINATE & at)
 {
 	COORDINATE from = Body()->Center_Coord();
 #ifdef OPS_TEST
+	if (TestFollow) {
+		ObjectClass * v = As_Object(TestVictim);
+		if (v == NULL || !v->IsActive) return false;
+		at = XY_Coord(Coord_X(v->Center_Coord()), Coord_Y(v->Center_Coord()) + TestFollowY);
+		return true;
+	}
 	at = XY_Coord(Coord_X(from) + TestAimX, Coord_Y(from) + TestAimY);
 	return TestAimX != 0 || TestAimY != 0;
 #else
@@ -674,6 +698,9 @@ static int Accuracy_At(Accuracy a, int near_range, int full_range, int dist, boo
 // The gun in the Commando's hands at this distance.
 static int Hit_Chance(int dist)
 {
+#ifdef OPS_TEST
+	if (TestSure) return 100;
+#endif
 	Gun const & g = Held_Gun();
 	int near_range = max(g.NearRange, 0x0100);
 	int chance = g.Near;
@@ -715,8 +742,10 @@ TARGET Aim(TechnoClass const * shooter, TARGET target, WeaponType weapon)
 
 
 // What a shot from 'from' toward 'to' hits first: a soldier or vehicle, a building, a wall or tree, or nothing.
-static TARGET Trace(COORDINATE from, COORDINATE to)
+static COORDINATE TraceMissed;			// where the first soldier or vehicle a shot was rolled for and missed stands; 0 for none
+static TARGET Trace(COORDINATE from, COORDINATE to, bool people = true)
 {
+	if (people) TraceMissed = 0;
 	ObjectClass * Passed[8];		// each soldier on the line gets one roll, however many steps he spans
 	int passed = 0;
 	CELL first = Coord_Cell(from);
@@ -728,7 +757,7 @@ static TARGET Trace(COORDINATE from, COORDINATE to)
 		if (!Map.In_Radar(c)) return ::As_Target(c);
 		// Anyone close to the line, in this cell or the ones round it: a line near a cell's edge passes soldiers
 		// and vehicles standing just over it.
-		for (int ny = -1; ny <= 1; ny++) {
+		for (int ny = -1; people && ny <= 1; ny++) {
 			for (int nx = -1; nx <= 1; nx++) {
 				CELL n = XY_Cell(Cell_X(c) + nx, Cell_Y(c) + ny);
 				if (!Map.In_Radar(n)) continue;
@@ -743,6 +772,7 @@ static TARGET Trace(COORDINATE from, COORDINATE to)
 					LastChance = Hit_Chance(Distance(from, o->Center_Coord()));
 					if (Roll(1, 100) <= LastChance) return o->As_Target();
 					Misses++;
+					if (TraceMissed == 0) TraceMissed = o->Center_Coord();
 				}
 			}
 		}
@@ -794,6 +824,30 @@ static bool Hostile(TechnoClass const * t)
 {
 	HouseClass * p = Player();
 	return t != NULL && t != Hero && p != NULL && t->House != p && !p->Is_Ally(t->House->Class->House);
+}
+
+/*
+** The enemy whose picture is under the aim point. A soldier is drawn standing up from his spot on the map, so a
+** crosshair on his head is well north of it: the shot goes for the man, not for the ground behind him.
+*/
+static void Aim_At_Body(COORDINATE & at)
+{
+	int best = 0x7FFF;
+	COORDINATE found = 0;
+	HouseClass * p = Player();
+	for (int i = 0; i < Infantry.Count() + Units.Count(); i++) {
+		bool man = i < Infantry.Count();
+		TechnoClass * t = man ? (TechnoClass *)Infantry.Ptr(i) : (TechnoClass *)Units.Ptr(i - Infantry.Count());
+		if (!t->IsActive || t->IsInLimbo || t->Strength <= 0 || !Hostile(t)) continue;
+		COORDINATE c = t->Center_Coord();
+		int dx = abs(Coord_X(at) - Coord_X(c)), dy = Coord_Y(at) - Coord_Y(c);
+		int wide = man ? 0x70 : 0xA0, up = man ? 0xC0 : 0xA0, down = man ? 0x60 : 0xA0;
+		if (dx > wide || dy < -up || dy > down) continue;
+		if (!Map[Coord_Cell(c)].Is_Mapped(p)) continue;		// in the dark: he can't see who he is pointing at
+		int d = dx + abs(dy);
+		if (d < best) { best = d; found = c; }
+	}
+	if (found != 0) at = found;
 }
 
 /*
@@ -898,9 +952,17 @@ static void Fire(COORDINATE at)
 	}
 	COORDINATE from = Hero->Center_Coord();
 	Gun const & g = Held_Gun();
+	Aim_At_Body(at);
 	COORDINATE end = Along(from, at, g.Range, Tune.Spread ? Roll(-Tune.Spread, Tune.Spread) : 0);	// flies until it hits something
 	DirType dir = Direction256(from, end);
 	TARGET hit = Trace(from, end);
+	if (TraceMissed != 0 && Is_Target_Cell(hit)) {		// a miss goes past him, not through him
+		double wide = atan(0xC0 / (double)max(0x0080, Distance(from, TraceMissed))) * 128.0 / 3.14159265358979;
+		int turn = max(1, (int)(wide + 0.5));
+		end = Along(from, TraceMissed, g.Range, Roll(0, 1) ? turn : -turn);
+		dir = Direction256(from, end);
+		hit = Trace(from, end, false);
+	}
 	AimDir = dir;
 	BulletClass * bullet = new BulletClass(BULLET_TRACER);
 	if (bullet == NULL) return;
@@ -971,7 +1033,10 @@ bool Mouse(int input_event, COORDINATE where)
 			Clicks++;
 			if (where != 0) {
 				ClickAt = where; ClickFrame = Frame; ClicksSeen = true;
-				if (Input.Width > 0) View_Learn(Input.CursorX, Input.CursorY, where, View_Centre(), Input.Width, Input.Height);
+				OpsInput now = Input;			// the click's own pixel, as it is right now: the frame's copy can be a frame old
+				now.Size = sizeof(now);
+				if (HudInput != NULL && (!HudInput(&now) || now.Width <= 0)) now = Input;
+				if (now.Width > 0 && !now.MouseFree) View_Learn(now.ClickX, now.ClickY, where, View_Centre(), now.Width, now.Height);
 			}
 			if (Hero_Alive() && where != 0 && !Hud_Running() && Frame >= NextShot) { Fire(where); NextShot = Frame + Held_Gun().Rate; }	// no overlay: fire where clicked
 			return true;
@@ -1191,6 +1256,8 @@ static bool Aim(COORDINATE & at, bool & exact)
 {
 	exact = false;
 	AimLearned = false;
+	// The latest click pins the view; the cursor has moved on since, so aim where it is now, not where it was.
+	if (Aim_Cursor(at)) { exact = true; return true; }
 	if (ClicksSeen && Frame - ClickFrame <= 4 && ClickAt != 0 && Distance(Body()->Center_Coord(), ClickAt) >= 0x0020) {
 		at = ClickAt;
 		exact = true;
@@ -1648,6 +1715,20 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		TechnoClass * t = Put(foe, "E1", XY_Cell(a, b), MISSION_SLEEP);
 		TestVictim = t != NULL ? t->As_Target() : TARGET_NONE;
 		return t != NULL;
+	}
+	if (!strcmp(cmd, "sure")) { TestSure = a != 0; return 1; }		// sure 1: every shot that is on target passes its hit roll
+	if (!strcmp(cmd, "follow")) { TestFollow = true; TestFollowY = a; return 1; }	// follow DY: aim stays on the put soldier, DY leptons below his middle
+	if (!strcmp(cmd, "march")) {				// march X Y: the put soldier walks there
+		InfantryClass * t = (InfantryClass *)Alive(TestVictim);
+		if (t == NULL) return 0;
+		t->Assign_Mission(MISSION_MOVE);
+		t->Assign_Destination(::As_Target(XY_Cell(a, b)));
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_hurt_soldier")) {
+		TechnoClass * t = Alive(TestVictim);
+		_snprintf(out, size, "strength=%d hits=%d misses=%d", t != NULL ? t->Strength : 0, Hits, Misses);
+		return t == NULL || t->Strength < t->Techno_Type_Class()->MaxStrength;
 	}
 	if (!strcmp(cmd, "expect_flamed")) { bool dead = TestVictim != TARGET_NONE && Alive(TestVictim) == NULL; _snprintf(out, size, "victim dead=%d", dead); return dead; }
 	if (!strcmp(cmd, "expect_hurt_at")) {		// expect_hurt_at X Y: the unit on that cell is hurt (or gone)

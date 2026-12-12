@@ -643,6 +643,7 @@ static DWORD WINAPI Thread(LPVOID module)
 	static const int toggle_key[OPS_TOGGLES] = {VK_F5, VK_F6, VK_F7};
 	bool mouse_free = false, esc_was = false;
 	DWORD last_click = 0;
+	POINT clicked = {0, 0};
 	for (;;) {
 		MSG msg;
 		while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageA(&msg); }
@@ -762,8 +763,11 @@ static DWORD WINAPI Thread(LPVOID module)
 		}
 		// While firing, tap the game with a click at the cursor every 100 ms: the game works out where on the map that
 		// is and tells the mod, which swallows the click. No button is held in the game, so no selection box.
-		if (capture && have_cursor && (in.Keys & (OPS_KEY_FIRE | OPS_KEY_GRENADE)) && now - last_click >= 100) {
+		// Between shots a click now and then keeps the aim ready, so the first shot of a burst is as true as the rest.
+		bool shooting = (in.Keys & (OPS_KEY_FIRE | OPS_KEY_GRENADE)) != 0;
+		if (capture && have_cursor && !menu && (shooting || WindowFromPoint(at) == Capture) && now - last_click >= (shooting ? 100u : 250u)) {
 			last_click = now;
+			clicked.x = in.CursorX; clicked.y = in.CursorY;
 			// The game window may scale for the screen's DPI differently from this thread: read the cursor in its terms.
 			POINT c = at;
 			typedef void * (WINAPI * GetWinDpi)(HWND);
@@ -779,6 +783,7 @@ static DWORD WINAPI Thread(LPVOID module)
 		}
 
 		EnterCriticalSection(&Lock);
+		in.ClickX = clicked.x; in.ClickY = clicked.y;
 		in.MenuClick = MenuClick;
 		in.MenuClicks = MenuClicks;
 		Latest = in;

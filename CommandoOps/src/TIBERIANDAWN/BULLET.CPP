@@ -389,7 +389,7 @@ void BulletClass::AI(void)
 		case IMPACT_NORMAL:
 			Mark();
 //			IsLocked = true;
-			if (!Class->IsHigh) {
+			if (!Class->IsHigh && *this != BULLET_TRACER) {		// OPS: the mod has worked out what his rounds hit, walls included
 				CellClass * cellptr = &Map[Coord_Cell(coord)];
 				if (cellptr->Overlay != OVERLAY_NONE && OverlayTypeClass::As_Reference(cellptr->Overlay).IsHigh) {
 					forced = true;
@@ -438,6 +438,13 @@ void BulletClass::AI(void)
 				/*
 				**	Non-aircraft targets apply damage to the ground.
 				*/
+				ObjectClass * struck = (*this == BULLET_TRACER) ? As_Object(TarCom) : NULL;
+				if (struck != NULL && struck->IsActive && !struck->IsInLimbo && struck->Strength > 0) {
+					// OPS: his round hit when it was fired: full damage, wherever the target has walked to since
+					int damage = Strength;
+					Coord = struck->Center_Coord();
+					struck->Take_Damage(damage, 0, Class->Warhead, Payback);
+				} else
 				if (!Is_Target_Aircraft(TarCom) || As_Aircraft(TarCom)->In_Which_Layer() == LAYER_GROUND) {
 					Explosion_Damage(Coord, Strength, Payback, Class->Warhead);
 				} else {

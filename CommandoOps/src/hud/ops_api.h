@@ -36,6 +36,7 @@ struct OpsInput {
 	int MouseFree;				// F7: the mouse is the game's again (menus, the sidebar)
 	int AimDistance;			// cursor distance from the window centre, 1/256ths of half the window height
 	int Digits;					// bit N: digit key N (1-9) held
+	int ClickX, ClickY;			// the cursor pixel of the last click sent to the game for aiming
 	int MenuClick, MenuClicks;	// the menu row last clicked (1 = first), and how many clicks so far
 };
 

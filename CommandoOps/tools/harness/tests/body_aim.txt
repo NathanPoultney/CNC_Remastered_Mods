@@ -1,0 +1,13 @@
+# args: --ai 1 --frames 120
+# The crosshair on a soldier's head or feet, not his middle, still hits him.
+5 teleport 24 40
+6 put_soldier 30 40
+7 sure 1
+8 follow -150
+10 keys 32
+12 keys 0
+25 expect_hurt_soldier
+30 follow 60
+40 keys 32
+42 keys 0
+60 expect_shots 2 2

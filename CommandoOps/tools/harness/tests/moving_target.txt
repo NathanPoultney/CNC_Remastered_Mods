@@ -1,0 +1,10 @@
+# args: --ai 1 --frames 160
+# Every hit counts on a soldier walking across the line of fire: the round finds him where he is when it lands.
+5 teleport 24 40
+6 put_soldier 31 36
+7 sure 1
+8 march 31 46
+9 follow 0
+20 keys 32
+80 keys 0
+95 expect_flamed
