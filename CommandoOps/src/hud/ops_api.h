@@ -103,7 +103,7 @@ struct OpsView {
 	char Alt[24];				// what the right mouse button fires in this vehicle; "" for grenades
 	int AltWait, AltReload;		// seconds until it is ready, and percent of the wait still to go
 	int MapClicks;				// clicks the game has reported on the battlefield so far: one over the sidebar never is
-	// The stock market: a small SM button until opened
+	// The stock market: a small Stock Market button until opened
 	int MarketCount;			// companies listed; 0 hides the market
 	int MarketOpen;
 	int MarketProfit;			// realised profit and dividends

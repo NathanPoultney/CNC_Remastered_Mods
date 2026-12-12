@@ -1,5 +1,5 @@
 /*
-** market.inl -- the stock market's panel, drawn as in Tiberium Bloom. Shut, it is a small SM button above the stats
+** market.inl -- the stock market's panel, drawn as in Tiberium Bloom. Shut, it is a small Stock Market button above the stats
 ** panel; open, the whole table grows up from there, with the price graph under it if asked for. Included by ops_hud.cpp.
 */
 namespace Market {
@@ -30,7 +30,7 @@ static int Label(HDC dc, const char * s, int x, int y, int w, int h, int size, C
 
 /* ---------------------------------------------------------------- layout, relative to the window; its size gives the unit */
 struct Layout { int W, H, Unit; RECT MarketHead, Buy[5], Sell[5], SellAll[5], GraphBtn, Chips[5]; };
-enum { WIDE = 80, HIGH = 11 + 5 * 4 + 8, GRAPH_HIGH = 28, SHUT_WIDE = 6, SHUT_HIGH = 4 };		// units
+enum { WIDE = 80, HIGH = 11 + 5 * 4 + 8, GRAPH_HIGH = 28, SHUT_WIDE = 16, SHUT_HIGH = 4 };		// units
 
 static Layout Make_Layout(int w, int h, const OpsView & v)
 {
@@ -157,7 +157,7 @@ static void Draw_Market(HDC dc, const Layout & l, const OpsView & v, int hover)
 	if (!v.MarketOpen) {
 		int t = max(2, u / 4);
 		if (hover == OPS_MARKET_OPEN) Fill(dc, t, t, w - 2 * t, h - 2 * t, STEEL2);
-		Label(dc, "SM", 0, 0, w, h, u * 2, hover == OPS_MARKET_OPEN ? BRIGHT : GOLD, DT_CENTER | DT_VCENTER | DT_SINGLELINE, FW_BOLD);
+		Label(dc, "Stock Market", 0, 0, w, h, u * 2, hover == OPS_MARKET_OPEN ? BRIGHT : GOLD, DT_CENTER | DT_VCENTER | DT_SINGLELINE, FW_BOLD);
 		return;
 	}
 	if (hover == OPS_MARKET_OPEN) Fill(dc, max(2, u / 4), max(2, u / 4), w - 2 * max(2, u / 4), 4 * u - 2 * max(2, u / 4), STEEL2);

@@ -79,7 +79,7 @@ most once a minute).
 **The end.** When the last officer dies a victory screen shows your kills, officers, contracts, money earned, time and
 standing. Keep playing, or end the match as a win.
 
-**Stock market.** The small SM button above the stats panel opens the market, as in Tiberium Bloom, wherever the Commando
+**Stock market.** The small Stock Market button above the stats panel opens the market, as in Tiberium Bloom, wherever the Commando
 is; click the panel's heading to shrink it again. The fight goes on while it is open. Press it with the mouse: no firing over the panel.
 
 - Five companies. Buy and sell in lots of 10 shares, at most 100 of one company, 2% a trade. SELL ALL sells every share of one.

@@ -10,7 +10,7 @@
 **   Bar      click-through hotbar along the bottom: weapon and reload, grenades, cash, air support.
 **   Hint     click-through line above the hotbar: what E does here.
 **   Goals    click-through list of contracts, top left.
-**   Trade    the stock market, above the panel: a small SM button, or the whole table once clicked.
+**   Trade    the stock market, above the panel: a small Stock Market button, or the whole table once clicked.
 **   Choice   a menu in the middle of the battlefield (shops, contracts, the side to fight for); rows can be clicked.
 ** Reads W A S D, Shift, G, Q, E, T, the number keys and the mouse buttons while the game window is in front, and keeps
 ** them from the game (they are its hotkeys too) while the Commando has the mouse. It never reads the game's memory.
