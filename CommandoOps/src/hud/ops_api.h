@@ -87,6 +87,7 @@ struct OpsView {
 	int Heading;				// 0 north, 64 east (of 256); -1 hides the compass
 	int MarkerCount;
 	OpsMarker Markers[OPS_MARKERS];
+	int MapClicks;				// clicks the game has reported on the battlefield so far: one over the sidebar never is
 };
 #pragma pack(pop)
 

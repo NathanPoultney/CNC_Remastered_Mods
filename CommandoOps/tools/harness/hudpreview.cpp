@@ -24,9 +24,38 @@ static void Save(const char * file, int w, int h, void (*draw)(HDC, int, int, co
 	fclose(f);
 }
 
+// The sidebar's strip: a stray click sent from outside it changes nothing, the player's own click that reaches the map
+// opens it, answered clicks keep it, one left unanswered hands it back.
+static bool Strip_Check(void)
+{
+	DWORD t = 100000;
+	LastPost = t;
+	Sidebar_Watch(false, true, 5, t);
+	Sidebar_Watch(true, true, 5, t += 20);
+	Sidebar_Watch(true, true, 6, t += 60);
+	if (Wide) return false;
+	Sidebar_Watch(true, true, 6, t += 2000);
+	if (Wide) return false;
+	Sidebar_Watch(true, true, 7, t += 20);
+	if (!Wide) return false;
+	int clicks = 7;
+	for (int i = 0; i < 50; i++) {
+		StripAsked = LastPost = t; StripCount = clicks;
+		Sidebar_Watch(true, true, clicks, t += 60);
+		Sidebar_Watch(true, true, ++clicks, t += 60);
+		if (!Wide || StripAsked != 0) return false;
+	}
+	StripAsked = LastPost = t; StripCount = clicks;
+	Sidebar_Watch(true, true, clicks, t += 500);
+	if (!Wide) return false;
+	Sidebar_Watch(true, true, clicks, t += 200);
+	return !Wide;
+}
+
 int main(int argc, char ** argv)
 {
 	RECT g = {0, 0, argc > 1 ? atoi(argv[1]) : 1920, argc > 2 ? atoi(argv[2]) : 1080};
+	printf("sidebar strip: %s\n", Strip_Check() ? "ok" : "WRONG");
 	OpsView v;
 	memset(&v, 0, sizeof(v));
 	v.Size = sizeof(v);

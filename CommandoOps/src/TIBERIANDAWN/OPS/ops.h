@@ -13,6 +13,9 @@ namespace Ops {
 bool Active(void);
 void Read_Scenario(char const * ini_buffer);		// from Read_Scenario_Ini_File, before anything is placed
 void AI(void);										// once per game frame, after Logic.AI()
+#ifdef OPS_AIMLOG
+void Log_Move(COORDINATE where);
+#endif
 bool Mouse(int input_event, COORDINATE where);		// a mouse input from the game; true: used here, the game ignores it
 bool Sight_Blocked(TechnoClass const * shooter, TARGET target);	// enemies only fire with a clear line
 int Scale_Damage(TechnoClass const * target, int damage, TechnoClass const * source);

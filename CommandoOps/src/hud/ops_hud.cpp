@@ -164,11 +164,37 @@ static RECT Choice_Rect(const RECT & g, const OpsView & v)
 	return r;
 }
 
+// The player has closed the game's sidebar: the battlefield runs to the window's right edge. See Sidebar_Watch.
+static bool Wide;
+
 static RECT Field_Rect(const RECT & g)
 {
 	int w = g.right - g.left, h = g.bottom - g.top;
-	RECT r = {g.left, g.top + h * FIELD_TOP / 100, g.left + w * FIELD_RIGHT / 100, g.bottom};
+	RECT r = {g.left, g.top + h * FIELD_TOP / 100, Wide ? g.right : g.left + w * FIELD_RIGHT / 100, g.bottom};
 	return r;
+}
+
+/*
+** Nothing says whether the sidebar is open, but the game reports a click to the mod only when it lands on the
+** battlefield. So: a click of the player's own in the sidebar's place that reaches the map means it is closed, and the
+** crosshair takes that strip too. There, each click the overlay sends waits for the last to be answered; one that is
+** not means the sidebar is open again, and the strip goes back to the game.
+*/
+static DWORD StripSince, StripAsked, LastPost;		// the cursor came into the strip; a click sent there, unanswered; any click sent
+static int StripCount;
+static void Sidebar_Watch(bool in_strip, bool flowing, int map_clicks, DWORD now)
+{
+	static int seen;
+	bool answered = map_clicks > seen;
+	seen = map_clicks;
+	if (!in_strip || !flowing) { StripSince = 0; StripAsked = 0; return; }
+	if (StripSince == 0) StripSince = now;
+	if (!Wide) {								// long enough in there that the click can't be one sent from outside it
+		if (answered && now - StripSince > 350 && now - LastPost > 350) Wide = true;
+		return;
+	}
+	if (StripAsked != 0 && map_clicks != StripCount) StripAsked = 0;
+	if (StripAsked != 0 && now - StripAsked > 600) { Wide = false; StripAsked = 0; }
 }
 
 /* ---------------------------------------------------------------- drawing */
@@ -746,7 +772,9 @@ static DWORD WINAPI Thread(LPVOID module)
 		}
 		in.MouseFree = mouse_free;
 
+		bool in_strip = have_cursor && at.x >= g.left + (g.right - g.left) * FIELD_RIGHT / 100 && at.x < g.right && at.y >= g.top + (g.bottom - g.top) * FIELD_TOP / 100 && at.y < g.bottom;
 		bool capture = live && flowing && usable && in.Focused && !mouse_free;
+		Sidebar_Watch(in_strip && capture && !menu, flowing, v.MapClicks, now);
 		InterlockedExchange(&TakeKeys, capture ? 1 : 0);
 		Place(Capture, capture, usable ? Field_Rect(g) : g, focused);
 		// Whatever covers the cursor over the battlefield (the game raising a window of its own, say after a ride lands)
@@ -784,8 +812,9 @@ static DWORD WINAPI Thread(LPVOID module)
 		// is and tells the mod, which swallows the click. No button is held in the game, so no selection box.
 		// Between shots a click now and then keeps the aim ready, so the first shot of a burst is as true as the rest.
 		bool shooting = (in.Keys & (OPS_KEY_FIRE | OPS_KEY_GRENADE)) != 0;
-		if (capture && have_cursor && !menu && (shooting || WindowFromPoint(at) == Capture) && now - last_click >= (shooting ? 100u : 120u)) {
-			last_click = now;
+		if (capture && have_cursor && !menu && (shooting || WindowFromPoint(at) == Capture) && now - last_click >= (shooting ? 100u : 120u) && !(in_strip && StripAsked != 0)) {
+			last_click = LastPost = now;
+			if (in_strip) { StripAsked = now; StripCount = v.MapClicks; }
 			clicked.x = in.CursorX; clicked.y = in.CursorY;
 			// The game window may scale for the screen's DPI differently from this thread: read the cursor in its terms.
 			POINT c = at;

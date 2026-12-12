@@ -680,6 +680,34 @@ static bool Aim_Cursor(COORDINATE & at)
 	return true;
 }
 
+#ifdef OPS_AIMLOG
+// Only in a build made with scripts/build.ps1 -AimLog: what the game reports for the cursor and what the mod makes of
+// it, written to MercenaryAim.csv beside the mod's DLL. Numbers about the view only; it stops at 60000 lines.
+static void Aim_Log(char kind, int event, COORDINATE where, OpsInput const & in)
+{
+	static FILE * file;
+	static int lines;
+	if (lines < 0 || lines > 60000) return;
+	if (file == NULL) {
+		char path[MAX_PATH] = "";
+		HMODULE self = NULL;
+		GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)&Aim_Log, &self);
+		GetModuleFileNameA(self, path, sizeof(path) - 24);
+		char * leaf = strrchr(path, '\\');
+		if (leaf != NULL) strcpy(leaf + 1, "MercenaryAim.csv");
+		file = leaf != NULL ? fopen(path, "w") : NULL;
+		if (file == NULL) { lines = -1; return; }
+		fprintf(file, "map,%d,%d,%d,%d\nkind,ms,frame,event,wherex,wherey,curx,cury,clickx,clicky,width,height,keys,free,camx,camy,herox,heroy,k16,anchorpx,anchorpy,anchorx,anchory,clicks,camera\n", Map.MapCellX, Map.MapCellY, Map.MapCellWidth, Map.MapCellHeight);
+	}
+	COORDINATE cam = View_Centre(), hero = Body() != NULL ? Body()->Center_Coord() : 0;
+	fprintf(file, "%c,%lu,%ld,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", kind, GetTickCount(), (long)Frame, event, Coord_X(where), Coord_Y(where),
+		in.CursorX, in.CursorY, in.ClickX, in.ClickY, in.Width, in.Height, in.Keys, in.MouseFree, Coord_X(cam), Coord_Y(cam), Coord_X(hero), Coord_Y(hero),
+		ViewK16, AnchorPX, AnchorPY, Coord_X(AnchorAt), Coord_Y(AnchorAt), Clicks, CameraMode);
+	lines++;
+	fflush(file);
+}
+#endif
+
 // Along the line from him toward the cursor, taking him to be mid-screen. Only the direction matters, so the point is
 // kept on the map's grid: past it a coordinate wraps round, and a shot south from the lower half went due north.
 static COORDINATE Centre_Line(COORDINATE from, int dx, int dy)
@@ -1090,9 +1118,25 @@ static void Throw(COORDINATE at, bool exact)
 	else if (!Moving) Hero->Do_Action(DO_FIRE_WEAPON, true);
 }
 
+#ifdef OPS_AIMLOG
+void Log_Move(COORDINATE where)
+{
+	static int every;
+	if (Enabled && ++every % 4 == 0) Aim_Log('M', 0, where, Input);
+}
+#endif
+
 bool Mouse(int input_event, COORDINATE where)
 {
 	if (!Enabled) return false;
+#ifdef OPS_AIMLOG
+	{
+		OpsInput in = Input;
+		in.Size = sizeof(in);
+		if (HudInput == NULL || !HudInput(&in)) in = Input;
+		Aim_Log('C', input_event, where, in);
+	}
+#endif
 	switch (input_event) {
 		case INPUT_REQUEST_MOUSE_LEFT_CLICK:
 		case INPUT_REQUEST_SELECT_AT_POSITION:
@@ -1324,7 +1368,13 @@ static bool Aim(COORDINATE & at, bool & exact)
 	exact = false;
 	AimLearned = false;
 	// The latest click pins the view; the cursor has moved on since, so aim where it is now, not where it was.
-	if (Aim_Cursor(at)) { exact = true; return true; }
+	if (Aim_Cursor(at)) {
+#ifdef OPS_AIMLOG
+		Aim_Log('S', 0, at, Input);
+#endif
+		exact = true;
+		return true;
+	}
 	if (ClicksSeen && Frame - ClickFrame <= 4 && ClickAt != 0 && Distance(Body()->Center_Coord(), ClickAt) >= 0x0020) {
 		at = ClickAt;
 		exact = true;
@@ -1434,6 +1484,7 @@ static void Hud_Send(HouseClass * player)
 	memset(&v, 0, sizeof(v));
 	v.Size = sizeof(v);
 	v.Heading = -1;
+	v.MapClicks = Clicks;
 	if (Hero_Alive()) { v.Health = Hero->Strength; v.MaxHealth = Hero->Class_Of().MaxStrength; }
 	strcpy(v.Weapon, Held_Gun().Name);
 	v.WeaponSlot = CurGun;
@@ -1474,6 +1525,9 @@ void AI(void)
 	}
 #endif
 	Read_Input();
+#ifdef OPS_AIMLOG
+	if (Hero_Alive() && Frame % 3 == 0) { COORDINATE seen = 0; Aim_Cursor(seen); Aim_Log('F', 0, seen, Input); }
+#endif
 	Pressed = Input.Keys & ~PrevKeys;
 	PrevKeys = Input.Keys;
 	Toggles();

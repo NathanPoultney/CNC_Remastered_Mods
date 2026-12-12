@@ -3533,6 +3533,9 @@ extern "C" __declspec(dllexport) void __cdecl CNC_Handle_Input(InputRequestEnum 
 		return;
 	}
 
+#ifdef OPS_AIMLOG
+	if (Ops::Active() && input_event == INPUT_REQUEST_MOUSE_MOVE) { DLLExportClass::Adjust_Internal_View(); Ops::Log_Move(Map.Pixel_To_Coord(x1, y1)); }
+#endif
 	// OPS: clicks aim and fire instead of giving orders
 	if (Ops::Active() && input_event != INPUT_REQUEST_SPECIAL_KEYS && input_event != INPUT_REQUEST_MOUSE_MOVE) {
 		COORDINATE where = 0;
