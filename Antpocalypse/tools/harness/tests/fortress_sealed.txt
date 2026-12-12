@@ -1,0 +1,8 @@
+# args: --frames 3100 @fortress
+# A gate walled right across is bitten open. Later the garrison thins them out, so this looks while they pour in.
+1 god 1
+2 gunsoff
+5 sealgate
+10 antsatspawns 16
+900 expect_outside 16
+3000 expect_inside 10
