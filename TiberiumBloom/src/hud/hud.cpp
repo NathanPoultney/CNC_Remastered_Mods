@@ -212,7 +212,8 @@ static void Draw_Strip(HDC dc, const Layout & l, const HudView & v)
 	sprintf(s, v.Wave > 0 ? "BLOOM %d" : "PREPARE", v.Wave);
 	Text(dc, s, x, y, inner, 3 * u, u * 5 / 2, GOLD, DT_LEFT | DT_SINGLELINE, FW_BOLD);
 	if (v.Countdown >= 0) sprintf(s, "Next bloom %d:%02d", v.Countdown / 60, v.Countdown % 60);
-	else sprintf(s, "Visceroids %d", v.Ants);
+	else if (v.Wave > 0) sprintf(s, "Visceroids %d", v.Ants);
+	else s[0] = 0;					// the start choices: nothing to count yet
 	Text(dc, s, x, y, inner, 3 * u, u * 2, TEXT, DT_RIGHT | DT_SINGLELINE);
 	y += 7 * u / 2;
 

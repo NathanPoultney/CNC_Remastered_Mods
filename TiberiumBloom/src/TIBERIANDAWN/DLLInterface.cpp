@@ -1632,7 +1632,7 @@ extern "C" __declspec(dllexport) bool __cdecl CNC_Advance_Instance(uint64 player
 	**	The frame logic has been completed. Increment the frame
 	**	counter.
 	*/
-	Frame++;
+	if (!bloom_paused) Frame++;		// BLOOM: every timer runs on the frame count, so a card choice holds them all
 
 	/*
 	** Very rarely, the human players will get a message from the computer.

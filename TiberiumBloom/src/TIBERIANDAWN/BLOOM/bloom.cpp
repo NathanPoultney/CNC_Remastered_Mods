@@ -28,6 +28,7 @@ enum {
 };
 
 enum Phase { PHASE_CALM, PHASE_BLOOM };
+static long const NOT_SET = 0x7FFFFFFF;		// Run.PhaseEnd until the start choices are made
 
 // By difficulty: Recruit, Veteran, Nightmare.
 static int const SpreadPercent[3] = {75, 100, 130};
@@ -2571,6 +2572,12 @@ bool Run_Over(void)
 	return false;
 }
 
+// Seconds to the next bloom, or -1: one is running, or the start choices are still open and no time is set.
+static int Hud_Countdown(void)
+{
+	return Run.Phase == PHASE_CALM && Run.PhaseEnd != NOT_SET ? max(0L, (Run.PhaseEnd - Frame) / Second) : -1;
+}
+
 static void Hud_Send(void)
 {
 	if (!Hud_Driving()) return;
@@ -2582,7 +2589,7 @@ static void Hud_Send(void)
 	v.Level = Pro.Level + 1;
 	v.XP = Pro.XP;
 	v.XPNeeded = XP_Needed();
-	v.Countdown = Run.Phase == PHASE_CALM ? max(0L, (Run.PhaseEnd - Frame) / Second) : -1;
+	v.Countdown = Hud_Countdown();
 	BuildingClass * yard = Yard();
 	if (Run.Phase == PHASE_BLOOM && yard != NULL && Run.SourceCount > 0) {
 		sprintf(v.WaveNote, "Blooming from the %s", Compass[Direction_8(Coord_Cell(yard->Center_Coord()), Run.Sources[0])]);
@@ -2782,7 +2789,7 @@ static void Start(void)
 	// Only blooms spread Tiberium: the game's own spreading between them would bury the base. Fields still thicken.
 	Special.IsTSpread = false;
 	Run.Phase = PHASE_CALM;
-	Run.PhaseEnd = 0x7FFFFFFF;				// set once the start choices are made
+	Run.PhaseEnd = NOT_SET;					// set once the start choices are made
 	// The Visceroids are everyone's enemy.
 	HouseClass * jp = HouseClass::As_Pointer(HOUSE_JP);
 	if (jp != NULL) {
@@ -2883,7 +2890,7 @@ static TARGET TestHarv = TARGET_NONE;
 static int TestHarvHealth;
 static TARGET TestSoldier = TARGET_NONE, TestVice = TARGET_NONE;
 static CELL TestCell;
-static long TestMoney, TestMark;
+static long TestMoney, TestMark, TestFrame;
 static int LastPaid;
 
 static long Tiberium_Cells(void)
@@ -3381,6 +3388,9 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 	if (!strcmp(cmd, "ignoreoff")) { TestNoIgnore = a != 0; return 1; }
 	if (!strcmp(cmd, "expect_kills")) { _snprintf(out, size, "%ld", Pro.Kills); return Pro.Kills >= a; }
 	if (!strcmp(cmd, "expect_cleared")) { _snprintf(out, size, "%ld", Pro.Cleared); return Pro.Cleared >= a; }
+	if (!strcmp(cmd, "markframe")) { TestFrame = Frame; return 1; }
+	if (!strcmp(cmd, "expect_frames_since")) { _snprintf(out, size, "%ld", Frame - TestFrame); return Frame - TestFrame >= a && Frame - TestFrame <= b; }	// since markframe, from A to B
+	if (!strcmp(cmd, "expect_countdown")) { _snprintf(out, size, "%d", Hud_Countdown()); return Hud_Countdown() >= a && Hud_Countdown() <= b; }
 	if (!strcmp(cmd, "expect_paused")) { return Pause_Tick() == (a != 0); }
 	if (!strcmp(cmd, "god")) { God = a != 0; return 1; }
 	if (!strcmp(cmd, "deploy")) {			// the player's MCV becomes a Construction Yard where it stands

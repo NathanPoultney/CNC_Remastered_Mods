@@ -1,0 +1,13 @@
+# args: @map=Mercenary --ai 1 --frames 120
+# Buying an Orca with the Commando standing right where it is set down: it lands beside him, ready to fly.
+4 side 1
+5 cash 9000
+6 clear_rides
+7 teleport 26 115
+20 use
+21 expect_menu 4
+22 pick 1
+24 use
+25 expect_menu 0
+30 use
+32 expect_riding 1
