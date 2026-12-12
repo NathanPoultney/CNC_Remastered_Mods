@@ -12,6 +12,6 @@ Pick GDI or Nod, take contracts, buy guns, steal tanks, call in air strikes, pla
 
 **Turn the mod off to play anything else.** While it is on, the normal Tiberian Dawn maps and campaign don't load properly.
 
-`INSTALL.txt` in the zip has the full steps and the controls.
+`INSTALL.txt` in the zip has the full steps and the controls. Also on the Steam Workshop: [mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3854713063) and [map](https://steamcommunity.com/sharedfiles/filedetails/?id=3854713093). Use one copy of the mod, not both.
 
 Feedback: [Discord](https://discord.gg/URsQvAdYRN).
