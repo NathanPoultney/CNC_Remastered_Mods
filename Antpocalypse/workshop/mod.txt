@@ -15,16 +15,17 @@ Hold your base against endless waves of giant ants. Every kill earns XP, and eve
 [*]Fire Ants that shoot down aircraft
 [*]Defences you can raise to level 3: select one and buy faster firing, then harder hits
 [*]Ants leave your harvesters alone
+[*]Two maps: the original with ants from every side, and Fortress, with one gate in a cliff line to hold
 [*]Outposts to hold, a ruined base to retake with Engineers, side objectives and optional curses
 [*]Three difficulties, a daily run, best scores, and unlocks that carry over between runs
 [/list]
 
 [h1]How to play[/h1]
 [olist]
-[*]Subscribe to this mod and to the Antpocalypse map.
+[*]Subscribe to this mod and to an Antpocalypse map.
 [*]In Red Alert, open Options, then Mods. Turn Antpocalypse on and restart the game. Turn off other Red Alert code mods: only one can run at a time.
 [*]Use windowed or borderless mode, so the upgrade cards can show.
-[*]Start a Skirmish on the Antpocalypse map. If the lobby asks for an opponent, add one AI. It is removed at the start.
+[*]Start a Skirmish on Antpocalypse or Antpocalypse Fortress. If the lobby asks for an opponent, add one AI. It is removed at the start.
 [/olist]
 Other maps play as normal.
 
@@ -39,7 +40,7 @@ Other maps play as normal.
 [/list]
 
 [h1]Two-player LAN co-op[/h1]
-Co-op is experimental. Everything should work, but it needs more testing. Both players need this mod and the map.
+Co-op is experimental. Everything should work, but it needs more testing. Both players need this mod and the same map.
 
 [h1]Feedback and source[/h1]
 Feedback and bug reports: https://discord.gg/URsQvAdYRN

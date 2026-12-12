@@ -12,7 +12,7 @@ INSTALL
 4. Start the game, choose Red Alert, and open Options, then Mods. Press Refresh, turn Antpocalypse on, and restart the game.
    Turn off other Red Alert code mods: only one can run at a time.
 5. Use windowed or borderless mode, so the upgrade cards can show.
-6. Start a Skirmish and pick Antpocalypse from your custom maps.
+6. Start a Skirmish and pick Antpocalypse or Antpocalypse Fortress from your custom maps.
    If the lobby asks for an opponent, add one AI. It is removed at the start.
 
 Subscribed on the Steam Workshop too? Use one copy of the mod, not both.
