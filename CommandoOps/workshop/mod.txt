@@ -12,6 +12,8 @@ Pick GDI or Nod, arrive with a pistol and $2000, and hunt down the seven officer
 [*]Tanks, buggies and helicopters to buy, or hijack from the enemy
 [*]Contracts, informants, bounties and a most wanted target every few minutes
 [*]Artillery, napalm, carpet bombing, supply drops, and the ion cannon or a nuke
+[*]An Orca that fires barrages of six rockets
+[*]An optional stock market you can trade on from anywhere: five companies whose prices follow the war, with rumours, crashes and booms
 [*]Standing with your side: shoot your own and the shops close, then the guns turn on you
 [*]Guard towers, turrets, obelisks and SAM sites you can man yourself
 [*]A war that goes on without you: patrols, skirmishes, and places that fall and are retaken
@@ -32,6 +34,7 @@ Pick GDI or Nod, arrive with a pistol and $2000, and hunt down the seven officer
 [list]
 [*]W A S D: move or drive. Shift: run. C: go prone
 [*]Left mouse: fire. Right mouse or G: grenade, or a vehicle's second weapon
+[*]Stock Market button on the left: open or shut the market
 [*]1-6 and Q: pick a gun
 [*]E: shops, informants, vehicles, defences
 [*]T, then left click: call in air support

@@ -29,6 +29,7 @@ E                  use: shops, informants, vehicles, manned defences
 T                  ready the next air support, then left click to call it in
 H                  the hit list
 F                  flares, in a helicopter
+Stock Market       button on the left: click to open or shut the market
 F5 F6 F7           camera, sight, hand the mouse back to the game
 
 Subscribed on the Steam Workshop too? Use one copy of the mod, not both.

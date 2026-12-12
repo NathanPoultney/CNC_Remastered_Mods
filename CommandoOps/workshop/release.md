@@ -2,6 +2,8 @@
 
 A singleplayer action RPG for Tiberian Dawn in the Command & Conquer Remastered Collection. You are the Commando, for hire, in a war that goes on without you. One zip with the mod and its map.
 
+Pick GDI or Nod, take contracts, buy guns, steal tanks, call in air strikes, play the stock market, and hunt down the seven officers and the general on the other side.
+
 ### Install
 1. Close the game and download `Mercenary-{VERSION}.zip` below.
 2. Copy its `Mods` and `Local_Custom_Maps` folders into `Documents\CnCRemastered`.
