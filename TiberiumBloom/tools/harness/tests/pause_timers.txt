@@ -1,0 +1,16 @@
+# args: --frames 300
+# No time shows until the start choices are made, and a card choice holds every timer, the next bloom's included.
+0 hud 1
+1 god 1
+10 expect_paused 1
+10 expect_countdown -1 -1
+12 skipsetup
+20 expect_countdown 1 999
+60 addxp 80
+64 expect_offer 3
+64 expect_paused 1
+65 markframe
+200 expect_frames_since 0 0
+201 pick 0
+240 expect_frames_since 20 45
+240 expect_paused 0
