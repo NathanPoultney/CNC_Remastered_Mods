@@ -1,0 +1,7 @@
+# args: --ai 1 --frames 30
+# Shots can hit a soldier in any direction: 32 directions round the Commando, 3 and 6 cells off (where no wall is between).
+5 teleport 6 6
+10 teleport 32 32
+11 expect_alive 1
+12 expect_trace_all 3
+13 expect_trace_all 6

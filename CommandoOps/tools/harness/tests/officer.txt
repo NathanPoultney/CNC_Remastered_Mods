@@ -1,0 +1,8 @@
+# args: @map=Mercenary --ai 1 --frames 30
+# Officers take two riflemen's worth of damage to kill (100), lying down or not.
+4 side 1
+6 officer_hit 45 1
+7 officer_hit 45 1
+8 expect_officer_alive 1
+9 officer_hit 45 0
+10 expect_officer_alive 0

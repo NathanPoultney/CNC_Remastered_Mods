@@ -1,0 +1,12 @@
+# args: @map=Mercenary --ai 1 --frames 2400
+# The GDI outpost is wiped out; a squad is sent to take it back, holds it, and rebuilds its towers.
+4 side 1
+5 war_timers 60
+6 expect_holder 13 1
+7 clear_area 13
+45 expect_holder 13 0
+45 expect_war 4 1
+2300 expect_war 2 1
+2300 expect_war 3 1
+2300 expect_holder 13 1
+2390 expect_running

@@ -1,0 +1,7 @@
+# args: --ai 1 --frames 30
+# Near the map's edge the game stops scrolling, so the cursor is read against the view it really shows: asked to
+# centre on a corner cell, a pixel above the middle of the screen still maps to the spot under it.
+5 view_learn 400 300
+6 view_learn 700 100
+7 expect_view_edge 2 125
+8 expect_view 650 20

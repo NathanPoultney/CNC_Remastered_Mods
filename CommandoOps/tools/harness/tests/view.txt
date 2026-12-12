@@ -1,0 +1,8 @@
+# args: --ai 1 --frames 30
+# The mod learns the view from clicks: where the battlefield sits on screen and how far a pixel is, then maps any
+# cursor pixel to the map even after the camera moves.
+5 view_learn 400 300
+6 view_learn 700 100
+7 view_learn 200 500
+8 expect_view 650 20
+9 expect_view 100 560

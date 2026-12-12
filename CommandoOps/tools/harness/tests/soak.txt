@@ -1,0 +1,21 @@
+# args: --ai 1 --frames 3000
+# Run around firing in every direction for 200 seconds of game time: nothing breaks and the match keeps going.
+10 keys 40
+10 aim 1500 0
+300 keys 36
+300 aim 0 1500
+600 keys 34
+600 aim -1500 0
+900 keys 33
+900 aim 0 -1500
+1200 keys 56
+1200 aim 1500 1500
+1500 sight 2
+1800 keys 38
+1800 aim -1500 1500
+2100 sight 0
+2400 keys 41
+2400 aim 1500 -1500
+2990 keys 0
+2995 expect_running
+2995 hero

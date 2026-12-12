@@ -1,6 +1,8 @@
 # args: --frames 120
 1 god 1
 0 hud 1
+8 expect_setup 0 4
+9 close
 10 expect_setup 0 1
 12 pick 2
 14 expect_setup 0 2

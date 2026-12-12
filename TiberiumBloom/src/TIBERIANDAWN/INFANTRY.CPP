@@ -79,6 +79,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include "BLOOM/bloom.h"
 
 
 int const InfantryClass::HumanShape[32] = {0,0,7,7,7,7,6,6,6,6,5,5,5,5,5,4,4,4,3,3,3,3,2,2,2,2,1,1,1,1,1,0};
@@ -776,7 +777,7 @@ void InfantryClass::Per_Cell_Process(bool center)
 	/*
 	**	If over Tiberium, then this infantry unit will take damage.
 	*/
-	if (IsActive && !IsInLimbo && center && cellptr->Land_Type() == LAND_TIBERIUM && *this != INFANTRY_E5) {
+	if (IsActive && !IsInLimbo && center && cellptr->Land_Type() == LAND_TIBERIUM && *this != INFANTRY_E5 && !Bloom::Toxic_Immune(this)) {	// BLOOM: Toxic Immunity
 		int damage = 2;
 		Take_Damage(damage, 0, WARHEAD_FIRE);
 	}

@@ -1,0 +1,8 @@
+# args: --ai 1 --frames 600
+# Nine cells from the soldier on (30,40), the pistol misses some shots.
+5 teleport 21 40
+6 aim 1536 0
+10 keys 32
+590 keys 0
+591 expect_misses 1
+592 hero

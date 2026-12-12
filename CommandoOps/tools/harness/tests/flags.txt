@@ -1,0 +1,6 @@
+# args: @map=Mercenary --ai 1 --frames 120
+# Every live officer wears a red flag, and gets a new one if the game drops his.
+4 side 1
+20 expect_officer_flags
+21 unflag_officers
+60 expect_officer_flags

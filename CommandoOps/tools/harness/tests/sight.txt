@@ -1,0 +1,14 @@
+# args: --ai 1 --frames 60
+# Walls block lines of sight and shots; the Commando sees over open ground but not into the compound.
+5 expect_blocked 3125 4125
+5 expect_clear 1630 2430
+5 expect_blocked 1628 2828
+10 teleport 31 24
+20 expect_visible 3324 1
+20 expect_visible 3624 0
+20 expect_visible 2824 1
+20 expect_clean_shroud
+30 teleport 33 28
+40 expect_clean_shroud
+50 teleport 20 36
+59 expect_clean_shroud

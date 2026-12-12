@@ -1,0 +1,73 @@
+# args: --frames 1700
+# The later cards, each against how things were without it.
+1 noxp 1
+# Seed Vault: a cleared blossom field pays $500 instead of $250.
+20 treecleared 20
+40 expect_field_pay 250
+41 give 36
+42 treecleared 20
+60 expect_field_pay 500
+# Visceroid Taming: about 1 in 10 hatchlings by the base are yours, for 30 seconds.
+70 tamecheck 0
+71 give 37
+72 tamecheck 1
+73 tamespawn
+74 expect_tamed 1
+600 expect_tamed 0
+# Insider Trading: rumours 30 s ahead instead of 20, dividends +25%.
+80 rumour 20
+81 dividends 10 150
+82 give 38
+83 rumour 30
+84 dividends 10 187
+# Engineering Corps: defence levels cost 25% less.
+90 build 2 4
+91 expect_levelcost 100
+92 give 40
+93 expect_levelcost 75
+# Rapid Response: repairs cost nothing.
+100 startrepair
+160 expect_repair 0
+161 give 43
+162 startrepair
+220 expect_repair 1
+# Recycler: Scorch pays $2 a cell burned.
+320 expect_hero 1
+321 scorchpay 0
+322 give 41
+323 scorchpay 1
+# Mutation Insurance: blocks one mutation, then can be drafted again.
+330 give 42
+331 mutate 0
+332 expect_mutations 0
+333 expect_offered 42 1
+334 mutate 0
+335 expect_mutations 1
+# Second Commando.
+340 expect_hero2 0
+341 give 44
+380 expect_hero2 1
+# Toxic Immunity: soldiers stepping into Tiberium are not hurt.
+400 soldierontib 7
+401 tibstep
+402 expect_soldier_full 0
+410 give 45
+411 soldierontib 9
+412 tibstep
+413 expect_soldier_full 1
+# Chain Reaction: drafted only with Pesticide and Cleansing Fire; blasts spare your soldier and hurt Visceroids.
+500 expect_offered 47 0
+501 give 33
+502 give 31
+503 expect_offered 47 1
+504 give 47
+510 chainset
+514 expect_chain 1
+# Defoliant Run: a ready airstrike whose A-10 clears a line of Tiberium where it is aimed.
+700 expect_offered 39 1
+701 give 39
+702 expect_special 2
+703 expect_offered 16 0
+704 fieldnear 8
+705 strikefield 9
+1650 expect_sprayed

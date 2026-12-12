@@ -1,0 +1,9 @@
+# args: @map=Mercenary --ai 1 --frames 120
+# Helicopter and tank shots go off on the spot aimed at, not scattered past it: an Orca fires at ground 4 cells east.
+4 side 1
+5 teleport 26 113
+6 use
+60 aim 1024 0
+62 keys 32
+63 keys 0
+90 expect_last_impact 1024 0

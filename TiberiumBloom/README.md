@@ -21,7 +21,7 @@ Version 1.0, on the Steam Workshop ([mod](https://steamcommunity.com/sharedfiles
 |---|---|
 | Spread | Our own rate and direction on top of the stock growth lists in `MAP.CPP`, biased toward player buildings during a bloom |
 | Hazards | Damage over time to infantry, and to buildings once Tiberium is corrosive |
-| Visceroids | `UNIT_VICE` on `HOUSE_JP`, spawned from dense cells, scaling with each bloom like Antpocalypse's ants |
+| Visceroids | `UNIT_VICE` on `HOUSE_JP`, spawned from dense cells, scaling with each bloom like Antpocalypse's ants. They ignore harvesters completely: never targeted, never hurt by their attacks or by Volatile death blasts (`Bloom::Ignores`). Tiberium still hurts as normal. |
 | Clearing | Flamethrowers, a Scrubber vehicle and cards that burn or freeze fields |
 | Progression | XP, upgrade cards with reroll and banish, and a Commander with a power, carried over from Antpocalypse |
 | Panel | Bloom countdown and direction, map coverage, current mutation |
@@ -40,7 +40,7 @@ Play as GDI or Nod, picked in the lobby. The MCV becomes a small base for that s
 
 The AI opponent the Skirmish lobby asks for is removed at the start, and so are the units from its starting units setting, so every run starts the same.
 
-After the difficulty screen (Recruit, Veteran, Nightmare or Daily Run), players pick an economy. The screens wait for the overlay to appear; without it after 20 seconds, a run starts on Veteran with Original Economy.
+A run opens with a MISSION OBJECTIVE screen that explains the goal: Tiberium blooms from blossom trees toward your base, Visceroids hatch from dense fields, survive as many blooms as you can, and you lose when your base is destroyed. Continue (Enter, 1 or a click) leads to the difficulty screen (Recruit, Veteran, Nightmare or Daily Run), then players pick an economy. The game is paused on every screen. The screens wait for the overlay to appear; without it after 20 seconds, a run starts on Veteran with Original Economy and no briefing.
 
 | Choice | What it is |
 |---|---|
@@ -125,7 +125,7 @@ Tiberium is drawn exactly as in the stock game. The renderer and its shaders are
 
 ### Progress
 - Phase 1 done: the DLL builds with the game's 43 exports and no build paths inside, and the test harness runs it headless.
-- Working in the harness: blooms, creeping spread, Visceroids, XP, 35 upgrade cards (stat boosts, Commander upgrades, self-repair, income, unit drops and one-shot Ion Cannon, Nuclear Strike and Airstrike) with reroll and banish, the Commando and Scorch, the panel, the difficulty and economy screens, all of Complex Economy, and walls being eaten and jumped by spores.
+- Working in the harness: blooms, creeping spread, Visceroids, XP, 48 upgrade cards (stat boosts, Commander upgrades, self-repair, income, unit drops, one-shot Ion Cannon, Nuclear Strike, Airstrike and Defoliant Run, a second Commando, tamed Visceroids, Bloom Forecast, Firebreak, Mutation Insurance and the Chain Reaction combo) with reroll and banish, the Commando and Scorch, the panel, the mission objective, difficulty and economy screens, all of Complex Economy, and walls being eaten and jumped by spores.
 - The overlay is a copy of Antpocalypse's with Tiberian Dawn colours (dark field-green metal, Tiberium-green trim, amber headings) and a clickable shop for the selected refinery or silo.
 - Card pictures are Tiberian Dawn build icons cut from your install by `scripts/make_icons.py` when the mod is installed.
 - Also working: mutations, clearing bounties, contracts, bonds and the Research Lab, the stock market, the five side missions, rare-only drafts, the run summary with best scores per difficulty (and per day for Daily Runs) in `%APPDATA%\TiberiumBloom\profile.ini`, and the run carried inside saved games.

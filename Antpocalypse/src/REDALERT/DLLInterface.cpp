@@ -5054,7 +5054,7 @@ void DLLExportClass::Fill_Sidebar_Entry_From_Special_Weapon(CNCSidebarEntryStruc
 		if (weapon_type == SPC_SONAR_PULSE && Antpoc::Drop_Banked(PlayerPtr)) {
 			// Reinforcements borrow the sonar slot. Reported as paratroopers so the client asks for a landing spot.
 			sidebar_entry_out.SuperWeaponType = SW_PARA_INFANTRY;
-			strncpy(sidebar_entry_out.AssetName, "AP_DROP", CNC_OBJECT_ASSET_NAME_LENGTH);
+			strncpy(sidebar_entry_out.AssetName, Antpoc::Drop_Asset(PlayerPtr), CNC_OBJECT_ASSET_NAME_LENGTH);
 		}
 		break;
 	default:

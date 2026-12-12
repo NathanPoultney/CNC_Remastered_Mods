@@ -49,10 +49,16 @@ struct HudView {
 	char Lines[8][56];
 	int BestCount, BestRank;
 	char Best[5][48];
+	int BriefingActive;		// the mission objective: Lines[] hold the text, Continue picks card 0
+	char ShopTitle[24];		// the one defence selected; empty hides the shop
+	char ShopNote[96];
+	int ShopCount;
+	char ShopItem[3][80];
+	int ShopCost[3];		// 0 = a line of information
 };
 
 // What Hud_Poll returns besides a card index.
-enum { HUD_REROLL = 100, HUD_BANISH = 200, HUD_CLOSE = 900, HUD_POWER = 901, HUD_POWER_SERIAL = -2 };
+enum { HUD_REROLL = 100, HUD_BANISH = 200, HUD_SHOP = 300, HUD_CLOSE = 900, HUD_POWER = 901, HUD_POWER_SERIAL = -2 };	// shop clicks come back on the power serial
 #pragma pack(pop)
 
 typedef int (__cdecl * Hud_Start_Proc)(const char * art_dir);

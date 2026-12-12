@@ -1,0 +1,19 @@
+# args: @map=Mercenary --ai 1 --frames 120
+# The rocket launcher and the flamethrower: bought at the armoury, picked with 5 and 6. A rocket at a tank, then a
+# flame that burns a soldier at once.
+4 side 1
+5 teleport 30 100
+6 own_all
+7 weapon 4
+8 put 1001 34100
+9 aim 1024 0
+10 keys 32
+12 keys 0
+13 expect_shots 1 0
+50 expect_hurt_at 34 100
+60 weapon 5
+61 put_soldier 31 100
+62 aim 256 0
+63 keys 32
+65 keys 0
+70 expect_flamed

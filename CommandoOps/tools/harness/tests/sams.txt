@@ -1,0 +1,5 @@
+# args: @map=Mercenary --ai 1 --frames 60
+# Both bases have SAM sites: four at GDI, four at Nod.
+4 side 1
+30 expect_sams 0 4
+30 expect_sams 1 4

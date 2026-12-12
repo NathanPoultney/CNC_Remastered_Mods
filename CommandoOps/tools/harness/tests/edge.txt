@@ -1,0 +1,9 @@
+# args: @map=Mercenary --ai 1 --frames 30
+# Shots near the bottom and right edges of the map keep their direction (past cell 128 a coordinate wraps round).
+4 side 1
+5 teleport 60 124
+6 expect_along_all 12
+7 teleport 124 60
+8 expect_along_all 12
+9 teleport 122 122
+10 expect_along_all 12

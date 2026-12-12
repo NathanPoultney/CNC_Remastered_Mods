@@ -42,6 +42,8 @@ static struct State {
 	long Spread, Births;			// totals, for the test console
 	long WallBites, Spores, NextSpore;
 	bool WallWarned;				// told the player this bloom that walls are being eaten
+	int NextCount;					// Bloom Forecast: the trees picked for the coming bloom, 0 = not yet
+	CELL Next[MAX_SOURCES];
 } Run;
 
 static bool Enabled;
@@ -57,6 +59,7 @@ static void Seed_Rolls(unsigned long seed) { RollState = seed * 2654435761UL + 0
 static int AIRemoved;			// opponents the lobby added, sent home
 #ifdef BLOOM_TEST
 static bool God;				// test builds: the player's things never fall below full health
+static bool TestNoXP;			// scenarios that must not level up and stop for a draft
 #endif
 static int const Second = TICKS_PER_SECOND;
 
@@ -65,7 +68,7 @@ bool Active(void) { return Enabled; }
 /*
 ** A saved game keeps the run in the spare room the game leaves at the end of its save file.
 */
-enum { STATE_MAGIC = 0x4D4F4C42, STATE_VERSION = 1 };		// "BLOM"
+enum { STATE_MAGIC = 0x4D4F4C42, STATE_VERSION = 2 };		// "BLOM"
 struct StateHeader { unsigned long Magic, Version, RunSize, ProSize; };
 static void Save_Extra(unsigned char * & at);
 static bool Load_Extra(unsigned char const * & at);
@@ -170,6 +173,9 @@ static void Place_Tiberium(CellClass * cell, int density)
 	Run.Spread++;
 }
 
+static bool Firebreak(void);
+static bool Near_Wall(CELL c, int reach);
+
 static bool Has_Room(CELL cell)
 {
 	for (FacingType f = FACING_N; f < FACING_COUNT; f++) if (Can_Take_Tiberium(Map[cell].Adjacent_Cell(f))) return true;
@@ -204,7 +210,7 @@ static void Spread_From(CELL source, CELL target)
 		if (Can_Take_Tiberium(n) && d < pickdist) { pickdist = d; pick = n; }
 	}
 	// A wall between the field and its target is eaten rather than walked around.
-	if (wall != NULL && target != 0 && walldist < pickdist && walldist < Cells_Apart(from->Cell_Number(), target)) {
+	if (wall != NULL && !Firebreak() && target != 0 && walldist < pickdist && walldist < Cells_Apart(from->Cell_Number(), target)) {
 		wall->Reduce_Wall(WALL_BITE);
 		Run.WallBites++;
 		if (!Run.WallWarned) {
@@ -239,6 +245,7 @@ static void Spore_From(CELL source, CELL target)
 	for (int tries = 0; tries < 20; tries++) {
 		CELL c = Random_Near(front, SPORE_REACH);
 		if (c == 0 || Cells_Apart(c, target) >= best || !Can_Take_Tiberium(&Map[c])) continue;
+		if (Firebreak() && Near_Wall(c, 2)) continue;
 		Place_Tiberium(&Map[c], 2);
 		Run.Spores++;
 		return;
@@ -257,6 +264,8 @@ static int Live_Visceroids_Count(void)
 }
 
 static int Difficulty_Now(void);
+static HousesType Hatch_Owner(CELL c);
+static void Tame(UnitClass * u);
 
 static bool Birth_Near(CELL source)
 {
@@ -264,10 +273,12 @@ static bool Birth_Near(CELL source)
 	for (int tries = 0; tries < 30; tries++) {
 		CELL c = Random_Near(source, SOURCE_REACH);
 		if (c == 0 || !Is_Tiberium(c) || Map[c].OverlayData < DENSE || Map[c].Cell_Object() != NULL) continue;
-		UnitClass * u = new UnitClass(UNIT_VICE, HOUSE_JP);
+		HousesType owner = Hatch_Owner(c);
+		UnitClass * u = new UnitClass(UNIT_VICE, owner);
 		if (u == NULL) return false;
 		if (!u->Unlimbo(Cell_Coord(c), DIR_N)) { delete u; continue; }
 		u->Assign_Mission(MISSION_HUNT);
+		if (owner != HOUSE_JP) Tame(u);
 		Map[c].OverlayData -= 3;			// a birth thins the field
 		Run.Births++;
 		return true;
@@ -277,9 +288,39 @@ static bool Birth_Near(CELL source)
 
 static int Live_Visceroids(void) { return Live_Visceroids_Count(); }
 
-static int Source_Count(void)
+static int Source_Count(int bloom)
 {
-	return min(1 + Run.Bloom / 3, (int)MAX_SOURCES);
+	return min(1 + bloom / 3, (int)MAX_SOURCES);
+}
+
+// The blossom trees that burst in the given bloom.
+static int Pick_Sources(int bloom, CELL * out)
+{
+	CELL trees[64];
+	int count = 0, n = 0;
+	for (int i = 0; i < Terrains.Count() && count < (int)(sizeof(trees) / sizeof(trees[0])); i++) {
+		TerrainClass * t = Terrains.Ptr(i);
+		if (t->IsActive && !t->IsInLimbo && t->Class->IsTiberiumSpawn) trees[count++] = Coord_Cell(t->Center_Coord());
+	}
+	for (int i = 0; i < Source_Count(bloom) && count > 0; i++) {
+		int pick = Roll(0, count - 1);
+		out[n++] = trees[pick];
+		trees[pick] = trees[--count];
+	}
+	return n;
+}
+
+// Bloom Forecast: the coming bloom's trees are chosen early and marked on the radar.
+static void Forecast(void)
+{
+	Run.NextCount = Pick_Sources(Run.Bloom + 1, Run.Next);
+	HouseClass * p = Player();
+	for (int i = 0; i < Run.NextCount; i++) if (p != NULL) On_Ping(p, Cell_Coord(Run.Next[i]));
+	if (Run.NextCount > 0) {
+		char text[96];
+		sprintf(text, "Bloom Forecast: %d blossom tree%s will burst soon. They are marked on the radar.", Run.NextCount, Run.NextCount == 1 ? "" : "s");
+		Tell(text, 8);
+	}
 }
 
 static void Scale_Visceroids(void);
@@ -297,17 +338,12 @@ static void Begin_Bloom(void)
 	Scale_Visceroids();
 	On_Bloom_Begins();
 	Run.PhaseEnd = Frame + (BLOOM_SECONDS + 5 * min(Run.Bloom, 8)) * Second;
-	Run.SourceCount = 0;
-	CELL trees[64];
-	int count = 0;
-	for (int i = 0; i < Terrains.Count() && count < (int)(sizeof(trees) / sizeof(trees[0])); i++) {
-		TerrainClass * t = Terrains.Ptr(i);
-		if (t->IsActive && !t->IsInLimbo && t->Class->IsTiberiumSpawn) trees[count++] = Coord_Cell(t->Center_Coord());
-	}
-	for (int i = 0; i < Source_Count() && count > 0; i++) {
-		int pick = Roll(0, count - 1);
-		Run.Sources[Run.SourceCount++] = trees[pick];
-		trees[pick] = trees[--count];
+	if (Run.NextCount > 0) {				// already forecast
+		Run.SourceCount = Run.NextCount;
+		memcpy(Run.Sources, Run.Next, sizeof(Run.Sources));
+		Run.NextCount = 0;
+	} else {
+		Run.SourceCount = Pick_Sources(Run.Bloom, Run.Sources);
 	}
 	char text[64];
 	sprintf(text, "Bloom %d: %d blossom tree%s burst.", Run.Bloom, Run.SourceCount, Run.SourceCount == 1 ? "" : "s");
@@ -324,7 +360,7 @@ static void Begin_Bloom(void)
 ** Killing Visceroids and clearing Tiberium earn XP. Each level offers three upgrade cards on the overlay, with the game
 ** paused until one is picked. The Commando is the Commander: he returns after dying, and his power scorches the ground.
 */
-enum Rarity { COMMON, RARE, LEGENDARY };
+enum Rarity { COMMON, RARE, LEGENDARY, COMBO = 4 };		// the overlay's numbering; 3 is its curse colour
 
 struct CardDef { char const * Asset; char const * Name; char const * Effect; char const * Desc; int Rare; int MaxStacks; };
 
@@ -333,7 +369,9 @@ enum CardType {
 	CARD_THIN, CARD_BOUNTY, CARD_HERO_RETURN, CARD_HERO_POWER, CARD_PURGE,
 	CARD_ION, CARD_NUKE, CARD_AIRSTRIKE, CARD_REINFORCE, CARD_ARMOR_DROP, CARD_ENGINEERS, CARD_ROCKETS, CARD_FLAMERS,
 	CARD_INCOME, CARD_OVERTIME, CARD_MARKSMAN, CARD_BODY_ARMOR, CARD_STIMS, CARD_LAST_STAND, CARD_FORTRESS, CARD_WAR_MACHINE,
-	CARD_MEDICS, CARD_CLEANSE, CARD_WILDFIRE, CARD_PESTICIDE, CARD_ROOT_KILLER, CARD_COUNT
+	CARD_MEDICS, CARD_CLEANSE, CARD_WILDFIRE, CARD_PESTICIDE, CARD_ROOT_KILLER,
+	CARD_FORECAST, CARD_SEED_VAULT, CARD_TAMING, CARD_INSIDER, CARD_DEFOLIANT, CARD_ENGINEERING, CARD_RECYCLER,
+	CARD_INSURANCE, CARD_RAPID, CARD_SECOND_HERO, CARD_TOXIC, CARD_FIREBREAK, CARD_CHAIN, CARD_COUNT
 };
 
 static CardDef const Cards[CARD_COUNT] = {
@@ -372,6 +410,19 @@ static CardDef const Cards[CARD_COUNT] = {
 	{"B_WILDFIRE", "Wildfire", "Scorch reaches 2 cells further", "Your Commando's Scorch burns a wider circle. Stacks.", COMMON, 2},
 	{"B_PESTICIDE", "Pesticide", "Visceroids take 12% more damage", "Every Visceroid is easier to kill. Stacks.", COMMON, 3},
 	{"B_ROOTKILL", "Root Killer", "Visceroids hatch 25% slower", "Blossom fields take longer to hatch each Visceroid. Stacks.", RARE, 2},
+	{"B_FORECAST", "Bloom Forecast", "See which trees burst next", "15 seconds before each bloom, the blossom trees about to burst are marked on the radar.", COMMON, 1},
+	{"B_SEEDVAULT", "Seed Vault", "Cleared tree fields pay double", "Clearing a blossom tree's whole field pays $250 more and twice the XP.", COMMON, 1},
+	{"B_TAMING", "Visceroid Taming", "Some hatchlings fight for you", "A Visceroid hatching within 10 cells of your buildings has a 1 in 10 chance to fight for you for 30 seconds before it dies.", LEGENDARY, 1},
+	{"B_INSIDER", "Insider Trading", "Earlier rumours, +25% dividends", "Market rumours reach you 10 seconds sooner, so a crash or boom follows 30 seconds after them. Dividends pay 25% more.", RARE, 1},
+	{"B_DEFOLIANT", "Defoliant Run", "An A-10 sprays a line clean", "A ready airstrike joins your special weapons. Its A-10 also sprays defoliant along a 12-cell line where you aim, clearing the Tiberium under it.", RARE, 0},
+	{"B_ENGCORPS", "Engineering Corps", "Defence levels cost 25% less", "Levelling up your guard towers and other defences costs a quarter less.", COMMON, 1},
+	{"B_RECYCLER", "Recycler", "Scorch pays $2 a cell", "Every Tiberium cell your Commando's Scorch burns pays $2.", COMMON, 1},
+	{"B_INSURANCE", "Mutation Insurance", "The next mutation never happens", "The next time the Tiberium would mutate, it does not. Used up when it blocks one.", LEGENDARY, 1},
+	{"B_RAPID", "Rapid Response", "Building repairs are free", "Repairing your buildings costs nothing.", RARE, 1},
+	{"B_SECONDCMD", "Second Commando", "Another Commando joins you", "A second Commando fights for the rest of the run and returns after falling, like the first. Only the first can Scorch.", LEGENDARY, 1},
+	{"B_TOXIC", "Toxic Immunity", "Soldiers ignore Tiberium", "Your soldiers take no damage walking through Tiberium.", COMMON, 1},
+	{"B_FIREBREAK", "Firebreak", "Walls hold the Tiberium back", "Tiberium can no longer eat your walls, and spores cannot land within 2 cells of a wall.", COMMON, 1},
+	{"B_CHAIN", "Chain Reaction", "Visceroid blasts spare your side", "Every Visceroid bursts when it dies. The blasts never hurt your units and hit other Visceroids twice as hard. Needs Pesticide and Cleansing Fire.", COMBO, 1},
 };
 
 enum { MAX_TRACKED = 48, MAX_TREES = 24, MAX_BONDS = 3 };
@@ -393,7 +444,7 @@ static struct Progress {
 	long HeroBack, PowerReady, NextScorch;
 	long TiberiumSeen;
 	long Kills, Cleared;
-	int OfferKind, Setup, Difficulty;		// Setup: 0 choosing difficulty, 1 economy, 2 playing
+	int OfferKind, Setup, Difficulty;		// Setup: below 2 while the start screens are up, 2 playing
 	float BaseArmor, BaseFire;				// the Visceroids' multipliers after difficulty
 	unsigned long DailySeed;				// today's date for a Daily Run, else 0
 	long SetupSince;						// when the run began waiting for the overlay
@@ -430,12 +481,20 @@ static struct Progress {
 	int LastStandUsed;						// Last Stands spent in the Commando's current life
 	unsigned long LastHarvested;			// harvest income seen, for Refinery Overtime
 	Defence Defences[MAX_DEFENCES];
+	TARGET Hero2;							// Second Commando
+	long Hero2Back;
+	TARGET Tamed[4];						// Visceroid Taming: who fights for you, and until when
+	long TamedEnd[4];
+	bool Defoliant;							// Defoliant Run: the next airstrike sprays
+	CELL DefoliantCell;						// where a spraying airstrike was aimed, 0 = none
+	long DefoliantSince;
 } Pro;
 
 static void Reset_Progress(void)
 {
 	memset(&Pro, 0, sizeof(Pro));
-	Pro.Hero = TARGET_NONE;
+	Pro.Hero = Pro.Hero2 = TARGET_NONE;
+	for (int i = 0; i < 4; i++) Pro.Tamed[i] = TARGET_NONE;
 	Pro.Difficulty = 1;
 	for (int i = 0; i < MAX_TRACKED; i++) Pro.Track[i].Target = TARGET_NONE;
 	for (int i = 0; i < MAX_DEFENCES; i++) Pro.Defences[i].Target = TARGET_NONE;
@@ -447,6 +506,9 @@ static int XP_Needed(void) { return 80 + 30 * Pro.Level + 6 * Pro.Level * Pro.Le
 
 static void Add_XP(int amount)
 {
+#ifdef BLOOM_TEST
+	if (TestNoXP) return;
+#endif
 	Pro.XP += amount * XPPercent_Of(Pro.Difficulty) / 100;
 	while (Pro.XP >= XP_Needed()) {
 		Pro.XP -= XP_Needed();
@@ -468,8 +530,11 @@ static int Card_Weight(int c)
 	if (Pro.Banished[c] || (d.MaxStacks != 0 && Pro.Stacks[c] >= d.MaxStacks)) return 0;
 	if (Pro.RareOpen && d.Rare == COMMON) return 0;
 	HouseClass * h = Player();
-	if (h != NULL && ((c == CARD_ION && h->IonCannon.Is_Present()) || (c == CARD_NUKE && h->NukeStrike.Is_Present()) || (c == CARD_AIRSTRIKE && h->AirStrike.Is_Present()))) return 0;
-	return d.Rare == COMMON ? 10 : (d.Rare == RARE ? 3 : 1);
+	if (h != NULL && ((c == CARD_ION && h->IonCannon.Is_Present()) || (c == CARD_NUKE && h->NukeStrike.Is_Present()) || ((c == CARD_AIRSTRIKE || c == CARD_DEFOLIANT) && h->AirStrike.Is_Present()))) return 0;
+	if ((c == CARD_AIRSTRIKE || c == CARD_DEFOLIANT) && Pro.Defoliant) return 0;
+	if (c == CARD_INSURANCE && Pro.Mutations == 7) return 0;			// nothing left to mutate
+	if (d.Rare == COMBO && (Pro.Stacks[CARD_PESTICIDE] == 0 || Pro.Stacks[CARD_CLEANSE] == 0)) return 0;
+	return d.Rare == COMMON ? 10 : (d.Rare == LEGENDARY ? 1 : 3);
 }
 
 static bool Roll_Slot(int slot)
@@ -526,14 +591,17 @@ static bool Banish(int slot)
 	return true;
 }
 
-static void Clear_Around(CELL center, int reach)
+// Burns the Tiberium in a square; returns how many cells had some.
+static int Clear_Around(CELL center, int reach)
 {
+	int n = 0;
 	for (int y = -reach; y <= reach; y++) for (int x = -reach; x <= reach; x++) {
 		int cx = Cell_X(center) + x, cy = Cell_Y(center) + y;
 		if (cx < Map.MapCellX || cy < Map.MapCellY || cx >= Map.MapCellX + Map.MapCellWidth || cy >= Map.MapCellY + Map.MapCellHeight) continue;
 		CELL c = XY_Cell(cx, cy);
-		if (Is_Tiberium(c)) { Map[c].Reduce_Tiberium(12); Map[c].Redraw_Objects(); }
+		if (Is_Tiberium(c)) { Map[c].Reduce_Tiberium(12); Map[c].Redraw_Objects(); n++; }
 	}
+	return n;
 }
 
 static void Refill(TechnoClass * t) { t->Strength = t->Techno_Type_Class()->MaxStrength; t->Mark(MARK_CHANGE); }
@@ -617,6 +685,8 @@ static void Apply_Card(int c)
 			break;
 		case CARD_OVERTIME: Pro.LastHarvested = h->HarvestedCredits; break;
 		case CARD_PESTICIDE: Scale_Visceroids(); break;
+		case CARD_DEFOLIANT: Pro.Defoliant = true; Grant_Special(h, h->AirStrike, SPC_AIR_STRIKE); break;
+		case CARD_SECOND_HERO: Pro.Hero2Back = Frame; break;
 	}
 	char text[80];
 	sprintf(text, "Upgrade: %s.", Cards[c].Name);
@@ -632,12 +702,62 @@ static bool Pick(int slot)
 	return true;
 }
 
+static bool Bursting;		// a Volatile Visceroid's death blast is going off
+#ifdef BLOOM_TEST
+static bool TestNoIgnore;	// scenarios check that the Visceroids would go for a harvester without Ignores
+#endif
+
+static bool Is_Visceroid(TechnoClass const * t)
+{
+	return t != NULL && t->What_Am_I() == RTTI_UNIT && *(UnitClass const *)t == UNIT_VICE && t->House->Class->House == HOUSE_JP;
+}
+
+// Visceroids never pick a harvester as a target and never hurt one, by attack, splash or death blast.
+// attacker is NULL for damage with no source: only the Volatile blast counts then.
+bool Ignores(TechnoClass const * attacker, ObjectClass const * object)
+{
+	if (!Enabled || object == NULL || object->What_Am_I() != RTTI_UNIT || *(UnitClass const *)object != UNIT_HARVESTER) return false;
+#ifdef BLOOM_TEST
+	if (TestNoIgnore) return false;
+#endif
+	return attacker == NULL ? Bursting : Is_Visceroid(attacker);
+}
+
+// Visceroid death blasts (Volatile Tiberium, Chain Reaction) go off on the next frame, so one can set off the next.
+enum { MAX_BLASTS = 32, BLAST_DAMAGE = 60 };
+static COORDINATE Blasts[MAX_BLASTS];
+static int BlastCount;
+
+static void Tick_Blasts(void)
+{
+	if (BlastCount == 0) return;
+	COORDINATE now[MAX_BLASTS];
+	int n = BlastCount;
+	memcpy(now, Blasts, n * sizeof(COORDINATE));
+	BlastCount = 0;
+	for (int i = 0; i < n; i++) {
+		bool was = Bursting;
+		Bursting = true;
+		if (Pro.Stacks[CARD_CHAIN] > 0) new AnimClass(ANIM_NAPALM1, now[i]);
+		Explosion_Damage(now[i], BLAST_DAMAGE, NULL, WARHEAD_FIRE);
+		Bursting = was;
+	}
+}
+
+// Chain Reaction: a death blast spares the player's side and hits Visceroids twice as hard.
+int Blast_Damage(TechnoClass const * target, TechnoClass const * source, int damage)
+{
+	if (!Enabled || !Bursting || source != NULL || damage <= 0 || Pro.Stacks[CARD_CHAIN] == 0) return damage;
+	if (Is_Visceroid(target)) return damage * 2;
+	return target->House == Player() ? 0 : damage;
+}
+
 void On_Kill(TechnoClass * victim, TechnoClass * source)
 {
 	if (!Enabled || victim == NULL) return;
-	if (victim->What_Am_I() == RTTI_UNIT && *(UnitClass *)victim == UNIT_VICE) {
+	if (Is_Visceroid(victim)) {			// tamed ones fighting for you earn nothing
 		Pro.Kills++;
-		if (Pro.Mutations & 2) Explosion_Damage(victim->Center_Coord(), 60, NULL, WARHEAD_FIRE);		// volatile
+		if (((Pro.Mutations & 2) || Pro.Stacks[CARD_CHAIN] > 0) && BlastCount < MAX_BLASTS) Blasts[BlastCount++] = victim->Center_Coord();	// harvesters are spared, see Ignores
 		Add_XP(VISCEROID_XP);
 		HouseClass * h = Player();
 		if (h != NULL && Pro.Stacks[CARD_BOUNTY] > 0) h->Refund_Money(40 * Pro.Stacks[CARD_BOUNTY]);
@@ -661,21 +781,48 @@ static BuildingClass * Yard(void)
 
 static int Power_Cooldown(void) { return POWER_SECONDS * 100 / (100 + 33 * Pro.Stacks[CARD_HERO_POWER]); }
 
+static InfantryClass * Spawn_Commando(void)
+{
+	BuildingClass * yard = Yard();
+	HouseClass * h = Player();
+	if (yard == NULL || h == NULL) return NULL;
+	InfantryClass * hero = new InfantryClass(INFANTRY_RAMBO, h->Class->House);
+	if (hero == NULL) return NULL;
+	if (!Scan_Place_Object(hero, Coord_Cell(yard->Center_Coord()))) { delete hero; return NULL; }
+	return hero;
+}
+
+static long Hero_Respawn(void) { return Frame + max(10, HERO_RESPAWN - 20 * Pro.Stacks[CARD_HERO_RETURN]) * Second; }
+
+// Second Commando: like the first, without the power.
+static void Tick_Hero2(void)
+{
+	if (Pro.Stacks[CARD_SECOND_HERO] == 0) return;
+	if (Pro.Hero2 != TARGET_NONE && As_Techno(Pro.Hero2) == NULL) {
+		Pro.Hero2 = TARGET_NONE;
+		Pro.Hero2Back = Hero_Respawn();
+		Tell("Your second Commando has fallen. He returns in a minute while you hold a Construction Yard.", 6);
+	}
+	if (Pro.Hero2 != TARGET_NONE || Frame < Pro.Hero2Back) return;
+	InfantryClass * hero = Spawn_Commando();
+	if (hero == NULL) { Pro.Hero2Back = Frame + 5 * Second; return; }
+	Pro.Hero2 = hero->As_Target();
+	Tell("Your second Commando is ready.", 6);
+}
+
 static void Tick_Hero(void)
 {
+	Tick_Hero2();
 	// However he died, the Commando is gone once the game no longer knows him.
 	if (Pro.Hero != TARGET_NONE && As_Techno(Pro.Hero) == NULL) {
 		Pro.Hero = TARGET_NONE;
-		Pro.HeroBack = Frame + max(10, HERO_RESPAWN - 20 * Pro.Stacks[CARD_HERO_RETURN]) * Second;
+		Pro.HeroBack = Hero_Respawn();
 		Tell("Your Commando has fallen. He returns in a minute while you hold a Construction Yard.", 6);
 	}
 	if (Pro.Hero != TARGET_NONE || Frame < Pro.HeroBack) return;
-	BuildingClass * yard = Yard();
-	HouseClass * h = Player();
-	if (yard == NULL || h == NULL) return;
-	InfantryClass * hero = new InfantryClass(INFANTRY_RAMBO, h->Class->House);
-	if (hero == NULL) return;
-	if (!Scan_Place_Object(hero, Coord_Cell(yard->Center_Coord()))) { delete hero; Pro.HeroBack = Frame + 5 * Second; return; }
+	if (Yard() == NULL || Player() == NULL) return;
+	InfantryClass * hero = Spawn_Commando();
+	if (hero == NULL) { Pro.HeroBack = Frame + 5 * Second; return; }
 	Pro.Hero = hero->As_Target();
 	Pro.LastStandUsed = 0;
 	Pro.PowerReady = Frame + 10 * Second;
@@ -689,7 +836,9 @@ static bool Use_Power(void)
 	if (hero == NULL || Frame < Pro.PowerReady) return false;
 	CELL at = Coord_Cell(hero->Center_Coord());
 	int reach = SCORCH_REACH + 2 * Pro.Stacks[CARD_WILDFIRE];
-	Clear_Around(at, reach);
+	int burned = Clear_Around(at, reach);
+	HouseClass * h = Player();
+	if (h != NULL && Pro.Stacks[CARD_RECYCLER] > 0 && burned > 0) h->Refund_Money(2 * burned * Pro.Stacks[CARD_RECYCLER]);
 	for (int i = 0; i < Units.Count(); i++) {
 		UnitClass * u = Units.Ptr(i);
 		if (*u == UNIT_VICE && Cells_Apart(Coord_Cell(u->Center_Coord()), at) <= reach + 1) { int d = 400; u->Take_Damage(d, 0, WARHEAD_FIRE, hero); }
@@ -750,9 +899,122 @@ static void Tick_Progress(void)
 }
 
 /*
-** ---------------------------------------------------------------- start choices: difficulty, then economy
+** ---------------------------------------------------------------- the later cards: taming, defoliant, walls, soldiers, repairs
 */
-enum Offer { OFFER_UPGRADE, OFFER_DIFFICULTY, OFFER_ECONOMY, OFFER_CONTRACT };
+static bool Near_Base(CELL c, HouseClass * h);
+static int Direction_8(CELL from, CELL to);
+
+// Visceroid Taming: who a Visceroid hatching at c belongs to.
+static HousesType Hatch_Owner(CELL c)
+{
+	HouseClass * h = Player();
+	if (h == NULL || Pro.Stacks[CARD_TAMING] == 0) return HOUSE_JP;
+	int free = -1;
+	for (int i = 0; i < 4; i++) if (As_Techno(Pro.Tamed[i]) == NULL) free = i;
+	if (free < 0 || !Near_Base(c, h) || Roll(0, 9) != 0) return HOUSE_JP;
+	return h->Class->House;
+}
+
+static void Tame(UnitClass * u)
+{
+	for (int i = 0; i < 4; i++) {
+		if (As_Techno(Pro.Tamed[i]) != NULL) continue;
+		Pro.Tamed[i] = u->As_Target();
+		Pro.TamedEnd[i] = Frame + 30 * Second;
+		Tell("A tamed Visceroid hatches and fights for you for 30 seconds.", 5);
+		return;
+	}
+}
+
+// A tamed Visceroid's time is up: it dies where it stands.
+static void Tick_Tamed(void)
+{
+	for (int i = 0; i < 4; i++) {
+		if (Pro.Tamed[i] == TARGET_NONE) continue;
+		TechnoClass * t = As_Techno(Pro.Tamed[i]);
+		if (t != NULL && Frame < Pro.TamedEnd[i]) continue;
+		Pro.Tamed[i] = TARGET_NONE;
+		if (t == NULL || t->IsInLimbo || t->What_Am_I() != RTTI_UNIT) continue;
+		new AnimClass(ANIM_NAPALM1, t->Center_Coord());
+		delete (UnitClass *)t;
+	}
+}
+
+// Defoliant Run: a 12-cell line, 3 wide, through the aim point along the A-10's heading.
+static int Spray(CELL at, int facing)
+{
+	static int const dx[8] = {0, 1, 1, 1, 0, -1, -1, -1}, dy[8] = {-1, -1, 0, 1, 1, 1, 0, -1};
+	int f = facing & 7, n = 0;
+	for (int k = -6; k < 6; k++) {
+		int x = Cell_X(at) + dx[f] * k, y = Cell_Y(at) + dy[f] * k;
+		if (x < Map.MapCellX || y < Map.MapCellY || x >= Map.MapCellX + Map.MapCellWidth || y >= Map.MapCellY + Map.MapCellHeight) continue;
+		n += Clear_Around(XY_Cell(x, y), 1);
+	}
+	return n;
+}
+
+// The house fired an airstrike at cell: with a Defoliant Run banked, this one sprays.
+void On_Air_Strike(HouseClass * house, CELL cell)
+{
+	if (!Enabled || house == NULL || house != Player() || !Pro.Defoliant) return;
+	Pro.Defoliant = false;
+	Pro.DefoliantCell = cell;
+	Pro.DefoliantSince = Frame;
+}
+
+// The spray falls when an A-10 reaches the aim point, or after a minute if none gets there.
+static void Tick_Defoliant(void)
+{
+	if (Pro.DefoliantCell == 0) return;
+	HouseClass * h = Player();
+	int facing = -1;
+	for (int i = 0; i < Aircraft.Count() && facing < 0; i++) {
+		AircraftClass * a = Aircraft.Ptr(i);
+		if (a->House != h || *a != AIRCRAFT_A10 || a->IsInLimbo) continue;
+		if (Cells_Apart(Coord_Cell(a->Center_Coord()), Pro.DefoliantCell) <= 2) facing = ((int)a->PrimaryFacing.Current() + 16) / 32;
+	}
+	if (facing < 0 && Frame - Pro.DefoliantSince < 60 * Second) return;
+	if (facing < 0) {
+		BuildingClass * yard = Yard();
+		facing = yard != NULL ? Direction_8(Coord_Cell(yard->Center_Coord()), Pro.DefoliantCell) : 2;
+	}
+	int n = Spray(Pro.DefoliantCell, facing);
+	Pro.DefoliantCell = 0;
+	char text[64];
+	sprintf(text, "Defoliant Run: %d Tiberium cells cleared.", n);
+	Tell(text, 5);
+}
+
+// Firebreak: walls hold.
+static bool Firebreak(void) { return Pro.Stacks[CARD_FIREBREAK] > 0; }
+
+static bool Near_Wall(CELL c, int reach)
+{
+	for (int y = -reach; y <= reach; y++) for (int x = -reach; x <= reach; x++) {
+		int cx = Cell_X(c) + x, cy = Cell_Y(c) + y;
+		if (cx < Map.MapCellX || cy < Map.MapCellY || cx >= Map.MapCellX + Map.MapCellWidth || cy >= Map.MapCellY + Map.MapCellHeight) continue;
+		CellClass & cell = Map[XY_Cell(cx, cy)];
+		if (cell.Overlay != OVERLAY_NONE && OverlayTypeClass::As_Reference(cell.Overlay).IsWall) return true;
+	}
+	return false;
+}
+
+// Toxic Immunity: the player's soldiers walk through Tiberium unhurt.
+bool Toxic_Immune(TechnoClass const * soldier)
+{
+	return Enabled && soldier != NULL && Pro.Stacks[CARD_TOXIC] > 0 && soldier->House == Player();
+}
+
+// Rapid Response: the player's building repairs cost nothing.
+int Repair_Cost(TechnoClass const * building, int cost)
+{
+	return Enabled && building != NULL && Pro.Stacks[CARD_RAPID] > 0 && building->House == Player() ? 0 : cost;
+}
+
+/*
+** ---------------------------------------------------------------- start screens: the mission objective, difficulty, then economy
+*/
+enum Offer { OFFER_UPGRADE, OFFER_DIFFICULTY, OFFER_ECONOMY, OFFER_CONTRACT, OFFER_BRIEFING };
 enum Difficulty { RECRUIT, VETERAN, NIGHTMARE };
 
 static CardDef const Choices[6] = {
@@ -771,9 +1033,34 @@ static int Difficulty_Now(void) { return Pro.Difficulty; }
 static void Offer_Choices(int kind)
 {
 	Pro.OfferKind = kind;
-	Pro.OfferCount = kind == OFFER_DIFFICULTY ? 4 : 2;
+	Pro.OfferCount = kind == OFFER_DIFFICULTY ? 4 : kind == OFFER_BRIEFING ? 1 : 2;
 	for (int i = 0; i < Pro.OfferCount; i++) Pro.Offer[i] = (kind == OFFER_DIFFICULTY ? 0 : 4) + i;
 	Pro.OfferSerial++;
+}
+
+static char const BriefingText[] = "Tiberium blooms from blossom trees and spreads toward your base. Visceroids hatch from dense fields. "
+	"Survive as many blooms as you can and keep the Tiberium back. You lose when your base is destroyed. "
+	"Clear Tiberium and kill Visceroids to level up and pick cards.";
+
+// The first screen of a run: what the match is about, word-wrapped into the overlay's lines.
+static void Fill_Briefing(HudView & v)
+{
+	v.BriefingActive = 1;
+	strcpy(v.Title, "MISSION OBJECTIVE");
+	int const width = sizeof(v.Lines[0]) - 1;
+	char const * p = BriefingText;
+	while (*p && v.LineCount < 8) {
+		while (*p == ' ') p++;
+		int n = (int)strlen(p);
+		if (n > width) {
+			n = width;
+			while (n > 0 && p[n] != ' ') n--;
+			if (n == 0) n = width;
+		}
+		memcpy(v.Lines[v.LineCount], p, n);
+		v.Lines[v.LineCount++][n] = 0;
+		p += n;
+	}
 }
 
 static void Apply_Difficulty(int d)
@@ -934,9 +1221,10 @@ void Overflow(HouseClass * house, long lost)
 // In a run his rifle hits everything as hard as it hits a man.
 int Hero_Damage(TechnoClass const * target, TechnoClass const * source, WarheadType warhead, int damage)
 {
-	if (!Enabled || damage <= 0 || Pro.Hero == TARGET_NONE) return damage;
-	TechnoClass * hero = As_Techno(Pro.Hero);
-	if (hero == NULL) return damage;
+	if (!Enabled || damage <= 0 || (Pro.Hero == TARGET_NONE && Pro.Hero2 == TARGET_NONE)) return damage;
+	TechnoClass * hero = As_Techno(Pro.Hero), * hero2 = As_Techno(Pro.Hero2);
+	if (hero == NULL && hero2 == NULL) return damage;
+	if (target == hero2) return damage * 100 / (100 + 33 * Pro.Stacks[CARD_BODY_ARMOR]);
 	if (target == hero) {
 		damage = damage * 100 / (100 + 33 * Pro.Stacks[CARD_BODY_ARMOR]);		// 25% less per stack
 		if (Pro.Stacks[CARD_LAST_STAND] > Pro.LastStandUsed) {
@@ -949,7 +1237,7 @@ int Hero_Damage(TechnoClass const * target, TechnoClass const * source, WarheadT
 		}
 		return damage;
 	}
-	if (source != hero) return damage;
+	if (source == NULL || (source != hero && source != hero2)) return damage;
 	damage = damage * (100 + 25 * Pro.Stacks[CARD_MARKSMAN]) / 100;
 	if (target->What_Am_I() == RTTI_INFANTRY) return damage;
 	unsigned mod = Warheads[warhead].Modifier[target->Techno_Type_Class()->Armor];
@@ -1002,7 +1290,7 @@ static int Defence_Level(TechnoClass const * t)
 }
 
 // What the next level costs: half the building's price for level 2, three quarters for level 3.
-static int Level_Cost(BuildingClass const * b, int level) { return b->Class->Cost * (level == 2 ? 50 : 75) / 100; }
+static int Level_Cost(BuildingClass const * b, int level) { return b->Class->Cost * (level == 2 ? 50 : 75) / 100 * (4 - min(Pro.Stacks[CARD_ENGINEERING], 1)) / 4; }
 
 static char const * const LevelEffect[DEFENCE_TOP + 1] = {"", "Standard", "+50% attack speed", "+50% speed, +50% damage"};
 static char const * const LevelAdds[DEFENCE_TOP + 1] = {"", "", "+50% attack speed", "+50% damage"};		// what buying the level adds
@@ -1202,6 +1490,11 @@ static int Mutation_Count(void) { return ((Pro.Mutations & 1) != 0) + ((Pro.Muta
 static void Mutate(void)
 {
 	if (Pro.Mutations == MUT_ALL) return;
+	if (Pro.Stacks[CARD_INSURANCE] > 0) {
+		Pro.Stacks[CARD_INSURANCE]--;
+		Tell("Mutation Insurance: the Tiberium tried to mutate and did not.", 8);
+		return;
+	}
 	int m;
 	do { m = 1 << Roll(0, 2); } while (Pro.Mutations & m);
 	Pro.Mutations |= m;
@@ -1264,10 +1557,13 @@ static void Tick_Bounties(void)
 		int n = 0;
 		for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) n += Is_Tiberium(XY_Cell(Cell_X(Pro.Trees[i]) + x, Cell_Y(Pro.Trees[i]) + y));
 		if (n == 0 && Pro.TreeField[i] > 3) {
-			h->Refund_Money(FIELD_BOUNTY);
-			Pro.BountyPaid += FIELD_BOUNTY;
-			Add_XP(FIELD_XP);
-			Tell("A blossom tree's field is cleared: $250 bounty.", 5);
+			int times = 1 + min(Pro.Stacks[CARD_SEED_VAULT], 1);			// Seed Vault: double
+			h->Refund_Money(FIELD_BOUNTY * times);
+			Pro.BountyPaid += FIELD_BOUNTY * times;
+			Add_XP(FIELD_XP * times);
+			char text[64];
+			sprintf(text, "A blossom tree's field is cleared: $%d bounty.", FIELD_BOUNTY * times);
+			Tell(text, 5);
 		}
 		Pro.TreeField[i] = n;
 	}
@@ -1610,6 +1906,14 @@ static void Market_Start(void)
 // Changes on the market are shown against the price when the bloom began.
 static void Market_Bloom_Begins(void) { for (int i = 0; i < STOCKS; i++) Pro.Stocks[i].Open = Pro.Stocks[i].Price; }
 
+// A rumour now, and the crash or boom it hints at a little later.
+static void Start_Rumour(int i, bool boom)
+{
+	Pro.Shock = boom ? i + 1 : -(i + 1);
+	Pro.ShockAt = Frame + (SHOCK_SECONDS + 10 * min(Pro.Stacks[CARD_INSIDER], 1)) * Second;		// Insider Trading: heard sooner
+	strcpy(Pro.News, boom ? BoomRumour[i] : CrashRumour[i]);
+}
+
 static void Tick_Market(void)
 {
 	if (Frame % (MARKET_TICK * Second) != 0) return;
@@ -1631,9 +1935,7 @@ static void Tick_Market(void)
 	} else if (Market_Roll(0, 29) == 0) {
 		int i = Market_Roll(0, STOCKS - 1);
 		bool boom = Market_Roll(0, 1) == 0;
-		Pro.Shock = boom ? i + 1 : -(i + 1);
-		Pro.ShockAt = Frame + SHOCK_SECONDS * Second;
-		strcpy(Pro.News, boom ? BoomRumour[i] : CrashRumour[i]);
+		Start_Rumour(i, boom);
 	}
 }
 
@@ -1664,7 +1966,7 @@ static bool Trade(int i, bool buy)
 static void Pay_Dividends(void)
 {
 	HouseClass * h = Player();
-	long paid = Pro.Stocks[0].Held * 15L + Pro.Stocks[3].Held * 10L;
+	long paid = (Pro.Stocks[0].Held * 15L + Pro.Stocks[3].Held * 10L) * (100 + 25 * min(Pro.Stacks[CARD_INSIDER], 1)) / 100;
 	if (h == NULL || paid <= 0) return;
 	h->Refund_Money(paid);
 	Pro.MarketProfit += paid;
@@ -2147,6 +2449,7 @@ static void Hud_Send(void)
 	strcpy(v.PowerName, "Scorch");
 	for (int m = 1; m <= 4; m <<= 1) if (Pro.Mutations & m) sprintf(v.Curse + strlen(v.Curse), "%s%s", v.Curse[0] ? ", " : "", Mutation_Name(m));
 	Contract_Line(v.Banked, sizeof(v.Banked));
+	if (!v.Banked[0] && (Pro.Defoliant || Pro.DefoliantCell != 0)) strcpy(v.Banked, Pro.Defoliant ? "Defoliant Run: aim your Airstrike" : "Defoliant Run on its way");
 	v.PowerSeconds = Pro.Hero == TARGET_NONE ? -1 : max(0L, (Pro.PowerReady - Frame + Second - 1) / Second);
 	v.AlertDir = -1;
 	HouseClass * h = Player();
@@ -2154,6 +2457,9 @@ static void Hud_Send(void)
 	if (Pro.Over) {
 		v.OfferSerial = Pro.OfferSerial + 1;
 		Fill_Summary(v);
+	} else if (Pro.OfferCount > 0 && Pro.OfferKind == OFFER_BRIEFING) {
+		v.OfferSerial = Pro.OfferSerial;
+		Fill_Briefing(v);
 	} else if (Pro.OfferCount > 0) {
 		v.OfferSerial = Pro.OfferSerial;
 		v.CardCount = Pro.OfferCount;
@@ -2217,7 +2523,8 @@ bool Pause_Tick(void)
 	}
 	if (Pro.OfferCount > 0) {
 		int pick = Poll(Pro.OfferSerial);
-		if (Pro.OfferKind == OFFER_CONTRACT) {
+		if (Pro.OfferKind == OFFER_BRIEFING) { if (pick == HUD_CLOSE) Offer_Choices(OFFER_DIFFICULTY); }
+		else if (Pro.OfferKind == OFFER_CONTRACT) {
 			if (pick >= 0 && pick < Pro.OfferCount) { Take_Contract(Pro.Offer[pick]); Pro.OfferCount = 0; Pro.OfferKind = OFFER_UPGRADE; Pro.OfferSerial++; }
 		}
 		else if (Pro.OfferKind != OFFER_UPGRADE) { if (pick >= 0 && pick < Pro.OfferCount) Pick_Choice(pick); }
@@ -2299,14 +2606,15 @@ static void Starting_Base(HouseClass * h)
 	h->IsRecalcNeeded = true;
 }
 
-// The overlay usually appears a few seconds into the match. Without it after 20 seconds: Veteran, Original Economy.
+// The overlay usually appears a few seconds into the match: the mission objective first, then the choices.
+// Without it after 20 seconds: Veteran, Original Economy, and no briefing.
 static void Tick_Setup(void)
 {
 	if (Pro.OfferCount > 0) return;
 #ifdef BLOOM_TEST
 	if (!TestHud && !TestWait) { Setup_Done(); return; }		// most scenarios start playing at once
 #endif
-	if (Hud_Driving()) Offer_Choices(OFFER_DIFFICULTY);
+	if (Hud_Driving()) Offer_Choices(OFFER_BRIEFING);
 	else if (Frame - Pro.SetupSince > 20 * Second) Setup_Done();
 }
 
@@ -2360,6 +2668,9 @@ void AI(void)
 
 	if (Pro.Setup < 2) { Tick_Setup(); return; }
 	Tick_Progress();
+	Tick_Blasts();
+	Tick_Tamed();
+	Tick_Defoliant();
 	Tick_Economy();
 	Tick_Corrosion();
 	Tick_Bounties();
@@ -2368,6 +2679,7 @@ void AI(void)
 	Tick_Mission();
 	if (Frame % Second == 0) Pro.Seconds++;
 	if (Run.Phase == PHASE_CALM) {
+		if (Pro.Stacks[CARD_FORECAST] > 0 && Run.NextCount == 0 && Run.PhaseEnd - Frame <= 15 * Second) Forecast();
 		if (Frame >= Run.PhaseEnd) Begin_Bloom();
 		return;
 	}
@@ -2413,6 +2725,11 @@ using namespace Bloom;
 
 static long Mark;
 static TARGET TestBuilt = TARGET_NONE;
+static TARGET TestHarv = TARGET_NONE;
+static int TestHarvHealth;
+static TARGET TestSoldier = TARGET_NONE, TestVice = TARGET_NONE;
+static CELL TestCell;
+static long TestMoney, TestMark;
 static int LastPaid;
 
 static long Tiberium_Cells(void)
@@ -2452,6 +2769,13 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 	if (!strcmp(cmd, "hud")) { TestHud = a != 0; return 1; }
 	if (!strcmp(cmd, "expect_setup")) { _snprintf(out, size, "setup=%d kind=%d offer=%d", Pro.Setup, Pro.OfferKind, Pro.OfferCount); return Pro.Setup == a && (Pro.Setup == 2 || Pro.OfferKind == b); }
 	if (!strcmp(cmd, "waitsetup")) { TestWait = a != 0; return 1; }
+	if (!strcmp(cmd, "expect_briefing")) {		// the mission objective is on screen, wrapped into a lines
+		HudView bv; memset(&bv, 0, sizeof(bv));
+		bool up = Pro.OfferCount > 0 && Pro.OfferKind == OFFER_BRIEFING;
+		if (up) Fill_Briefing(bv);
+		_snprintf(out, size, "up=%d lines=%d title=%s first=%s", (int)up, bv.LineCount, bv.Title, bv.Lines[0]);
+		return up && bv.LineCount == a && !strcmp(bv.Title, "MISSION OBJECTIVE");
+	}
 	if (!strcmp(cmd, "expect_vice_scale")) {		// a: damage taken x100, b: damage dealt x100, relative to the difficulty
 		HouseClass * jp = HouseClass::As_Pointer(HOUSE_JP);
 		if (jp == NULL || Pro.BaseArmor == 0) return 0;
@@ -2647,6 +2971,210 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 		UnitClass * u = new UnitClass(UNIT_VICE, HOUSE_JP);
 		return u != NULL && Scan_Place_Object(u, XY_Cell(Cell_X(Coord_Cell(t->Center_Coord())) + b, Cell_Y(Coord_Cell(t->Center_Coord()))));
 	}
+	if (!strcmp(cmd, "calmend")) { Run.Phase = PHASE_CALM; Run.PhaseEnd = Frame + a * Second; return 1; }
+	if (!strcmp(cmd, "expect_forecast")) {	// a 1: the coming bloom's trees are picked; 2: the bloom began from them
+		_snprintf(out, size, "next=%d phase=%d sources=%d", Run.NextCount, Run.Phase, Run.SourceCount);
+		if (a == 1) { TestCell = Run.NextCount > 0 ? Run.Next[0] : 0; return Run.NextCount > 0; }
+		return Run.Phase == PHASE_BLOOM && Run.NextCount == 0 && Run.SourceCount > 0 && Run.Sources[0] == TestCell;
+	}
+	if (!strcmp(cmd, "treecleared")) {		// a blossom field that was there is gone: the field bounty pays next second
+		BuildingClass * y = Yard();
+		if (y == NULL) return 0;
+		CELL c = XY_Cell(Cell_X(Coord_Cell(y->Center_Coord())) + a, Cell_Y(Coord_Cell(y->Center_Coord())));
+		Clear_Around(c, 3);
+		Pro.TreeCount = 1; Pro.Trees[0] = c; Pro.TreeField[0] = 10;
+		TestMoney = Pro.BountyPaid;
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_field_pay")) { _snprintf(out, size, "%ld", Pro.BountyPaid - TestMoney); return Pro.BountyPaid - TestMoney == a; }
+	if (!strcmp(cmd, "tamecheck")) {			// of 200 hatchings next to the yard, how many would be tame
+		BuildingClass * y = Yard();
+		if (y == NULL) return 0;
+		int tame = 0;
+		for (int i = 0; i < 200; i++) tame += Hatch_Owner(Coord_Cell(y->Center_Coord())) != HOUSE_JP;
+		_snprintf(out, size, "%d of 200", tame);
+		return a ? tame >= 5 && tame <= 45 : tame == 0;
+	}
+	if (!strcmp(cmd, "tamespawn")) {
+		BuildingClass * y = Yard(); HouseClass * h = Player();
+		if (y == NULL || h == NULL) return 0;
+		UnitClass * u = new UnitClass(UNIT_VICE, h->Class->House);
+		if (u == NULL || !Scan_Place_Object(u, XY_Cell(Cell_X(Coord_Cell(y->Center_Coord())) + 3, Cell_Y(Coord_Cell(y->Center_Coord()))))) return 0;
+		u->Assign_Mission(MISSION_HUNT);
+		Tame(u);
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_tamed")) {
+		int n = 0;
+		for (int i = 0; i < 4; i++) n += As_Techno(Pro.Tamed[i]) != NULL;
+		HouseClass * h = Player();
+		int mine = 0;
+		for (int i = 0; i < Units.Count(); i++) mine += *Units.Ptr(i) == UNIT_VICE && Units.Ptr(i)->House == h;
+		_snprintf(out, size, "tamed %d, Visceroids of yours %d", n, mine);
+		return n == a && mine == a;
+	}
+	if (!strcmp(cmd, "rumour")) { Start_Rumour(0, true); _snprintf(out, size, "%ld s", (Pro.ShockAt - Frame) / Second); return Pro.ShockAt - Frame == a * Second; }
+	if (!strcmp(cmd, "dividends")) {			// a shares of Verdant pay b
+		HouseClass * h = Player();
+		if (h == NULL) return 0;
+		for (int i = 0; i < STOCKS; i++) Pro.Stocks[i].Held = 0;
+		Pro.Stocks[0].Held = a;
+		long before = h->Available_Money();
+		Pay_Dividends();
+		_snprintf(out, size, "%ld", h->Available_Money() - before);
+		return h->Available_Money() - before == b;
+	}
+	if (!strcmp(cmd, "strikefield")) {		// a ready airstrike aimed a cells east of the yard
+		BuildingClass * y = Yard(); HouseClass * h = Player();
+		if (y == NULL || h == NULL) return 0;
+		TestCell = XY_Cell(Cell_X(Coord_Cell(y->Center_Coord())) + a, Cell_Y(Coord_Cell(y->Center_Coord())));
+		TestMark = 0;
+		for (int dy = -2; dy <= 2; dy++) for (int dx = -1; dx <= 2; dx++) TestMark += Is_Tiberium(XY_Cell(Cell_X(TestCell) + dx, Cell_Y(TestCell) + dy));
+		bool fired = h->Place_Special_Blast(SPC_AIR_STRIKE, TestCell);
+		_snprintf(out, size, "fired=%d tiberium=%ld aimed=%d", (int)fired, TestMark, Pro.DefoliantCell == TestCell);
+		return fired && Pro.DefoliantCell == TestCell && TestMark > 0;
+	}
+	if (!strcmp(cmd, "expect_sprayed")) {
+		long n = 0;
+		for (int dy = -2; dy <= 2; dy++) for (int dx = -1; dx <= 2; dx++) n += Is_Tiberium(XY_Cell(Cell_X(TestCell) + dx, Cell_Y(TestCell) + dy));
+		_snprintf(out, size, "%ld -> %ld, pending=%d", TestMark, n, Pro.DefoliantCell != 0);
+		return Pro.DefoliantCell == 0 && n * 2 <= TestMark;
+	}
+	if (!strcmp(cmd, "expect_levelcost")) {	// a: percent of the usual level 2 price for the test building
+		BuildingClass * b = As_Building(TestBuilt);
+		if (b == NULL) return 0;
+		int want = b->Class->Cost * 50 / 100 * a / 100;
+		_snprintf(out, size, "%d (want %d)", Level_Cost(b, 2), want);
+		return Level_Cost(b, 2) == want;
+	}
+	if (!strcmp(cmd, "scorchpay")) {			// Tiberium round the Commando, then Scorch: pays $2 a cell burned
+		TechnoClass * t = As_Techno(Pro.Hero); HouseClass * h = Player();
+		if (t == NULL || h == NULL) return 0;
+		CELL c = Coord_Cell(t->Center_Coord());
+		int cells = 0;
+		for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { CellClass & cell = Map[XY_Cell(Cell_X(c) + x, Cell_Y(c) + y)]; if (Can_Take_Tiberium(&cell)) Place_Tiberium(&cell, 6); }
+		for (int y = -SCORCH_REACH; y <= SCORCH_REACH; y++) for (int x = -SCORCH_REACH; x <= SCORCH_REACH; x++) cells += Is_Tiberium(XY_Cell(Cell_X(c) + x, Cell_Y(c) + y));
+		long before = h->Available_Money();
+		Pro.PowerReady = Frame;
+		bool used = Use_Power();
+		long got = h->Available_Money() - before;
+		_snprintf(out, size, "used=%d cells=%d paid=%ld", (int)used, cells, got);
+		return used && cells > 0 && got == (a ? 2 * cells : 0);
+	}
+	if (!strcmp(cmd, "startrepair")) {		// the test building at half strength, repairing
+		BuildingClass * b = As_Building(TestBuilt); HouseClass * h = Player();
+		if (b == NULL || h == NULL) return 0;
+		b->Strength = b->Class->MaxStrength / 2;
+		b->IsRepairing = true;
+		TestMoney = h->Available_Money();
+		TestMark = b->Strength;
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_repair")) {		// a 1: repaired for free; 0: repaired and paid for
+		BuildingClass * b = As_Building(TestBuilt); HouseClass * h = Player();
+		if (b == NULL || h == NULL) return 0;
+		long spent = TestMoney - h->Available_Money();
+		_snprintf(out, size, "strength %ld -> %d, spent %ld", TestMark, (int)b->Strength, spent);
+		return b->Strength > TestMark && (a ? spent <= 0 : spent > 0);
+	}
+	if (!strcmp(cmd, "expect_hero2")) { TechnoClass * t = As_Techno(Pro.Hero2); _snprintf(out, size, "%d", t != NULL); return (t != NULL) == (a != 0); }
+	if (!strcmp(cmd, "soldierontib")) {		// a Minigunner standing in Tiberium about a cells south of the yard
+		BuildingClass * y = Yard();
+		if (y == NULL) return 0;
+		CELL c = XY_Cell(Cell_X(Coord_Cell(y->Center_Coord())) - 4, Cell_Y(Coord_Cell(y->Center_Coord())) + a);
+		for (int r = 0; r < 40; r++) {
+			CellClass & cell = Map[XY_Cell(Cell_X(c) + r % 10, Cell_Y(c) + r / 10)];
+			if (!Can_Take_Tiberium(&cell)) continue;
+			Place_Tiberium(&cell, 6);
+			InfantryClass * s2 = Put_Soldier(INFANTRY_E1, cell.Cell_Number());
+			if (s2 == NULL) return 0;
+			TestSoldier = s2->As_Target();
+			_snprintf(out, size, "tiberium=%d", (int)Is_Tiberium(Coord_Cell(s2->Center_Coord())));
+			return Is_Tiberium(Coord_Cell(s2->Center_Coord()));
+		}
+		return 0;
+	}
+	if (!strcmp(cmd, "noxp")) { TestNoXP = a != 0; return 1; }
+	if (!strcmp(cmd, "tibstep")) { InfantryClass * t = As_Infantry(TestSoldier); if (t) t->Per_Cell_Process(true); return t != NULL; }
+	if (!strcmp(cmd, "expect_soldier_full")) {
+		TechnoClass * t = As_Techno(TestSoldier);
+		int hp = t ? t->Strength : 0, full = t ? t->Techno_Type_Class()->MaxStrength : 1;
+		_snprintf(out, size, "%d/%d", hp, full);
+		return t != NULL && (hp == full) == (a != 0);
+	}
+	if (!strcmp(cmd, "expect_nobites")) { _snprintf(out, size, "%ld", Run.WallBites); return Run.WallBites == 0; }
+	if (!strcmp(cmd, "chainset")) {			// a soldier of yours between two Visceroids; the first dies
+		BuildingClass * y = Yard(); HouseClass * h = Player();
+		if (y == NULL || h == NULL) return 0;
+		CELL c = XY_Cell(Cell_X(Coord_Cell(y->Center_Coord())), Cell_Y(Coord_Cell(y->Center_Coord())) - 4);
+		InfantryClass * man = Put_Soldier(INFANTRY_E1, c);
+		UnitClass * va = new UnitClass(UNIT_VICE, HOUSE_JP), * vb = new UnitClass(UNIT_VICE, HOUSE_JP);
+		if (man == NULL || va == NULL || vb == NULL) return 0;
+		if (!Scan_Place_Object(va, XY_Cell(Cell_X(c) + 1, Cell_Y(c))) || !Scan_Place_Object(vb, XY_Cell(Cell_X(c) - 1, Cell_Y(c)))) return 0;
+		TestSoldier = man->As_Target();
+		TestVice = vb->As_Target();
+		TestMark = vb->Strength;
+		int d = 10000; va->Take_Damage(d, 0, WARHEAD_HE, NULL);
+		_snprintf(out, size, "blasts queued %d", BlastCount);
+		return BlastCount > 0;
+	}
+	if (!strcmp(cmd, "expect_chain")) {		// a 1: the soldier is unhurt and the other Visceroid took double
+		TechnoClass * man = As_Techno(TestSoldier), * vb = As_Techno(TestVice);
+		int hp = man ? man->Strength : 0, full = man ? man->Techno_Type_Class()->MaxStrength : 1, vhp = vb ? vb->Strength : 0;
+		_snprintf(out, size, "soldier %d/%d, Visceroid %ld -> %d", hp, full, TestMark, vhp);
+		return a ? hp == full && vhp < TestMark : hp < full;
+	}
+	if (!strcmp(cmd, "harvbait")) {			// a Visceroids b cells (default 2) either side of the player's harvester, each told to attack it
+		HouseClass * h = Player();
+		if (h == NULL) return 0;
+		UnitClass * hv = NULL;
+		for (int i = 0; i < Units.Count(); i++) if (Units.Ptr(i)->House == h && *Units.Ptr(i) == UNIT_HARVESTER) hv = Units.Ptr(i);
+		if (hv == NULL) {
+			hv = new UnitClass(UNIT_HARVESTER, h->Class->House);
+			if (hv == NULL || !Scan_Place_Object(hv, XY_Cell(Map.MapCellX + Map.MapCellWidth / 2, Map.MapCellY + Map.MapCellHeight / 2))) return 0;
+		}
+		TestHarv = hv->As_Target();
+		TestHarvHealth = hv->Strength;
+		CELL at = Coord_Cell(hv->Center_Coord());
+		int n = 0, off = b > 0 ? b : 2;
+		for (int i = 0; i < a; i++) {
+			UnitClass * u = new UnitClass(UNIT_VICE, HOUSE_JP);
+			if (u == NULL) break;
+			if (!Scan_Place_Object(u, XY_Cell(Cell_X(at) + (i % 2 ? off : -off), Cell_Y(at) + i / 2 - 1))) { delete u; continue; }
+			u->Assign_Mission(MISSION_HUNT);
+			u->Override_Mission(MISSION_ATTACK, TestHarv, TARGET_NONE);
+			n += u->TarCom == TestHarv;
+		}
+		_snprintf(out, size, "%d took the harvester as a target", n);
+		return n == 0 || TestNoIgnore;
+	}
+	if (!strcmp(cmd, "expect_harv_safe")) {	// a: 1 the harvester is untouched and untargeted, 0 it was hurt
+		UnitClass * hv = As_Unit(TestHarv);
+		int aiming = 0, vice = 0, busy = 0;
+		for (int i = 0; i < Units.Count(); i++) {
+			UnitClass * u = Units.Ptr(i);
+			if (*u != UNIT_VICE) continue;
+			vice++;
+			aiming += TestHarv != TARGET_NONE && (u->TarCom == TestHarv || u->NavCom == TestHarv);
+			busy += Target_Legal(u->TarCom);
+		}
+		int hp = hv ? hv->Strength : 0;
+		_snprintf(out, size, "health %d/%d visceroids %d aiming at it %d with other targets %d", hp, TestHarvHealth, vice, aiming, busy);
+		return a ? (hv != NULL && hp == TestHarvHealth && aiming == 0) : (hv == NULL || hp < TestHarvHealth);
+	}
+	if (!strcmp(cmd, "burstnear")) {			// every Visceroid near the harvester dies where it stands
+		UnitClass * hv = As_Unit(TestHarv);
+		if (hv == NULL) return 0;
+		int n = 0;
+		for (int i = Units.Count() - 1; i >= 0; i--) {
+			UnitClass * u = Units.Ptr(i);
+			if (*u != UNIT_VICE || Cells_Apart(Coord_Cell(u->Center_Coord()), Coord_Cell(hv->Center_Coord())) > 4) continue;
+			int d = 10000; u->Take_Damage(d, 0, WARHEAD_HE, NULL); n++;
+		}
+		_snprintf(out, size, "%d", n);
+		return n > 0;
+	}
+	if (!strcmp(cmd, "ignoreoff")) { TestNoIgnore = a != 0; return 1; }
 	if (!strcmp(cmd, "expect_kills")) { _snprintf(out, size, "%ld", Pro.Kills); return Pro.Kills >= a; }
 	if (!strcmp(cmd, "expect_cleared")) { _snprintf(out, size, "%ld", Pro.Cleared); return Pro.Cleared >= a; }
 	if (!strcmp(cmd, "expect_paused")) { return Pause_Tick() == (a != 0); }

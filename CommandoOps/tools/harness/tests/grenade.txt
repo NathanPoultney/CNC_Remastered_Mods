@@ -1,0 +1,9 @@
+# args: --ai 1 --frames 200
+# Grenades: four carried, one every 1.5 s, thrown over the compound wall at the soldier on (38,30). Kills pay a bounty.
+5 teleport 32 30
+6 aim 1536 0
+10 keys 64
+150 keys 0
+151 expect_thrown 4 0
+151 expect_enemies 7
+152 expect_cash 100

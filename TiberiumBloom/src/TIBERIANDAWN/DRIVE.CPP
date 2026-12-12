@@ -53,6 +53,8 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include "BLOOM/bloom.h"
+#include "BLOOM/bloom.h"
 
 
 DriveClass::DriveClass(void) : Class(0), SimLeptonX(0), SimLeptonY(0) {};			// Added SimLeptonX and Y. ST - 4/30/2019 8:06AM
@@ -1105,7 +1107,7 @@ bool DriveClass::Start_Of_Move(void)
 			*/
 			if (cando == MOVE_DESTROYABLE) {
 				if (Map[destcell].Cell_Object()) {
-					if (!House->Is_Ally(Map[destcell].Cell_Object())) {
+					if (!House->Is_Ally(Map[destcell].Cell_Object()) && !Bloom::Ignores(this, Map[destcell].Cell_Object())) {	// BLOOM: Visceroids leave harvesters alone
 						Override_Mission(MISSION_ATTACK, Map[destcell].Cell_Object()->As_Target(), TARGET_NONE);
 					}
 				} else {
@@ -1227,7 +1229,7 @@ bool DriveClass::Start_Of_Move(void)
 						if (cando == MOVE_DESTROYABLE) {
 
 							if (Map[destcell].Cell_Object()) {
-								if (!House->Is_Ally(Map[destcell].Cell_Object())) {
+								if (!House->Is_Ally(Map[destcell].Cell_Object()) && !Bloom::Ignores(this, Map[destcell].Cell_Object())) {	// BLOOM: Visceroids leave harvesters alone
 									Override_Mission(MISSION_ATTACK, Map[destcell].Cell_Object()->As_Target(), TARGET_NONE);
 								}
 							} else {

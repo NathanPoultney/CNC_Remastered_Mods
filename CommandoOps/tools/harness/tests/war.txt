@@ -1,0 +1,39 @@
+# args: @map=Mercenary --ai 1 --frames 140
+# The war map: pick a side, shop at the barracks, take a contract at the communications centre, get paid, win.
+3 expect_menu 11
+4 side 1
+5 expect_officers 7 0
+5 expect_alive 1
+5 expect_flags 8
+6 hitlist
+6 expect_menu 8
+6 pick 6
+6 hitlist
+6 expect_menu 0
+6 goto_shop 2
+7 use
+8 expect_menu 2
+8 cash 5000
+9 pick 1
+10 expect_owned 3
+11 pick 6
+12 pick 7
+13 expect_armour 300
+13 use
+14 goto_shop 5
+15 use
+16 expect_menu 5
+17 pick 1
+18 expect_jobs 1
+19 finish_jobs
+40 expect_jobs 0
+41 expect_cash 3850
+50 kill_officers 8
+80 expect_officers 7 7
+81 expect_won 1
+81 expect_menu 9
+81 use
+82 hitlist
+82 expect_menu 8
+83 use
+90 expect_flags 0

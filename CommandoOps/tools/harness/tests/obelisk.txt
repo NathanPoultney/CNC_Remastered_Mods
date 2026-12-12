@@ -1,0 +1,5 @@
+# args: @map=Mercenary --ai 1 --frames 60
+# An obelisk laser hurts the Commando badly but does not kill him: 200 x 35% armour x 75% = 52 of his 200.
+4 side 1
+10 laser
+11 expect_hp 148 148

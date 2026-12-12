@@ -1,0 +1,6 @@
+# args: --frames 900
+# Ants ignore harvesters: a harvester left alone among ants at a spawn point is never targeted or hurt.
+20 harvester_out 0 6
+200 expect_harvester_safe
+500 expect_harvester_safe
+880 expect_harvester_safe

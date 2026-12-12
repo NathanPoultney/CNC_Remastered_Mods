@@ -1,0 +1,12 @@
+# args: --frames 300 --humans 2
+# In co-op the selected defence is raised from an Upgrade Defence card on the sidebar, which goes once it is at level 3.
+1 god 1
+10 money 1 5000
+11 defence 1 4
+12 expect_defcard 1 1
+13 expect_defcard 0 0
+20 buydef 1
+30 expect_deflevel 2
+40 buydef 1
+50 expect_deflevel 3
+51 expect_defcard 1 0

@@ -2779,6 +2779,7 @@ bool HouseClass::Place_Special_Blast(SpecialWeaponType id, CELL cell)
 					strike = Bound(MPlayerUnitCount/5, 1, 3);
 				}
 				Create_Air_Reinforcement(this, AIRCRAFT_A10, strike, MISSION_HUNT, ::As_Target(cell), TARGET_NONE);
+				Bloom::On_Air_Strike(this, cell);		// BLOOM: Defoliant Run
 				if (this == PlayerPtr) {
 					Map.IsTargettingMode = false;
 				}

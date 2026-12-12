@@ -1,0 +1,8 @@
+# args: --frames 400 @real
+# Bloom Forecast marks the coming bloom's trees ahead of time, and that bloom starts from them.
+1 god 1
+2 noxp 1
+10 give 35
+20 calmend 10
+30 expect_forecast 1
+200 expect_forecast 2

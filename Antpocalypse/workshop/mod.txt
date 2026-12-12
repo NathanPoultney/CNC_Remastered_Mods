@@ -7,12 +7,14 @@ Hold your base against endless waves of giant ants. Every kill earns XP, and eve
 [h1]What you get[/h1]
 [list]
 [*]Endless waves, with themed waves and a Queen every fifth wave
-[*]42 upgrade cards, six of them combos, with reroll and banish
+[*]58 upgrade cards, eight of them combos, with reroll and banish
 [*]Three Commanders, each with a power: Tanya, Volkov and the Combat Mechanic
 [*]Both tech trees in solo
 [*]Air strikes, paratroopers, A-bombs and reinforcements you can bank for later
 [*]Ant nests that grow, keep guards and raid you until you destroy them
 [*]Fire Ants that shoot down aircraft
+[*]Defences you can raise to level 3: select one and buy faster firing, then harder hits
+[*]Ants leave your harvesters alone
 [*]Outposts to hold, a ruined base to retake with Engineers, side objectives and optional curses
 [*]Three difficulties, a daily run, best scores, and unlocks that carry over between runs
 [/list]
@@ -32,6 +34,8 @@ Other maps play as normal.
 [*]R: reroll the cards
 [*]` (left of 1): use your Commander's power
 [*]Hover an upgrade icon: see what it does
+[*]Enter: continue past the mission objective, or close the run summary
+[*]Select one defence: its level shop appears under the status panel
 [/list]
 
 [h1]Two-player LAN co-op[/h1]

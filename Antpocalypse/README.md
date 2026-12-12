@@ -19,10 +19,12 @@ From the [releases page](https://github.com/NathanPoultney/CNC_Remastered_Mods/r
 - **Solo skirmish**, with both tech trees, or two-player LAN co-op
 - **Three difficulties** and a **daily run** with the same cards and waves for everyone
 - **Three Commanders**, each with a power: Tanya, Volkov and the Combat Mechanic
-- **42 upgrade cards**, six of them combos that need two other cards, with reroll and banish
+- **58 upgrade cards**, eight of them combos that need two other cards, with reroll and banish
 - **Banked powers**: air strikes, paratroopers, A-bombs and reinforcements you save for later in the Superweapons tab
 - **Themed waves** shown in advance, and a Queen with her own power every fifth wave
 - **Fire Ants** that shoot down aircraft, though a quarter of those shots miss
+- **Defence levels**: select one Pillbox, Turret, Flame Tower, Tesla Coil, AA Gun or SAM Site and raise it to level 2 (+50% attack speed) and level 3 (+50% damage)
+- Ants **leave harvesters alone**
 - **Nests** that grow, keep guards, send out ants and raid your base until you destroy them, **outposts** to hold, and a **ruined base** to retake with Engineers
 - **Side objectives**, tunnel breaches and optional curses
 - **Run summary, best scores and unlocks** that carry over between runs
@@ -35,7 +37,8 @@ From the [releases page](https://github.com/NathanPoultney/CNC_Remastered_Mods/r
 | R | Reroll the cards on offer |
 | ` (left of 1) | Use your Commander's power |
 | Hover an upgrade icon | Name and description |
-| Enter | Close the run summary |
+| Enter | Continue past the mission objective, or close the run summary |
+| Select one defence | Its level shop opens under the status panel (co-op: an Upgrade Defence card) |
 
 The overlay is solo only and needs windowed or borderless mode. In co-op, cards and powers are on the infantry tab.
 

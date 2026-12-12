@@ -56,6 +56,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include	"ANTPOC/antpoc.h"
 
 
 #ifdef NEVER
@@ -1115,7 +1116,7 @@ bool DriveClass::Start_Of_Move(void)
 			*/
 			if (cando == MOVE_DESTROYABLE) {
 				if (Map[destcell].Cell_Object()) {
-					if (!House->Is_Ally(Map[destcell].Cell_Object())) {
+					if (!House->Is_Ally(Map[destcell].Cell_Object()) && !Antpoc::Ant_Ignores(this, Map[destcell].Cell_Object())) {		// ANTPOC: ants go round harvesters
 						Override_Mission(MISSION_ATTACK, Map[destcell].Cell_Object()->As_Target(), TARGET_NONE);
 					}
 				} else {
@@ -1226,7 +1227,7 @@ bool DriveClass::Start_Of_Move(void)
 						if (cando == MOVE_DESTROYABLE) {
 
 							if (Map[destcell].Cell_Object()) {
-								if (!House->Is_Ally(Map[destcell].Cell_Object())) {
+								if (!House->Is_Ally(Map[destcell].Cell_Object()) && !Antpoc::Ant_Ignores(this, Map[destcell].Cell_Object())) {		// ANTPOC: ants go round harvesters
 									Override_Mission(MISSION_ATTACK, Map[destcell].Cell_Object()->As_Target(), TARGET_NONE);
 								}
 							} else {

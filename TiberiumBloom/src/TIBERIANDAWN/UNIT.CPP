@@ -889,6 +889,11 @@ ResultType UnitClass::Take_Damage(int & damage, int distance, WarheadType warhea
 	Validate();
 	ResultType res = RESULT_NONE;
 
+	if (Bloom::Ignores(source, this)) {		// BLOOM: Visceroids never hurt harvesters
+		damage = 0;
+		return(RESULT_NONE);
+	}
+
 	/*
 	**	Special case: If this is a laser attacking a gunboat, then the gunboat is ALWAYS toasted.
 	*/

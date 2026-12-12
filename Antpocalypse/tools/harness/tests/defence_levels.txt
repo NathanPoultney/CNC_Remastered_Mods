@@ -1,0 +1,17 @@
+# args: --frames 300
+# A selected pillbox starts at level 1, buys level 2 (faster) then level 3 (harder hitting) from the overlay shop, and no further.
+1 god 1
+5 fakehud 1
+10 money 0 5000
+11 defence 0 4
+12 expect_deflevel 1
+13 expect_shop
+20 shop 0
+30 expect_deflevel 2
+31 expect_shop
+40 shop 0
+50 expect_deflevel 3
+51 expect_shop
+60 shop 0
+70 expect_deflevel 3
+80 expect_state_fits

@@ -53,6 +53,7 @@ struct HudView {
 	int AlertDir;			// 0-7 clockwise from north, -1 = no alert
 	int Credits, RerollCost, BanishCost;		// a cost of 0 hides the button
 	int SummaryActive;
+	int BriefingActive;		// the mission objective at the start: Lines and a Continue button, answered with HUD_CLOSE
 	int LineCount;
 	char Lines[8][56];
 	int BestCount, BestRank;
