@@ -3534,13 +3534,15 @@ extern "C" __declspec(dllexport) void __cdecl CNC_Handle_Input(InputRequestEnum 
 	}
 
 #ifdef OPS_AIMLOG
-	if (Ops::Active() && input_event == INPUT_REQUEST_MOUSE_MOVE) { DLLExportClass::Adjust_Internal_View(); Ops::Log_Move(Map.Pixel_To_Coord(x1, y1)); }
+	if (Ops::Active() && input_event == INPUT_REQUEST_MOUSE_MOVE) { DLLExportClass::Adjust_Internal_View(true); Ops::Log_Move(Map.Pixel_To_Coord(x1, y1)); }
 #endif
 	// OPS: clicks aim and fire instead of giving orders
 	if (Ops::Active() && input_event != INPUT_REQUEST_SPECIAL_KEYS && input_event != INPUT_REQUEST_MOUSE_MOVE) {
 		COORDINATE where = 0;
 		if (input_event != INPUT_REQUEST_MOUSE_AREA && input_event != INPUT_REQUEST_MOUSE_AREA_ADDITIVE) {
-			DLLExportClass::Adjust_Internal_View();
+			// The engine's own screen buffer is smaller than a big map. Held to it, every click beyond came back as
+			// nothing, and the mod had no idea where the cursor was there.
+			DLLExportClass::Adjust_Internal_View(true);
 			where = Map.Pixel_To_Coord(x1, y1);
 		}
 		if (Ops::Mouse(input_event, where)) return;

@@ -1614,6 +1614,7 @@ void AI(void)
 using namespace Ops;
 
 
+extern "C" __declspec(dllexport) void __cdecl CNC_Handle_Input(InputRequestEnum input_event, unsigned char special_key_flags, unsigned __int64 player_id, int x1, int y1, int x2, int y2);
 extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, int a, int b, char * out, int size)
 {
 	out[0] = 0;
@@ -1779,6 +1780,20 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		int wx = Coord_X(cam) + (a - 400) * 10, wy = Coord_Y(cam) + (b - 300) * 10;
 		_snprintf(out, size, "ok=%d at=%d,%d want=%d,%d k16=%d", ok, Coord_X(at), Coord_Y(at), wx, wy, ViewK16);
 		return ok && abs(Coord_X(at) - wx) <= 2 && abs(Coord_Y(at) - wy) <= 2;
+	}
+	if (!strcmp(cmd, "expect_clicks_all")) {		// expect_clicks_all (the harness is player 1000): a click on any cell of the map, sent the way the game sends it, is reported where it was made
+		HouseClass * p = Player();
+		if (p == NULL) return 0;
+		int bad = 0, n = 0, fx = -1, fy = -1;
+		for (int y = Map.MapCellY; y < Map.MapCellY + Map.MapCellHeight; y++) for (int x = Map.MapCellX; x < Map.MapCellX + Map.MapCellWidth; x++) {
+			ClickAt = 0;
+			CNC_Handle_Input(INPUT_REQUEST_SELECT_AT_POSITION, 0, 1000, (x - Map.MapCellX) * CELL_PIXEL_W + 12 + Map.TacPixelX, (y - Map.MapCellY) * CELL_PIXEL_H + 12 + Map.TacPixelY, 0, 0);
+			n++;
+			if (Coord_Cell(ClickAt) != XY_Cell(x, y)) { if (bad++ == 0) { fx = x; fy = y; } }
+		}
+		ViewAnchored = false; ViewK16 = 0; OddK16 = 0; ClickAt = 0; ClicksSeen = false;
+		_snprintf(out, size, "%d of %d wrong, first at %d,%d; the engine's view is %d by %d cells from pixel %d,%d", bad, n, fx, fy, Map.TacLeptonWidth / 256, Map.TacLeptonHeight / 256, Map.TacPixelX, Map.TacPixelY);
+		return bad == 0;
 	}
 	if (!strcmp(cmd, "expect_edges")) {			// expect_edges L EVERY: a made-up 1920x1080 screen with a sidebar and a top bar, the camera walked
 		// into each edge and corner, along it and back, the cursor never still, a click every EVERY frames: the cursor's spot stays within L
