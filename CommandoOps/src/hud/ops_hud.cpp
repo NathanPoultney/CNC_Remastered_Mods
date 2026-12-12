@@ -10,6 +10,7 @@
 **   Bar      click-through hotbar along the bottom: weapon and reload, grenades, cash, air support.
 **   Hint     click-through line above the hotbar: what E does here.
 **   Goals    click-through list of contracts, top left.
+**   Trade    the stock market, above the panel: a small SM button, or the whole table once clicked.
 **   Choice   a menu in the middle of the battlefield (shops, contracts, the side to fight for); rows can be clicked.
 ** Reads W A S D, Shift, G, Q, E, T, the number keys and the mouse buttons while the game window is in front, and keeps
 ** them from the game (they are its hotkeys too) while the Commando has the mouse. It never reads the game's memory.
@@ -29,9 +30,10 @@ static OpsInput Latest;				// guarded by Lock
 static DWORD LastUpdate;
 static bool Ended;
 static volatile LONG Running;
-static HWND Panel, Bar, Capture, Game, Hint, Goals, Choice, Compass;
+static HWND Panel, Bar, Capture, Game, Hint, Goals, Choice, Compass, Trade;
 static volatile LONG MenuShown;		// a menu is up: Esc closes it instead of freeing the mouse
 static int MenuClick, MenuClicks;	// guarded by Lock
+static int MarketClick, MarketClicks;	// guarded by Lock
 static HCURSOR Crosshair;
 static const COLORREF KEY = RGB(1, 0, 1);
 static const COLORREF BACK = RGB(12, 16, 12), TRIM = RGB(70, 120, 60), TEXT = RGB(214, 226, 204), DIM = RGB(140, 156, 132);
@@ -161,6 +163,19 @@ static RECT Choice_Rect(const RECT & g, const OpsView & v)
 	int w = 64 * u, h = Menu_Units(v) * u;
 	int cx = g.left + (g.right - g.left) * FIELD_RIGHT / 200, cy = (g.top + g.bottom) / 2;
 	RECT r = {cx - w / 2, cy - h / 2, cx + w / 2, cy - h / 2 + h};
+	return r;
+}
+
+#include "market.inl"
+
+// Its foot stays put: the table grows up from where the button is, clear of the stats panel and the hotbar's hint.
+static RECT Trade_Rect(const RECT & g, const OpsView & v)
+{
+	int u = Unit(g), foot = Panel_Rect(g).top - 2 * u;
+	int w = (v.MarketOpen ? (int)Market::WIDE : (int)Market::SHUT_WIDE) * u;
+	int h = (!v.MarketOpen ? (int)Market::SHUT_HIGH : Market::HIGH + (v.GraphOpen ? (int)Market::GRAPH_HIGH : 0)) * u;
+	int top = max(foot - h, (int)(g.top + (g.bottom - g.top) * FIELD_TOP / 100));	// a short window: clear of the top strip
+	RECT r = {g.left + u, top, g.left + u + w, top + h};
 	return r;
 }
 
@@ -401,6 +416,7 @@ static void Paint(HWND wnd)
 		else if (wnd == Hint) Draw_Hint(mem, c.right, c.bottom, v);
 		else if (wnd == Goals) Draw_Goals(mem, c.right, c.bottom, v);
 		else if (wnd == Compass) Draw_Compass(mem, c.right, c.bottom, v);
+		else if (wnd == Trade) Market::Draw(mem, c.right, c.bottom, v);
 		else if (wnd == Choice) Draw_Choice(mem, c.right, c.bottom, v);
 		BitBlt(dc, 0, 0, c.right, c.bottom, mem, 0, 0, SRCCOPY);
 		SelectObject(mem, old);
@@ -476,16 +492,42 @@ static LRESULT CALLBACK Proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 		case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
 		case WM_SETCURSOR:
 			if (wnd == Capture) { SetCursor(Crosshair); return TRUE; }
-			if (wnd == Choice) { SetCursor(LoadCursor(NULL, IDC_HAND)); return TRUE; }
+			if (wnd == Choice || wnd == Trade) { SetCursor(LoadCursor(NULL, IDC_HAND)); return TRUE; }
 			break;
 		case WM_MOUSEMOVE:
 			if (wnd == Choice) InvalidateRect(wnd, NULL, FALSE);		// the row under the cursor lights up
+			if (wnd == Trade) {
+				RECT c;
+				GetClientRect(wnd, &c);
+				int s = Market::At(Snapshot(), c.right, c.bottom, (short)LOWORD(lp), (short)HIWORD(lp));
+				if (s != Market::Hover) {
+					Market::Hover = s;
+					InvalidateRect(wnd, NULL, FALSE);
+					TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, wnd, 0};
+					TrackMouseEvent(&t);
+				}
+			}
 			break;
+		case WM_MOUSELEAVE:
+			if (wnd == Trade && Market::Hover >= 0) { Market::Hover = -1; InvalidateRect(wnd, NULL, FALSE); }
+			return 0;
 		case WM_MOUSEWHEEL:
 		case WM_MOUSEHWHEEL:
 			if (Game != NULL) PostMessageA(Game, msg, wp, lp);		// zoom stays with the game
 			return 0;
 		case WM_LBUTTONDOWN:
+			if (wnd == Trade) {
+				RECT c;
+				GetClientRect(wnd, &c);
+				int s = Market::At(Snapshot(), c.right, c.bottom, (short)LOWORD(lp), (short)HIWORD(lp));
+				if (s >= 0) {
+					EnterCriticalSection(&Lock);
+					MarketClick = s;
+					MarketClicks++;
+					LeaveCriticalSection(&Lock);
+				}
+				return 0;
+			}
 			if (wnd == Choice) {							// a menu row: the DLL picks it up from the next input
 				RECT c;
 				GetClientRect(wnd, &c);
@@ -530,7 +572,7 @@ static BOOL CALLBACK Find_Game(HWND wnd, LPARAM out)
 
 static bool Is_Topmost(HWND wnd) { return (GetWindowLongA(wnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; }
 
-static bool Ours(HWND w) { return w == Panel || w == Bar || w == Capture || w == Hint || w == Goals || w == Choice || w == Compass; }
+static bool Ours(HWND w) { return w == Panel || w == Bar || w == Capture || w == Hint || w == Goals || w == Choice || w == Compass || w == Trade; }
 
 static bool Covered(const RECT & r)
 {
@@ -555,7 +597,7 @@ static bool Buried(HWND wnd, const RECT & r)
 	if (GetWindowLongA(wnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) return false;
 	POINT mid = {(r.left + r.right) / 2, (r.top + r.bottom) / 2};
 	HWND top = WindowFromPoint(mid);
-	return top != NULL && top != wnd && !Ours(top);
+	return top != NULL && top != wnd && (!Ours(top) || top == Capture);	// the capture window, shown again, lands over our buttons
 }
 
 static void Place(HWND wnd, bool show, const RECT & r, bool focused)
@@ -675,9 +717,11 @@ static DWORD WINAPI Thread(LPVOID module)
 	Hint = Make_Window(wc.hInstance, true);
 	Goals = Make_Window(wc.hInstance, true);
 	Compass = Make_Window(wc.hInstance, true);
+	Trade = Make_Window(wc.hInstance, false);
+	if (Trade != NULL) SetLayeredWindowAttributes(Trade, 0, 235, LWA_ALPHA);
 	Choice = Make_Window(wc.hInstance, false);
 	if (Choice != NULL) SetLayeredWindowAttributes(Choice, 0, 235, LWA_ALPHA);	// seen, and clickable
-	if (Capture == NULL || Panel == NULL || Bar == NULL || Hint == NULL || Goals == NULL || Choice == NULL || Compass == NULL) { InterlockedExchange(&Running, 0); return 0; }
+	if (Capture == NULL || Panel == NULL || Bar == NULL || Hint == NULL || Goals == NULL || Choice == NULL || Compass == NULL || Trade == NULL) { InterlockedExchange(&Running, 0); return 0; }
 	int cursor_size = 32;
 	HANDLE hook_thread = CreateThread(NULL, 0, Hook_Thread, module, 0, NULL);
 	if (hook_thread != NULL) CloseHandle(hook_thread);
@@ -837,18 +881,23 @@ static DWORD WINAPI Thread(LPVOID module)
 		in.ClickX = clicked.x; in.ClickY = clicked.y;
 		in.MenuClick = MenuClick;
 		in.MenuClicks = MenuClicks;
+		in.MarketClick = MarketClick;
+		in.MarketClicks = MarketClicks;
 		Latest = in;
 		LeaveCriticalSection(&Lock);
 		Place(Panel, live && usable, usable ? Panel_Rect(g) : g, focused);
 		Place(Bar, live && usable, usable ? Bar_Rect(g) : g, focused);
 		Place(Hint, live && usable && v.Prompt[0], usable ? Hint_Rect(g) : g, focused);
-		Place(Goals, live && usable && v.ObjectiveCount > 0, usable ? Goals_Rect(g, v.ObjectiveCount) : g, focused);
+		RECT goals = usable ? Goals_Rect(g, v.ObjectiveCount) : g, trade = usable ? Trade_Rect(g, v) : g, both;
+		bool trading = live && usable && v.MarketCount > 0 && !menu;
+		Place(Trade, trading, trade, focused);
+		Place(Goals, live && usable && v.ObjectiveCount > 0 && !(trading && IntersectRect(&both, &goals, &trade)), goals, focused);		// the graph, open, takes the contracts' place
 		Place(Compass, live && usable && v.Heading >= 0 && !menu, usable ? Compass_Rect(g) : g, focused);
 		Place(Choice, menu && usable, usable ? Choice_Rect(g, v) : g, focused);
 		if (memcmp(&drawn, &v, sizeof(v)) != 0) {
 			drawn = v;
 			InvalidateRect(Panel, NULL, FALSE); InvalidateRect(Bar, NULL, FALSE);
-			InvalidateRect(Hint, NULL, FALSE); InvalidateRect(Goals, NULL, FALSE); InvalidateRect(Choice, NULL, FALSE); InvalidateRect(Compass, NULL, FALSE);
+			InvalidateRect(Hint, NULL, FALSE); InvalidateRect(Goals, NULL, FALSE); InvalidateRect(Choice, NULL, FALSE); InvalidateRect(Compass, NULL, FALSE); InvalidateRect(Trade, NULL, FALSE);
 		}
 		MsgWaitForMultipleObjects(0, NULL, FALSE, 10, QS_ALLINPUT);
 	}

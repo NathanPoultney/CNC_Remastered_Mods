@@ -38,6 +38,7 @@ struct OpsInput {
 	int Digits;					// bit N: digit key N (1-9) held
 	int ClickX, ClickY;			// the cursor pixel of the last click sent to the game for aiming
 	int MenuClick, MenuClicks;	// the menu row last clicked (1 = first), and how many clicks so far
+	int MarketClick, MarketClicks;	// the OPS_MARKET_ button last clicked, and how many clicks so far
 };
 
 enum { OPS_MENU_ROWS = 8, OPS_MARKERS = 8 };
@@ -50,6 +51,18 @@ struct OpsMarker {
 	char Label[20];
 };
 enum { OPS_BUFF_SPRINT = 1, OPS_BUFF_SLOWMO = 2, OPS_BUFF_ARMOUR = 4, OPS_BUFF_PRONE = 8 };
+
+enum { OPS_STOCKS = 5, OPS_GRAPH_POINTS = 60 };
+// The stock market's buttons; those from OPS_MARKET_BUY on are one per company, added to the number.
+enum { OPS_MARKET_OPEN = 400, OPS_MARKET_BUY = 410, OPS_MARKET_SELL = 420, OPS_MARKET_SELL_ALL = 430, OPS_MARKET_GRAPH = 440, OPS_MARKET_LINE = 450 };
+
+struct OpsStock {
+	char Name[20];
+	int Price;					// per share
+	int Change;					// percent since the market day began
+	int Held;					// shares
+	int Paid;					// what the shares held cost, fees included
+};
 
 struct OpsView {
 	int Size;					// sizeof(OpsView)
@@ -90,6 +103,18 @@ struct OpsView {
 	char Alt[24];				// what the right mouse button fires in this vehicle; "" for grenades
 	int AltWait, AltReload;		// seconds until it is ready, and percent of the wait still to go
 	int MapClicks;				// clicks the game has reported on the battlefield so far: one over the sidebar never is
+	// The stock market: a small SM button until opened
+	int MarketCount;			// companies listed; 0 hides the market
+	int MarketOpen;
+	int MarketProfit;			// realised profit and dividends
+	int MarketLot, MarketCap, MarketFee;	// shares per trade, most held of one company, fee percent
+	char MarketNews[96];
+	OpsStock Stocks[OPS_STOCKS];
+	int GraphOpen;				// the price graph is shown under the table
+	int GraphMask;				// bit per company: its line is drawn
+	int GraphCount;				// points in Graph, oldest first
+	int GraphSeconds;			// time between points
+	int Graph[OPS_STOCKS][OPS_GRAPH_POINTS];
 };
 #pragma pack(pop)
 

@@ -1,0 +1,64 @@
+# args: @map=Mercenary --ai 1 --frames 420
+# The stock market opens once a side is picked, wherever the Commando is: lots of ten with a fee, at most a hundred of one
+# company, dividends at the end of a market day, a boom after its rumour, all kept by a save.
+4 side 1
+5 teleport 26 113
+6 use
+10 expect_riding 1
+20 expect_market 0 31
+21 market 400
+22 expect_market 1 31
+23 cash 20000
+24 price 2 500
+24 market 412
+24 expect_held 2 10
+24 expect_cash 14900
+24 market 412
+24 expect_held 2 20
+25 price 2 1500
+25 market 422
+25 expect_held 2 10
+25 expect_profit 9600 9600
+26 market 421
+26 expect_held 1 0
+27 cash 100
+27 market 410
+27 expect_held 0 0
+28 cash 1000000
+28 price 0 300
+28 market 410
+28 market 410
+28 market 410
+28 market 410
+28 market 410
+28 market 410
+28 market 410
+28 market 410
+28 market 410
+28 market 410
+28 market 410
+28 expect_held 0 100
+30 save
+31 market 430
+31 expect_held 0 0
+32 load
+34 expect_held 0 100
+34 expect_held 2 10
+34 expect_profit 9600 9600
+35 endday
+110 expect_profit 11100 11100
+111 market 432
+111 expect_held 2 0
+112 market 400
+# (loading a save shuts the panel, so that opened it again)
+112 market 440
+112 market 451
+113 expect_market 3 29
+120 price 3 1000
+120 shock 4 1
+170 expect_price 3 1100
+171 price 1 1000
+171 shock -2 1
+218 expect_price 1 -700
+400 expect_price 0 100
+400 expect_price 4 25

@@ -79,6 +79,18 @@ most once a minute).
 **The end.** When the last officer dies a victory screen shows your kills, officers, contracts, money earned, time and
 standing. Keep playing, or end the match as a win.
 
+**Stock market.** The small SM button above the stats panel opens the market, as in Tiberium Bloom, wherever the Commando
+is; click the panel's heading to shrink it again. The fight goes on while it is open. Press it with the mouse: no firing over the panel.
+
+- Five companies. Buy and sell in lots of 10 shares, at most 100 of one company, 2% a trade. SELL ALL sells every share of one.
+- Every 3 seconds each price moves partly at random and partly toward what the company is worth now: Verdant follows the
+  Tiberium on the map, Cinder your kills, BioShield the number of wounded soldiers, Meridian the buildings you have
+  destroyed, and Blossom Futures the officers killed, with wild swings. All rise a little with each officer killed.
+- A rumour comes 20 seconds before each crash (-45%) or boom (+60%).
+- Every 4 minutes a market day ends: Verdant pays $15 and Meridian $10 a share. The Day column is the change since then.
+- VIEW GRAPH shows the last six minutes of prices. Trading never changes the rest of the match. Saves keep your shares,
+  and the victory screen shows the profit or loss.
+
 **Saves** keep the whole war: side, officers, contracts, standing, the most wanted, stock and money.
 
 Vehicles: own, allied and civilian ones are entered with E; enemy ones are hijacked. A tank's turret follows the cursor. W A S D drives in screen

@@ -205,7 +205,7 @@ static void Build_Menu(void)
 			char text[72];
 			sprintf(text, "Kills: %d   officers: %d   contracts: %d", Kills, OfficersDead, ContractsDone);
 			Add_Row(text, 0, ACT_NONE, 0, false);
-			sprintf(text, "Earned: $%d   cash now: $%d", Earned, p != NULL ? (int)p->Available_Money() : 0);
+			sprintf(text, "Earned: $%d   cash now: $%d   stock market: %s$%d", Earned, p != NULL ? (int)p->Available_Money() : 0, MarketProfit < 0 ? "-" : "", abs(MarketProfit));
 			Add_Row(text, 0, ACT_NONE, 0, false);
 			sprintf(text, "Time: %ld:%02ld   standing: %d (%s)", secs / 60, secs % 60, Standing, Standing_Word());
 			Add_Row(text, 0, ACT_NONE, 0, false);
@@ -552,6 +552,7 @@ static void Reset_World(void)
 	SlowCalls = 0;
 	RideTarget = TARGET_NONE;
 	HijackOf = TARGET_NONE;
+	Market_Reset();
 	NextRideShot[0] = NextRideShot[1] = 0;
 	NextRunOver = 0;
 	Landing = false;

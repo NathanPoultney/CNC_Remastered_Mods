@@ -1332,12 +1332,14 @@ static void Start(void)
 #include "war.inl"
 #include "vehicle.inl"
 #include "support.inl"
+#include "market.inl"
 #include "menu.inl"
 
 /* ---------------------------------------------------------------- every frame */
 static void Toggles(void)
 {
 	if (!ToggleSynced && Input.Focused) {			// presses from an earlier match do not count
+		SeenMarket = Input.MarketClicks;
 		memcpy(SeenToggles, Input.Toggles, sizeof(SeenToggles));
 		ToggleSynced = true;
 	}
@@ -1509,6 +1511,7 @@ static void Hud_Send(HouseClass * player)
 	sprintf(v.Lines[v.LineCount++], "Cash earned	$%d", Earned);
 	sprintf(v.Lines[v.LineCount++], "Contracts done	%d", ContractsDone);
 	if (Shots > 0) sprintf(v.Lines[v.LineCount++], "Accuracy	%d%%", Hits * 100 / Shots);
+	Market_View(v);
 	Hud_World(v, player);
 	HudUpdate(&v);
 }
@@ -1538,6 +1541,7 @@ void AI(void)
 		World_AI(player);
 		if (Side == HOUSE_NONE) { Hud_Send(player); return; }
 	}
+	Market_AI(player);
 
 	if (!Hero_Alive()) {
 		if (RespawnAt == 0) { RespawnAt = Frame + 3 * Second; Tell("The Commando is down. Back in 3 seconds.", 3); }
@@ -2124,6 +2128,15 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		_snprintf(out, size, "flown=%d worst=%d leptons off at %d of 64", flown, worst, worst_dir);
 		return flown >= 20 && worst <= a;
 	}
+	// The stock market: press one of its buttons (OPS_MARKET_ numbers), set a price, look at the state.
+	if (!strcmp(cmd, "market")) { HouseClass * p = Player(); if (p == NULL || !MarketLive) return 0; Market_Click(p, a); return 1; }
+	if (!strcmp(cmd, "price")) { if (a < 0 || a >= STOCKS) return 0; Shares[a].Price = b; return 1; }
+	if (!strcmp(cmd, "shock")) { Shock = a; ShockAt = Clock + b; return 1; }		// shock N F: company N - 1 booms (-N: crashes) in F frames
+	if (!strcmp(cmd, "endday")) { MarketDay = Clock; return 1; }
+	if (!strcmp(cmd, "expect_held")) { int h = a >= 0 && a < STOCKS ? Shares[a].Held : -1; _snprintf(out, size, "held=%d price=%d", h, h >= 0 ? Shares[a].Price : 0); return h == b; }
+	if (!strcmp(cmd, "expect_price")) { int c = a >= 0 && a < STOCKS ? Shares[a].Price : -1; _snprintf(out, size, "price=%d news=%s", c, MarketNews); return b >= 0 ? c >= b : c >= 25 && c <= -b; }	// expect_price N P: at least P, or at most -P
+	if (!strcmp(cmd, "expect_profit")) { _snprintf(out, size, "profit=%d", MarketProfit); return MarketProfit >= a && (b == 0 || MarketProfit <= b); }
+	if (!strcmp(cmd, "expect_market")) { _snprintf(out, size, "open=%d graph=%d mask=%d points=%d", (int)MarketOpen, (int)GraphOpen, GraphMask, HistoryCount); return MarketLive && MarketOpen == ((a & 1) != 0) && GraphOpen == ((a & 2) != 0) && GraphMask == b; }	// expect_market 1(open)+2(graph) MASK
 	if (!strcmp(cmd, "expect_barrage")) {		// expect_barrage N L: N barrage rockets fired since the last look, all aimed within L leptons of the cursor, not all on it
 		int n = BarrageFired, widest = BarrageWorst;
 		BarrageFired = BarrageWorst = 0;
