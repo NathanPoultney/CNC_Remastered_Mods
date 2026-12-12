@@ -249,7 +249,7 @@ static CardDef const Cards[CARD_COUNT] = {
 		"Combo of Plating and Night Shift. All your buildings repair a little every second.",
 		COMBO, IN_BOTH, 1},
 	{"AP_DECOY", "Pheromone Decoy", "banked: lure ants for 20s",
-		"Banked. Drop a scent lure where you like: for 20 seconds every ant within 12 cells heads for it instead of your base.",
+		"Banked. Drop a scent lure, marked by a smoke flare, where you like: for 20 seconds every ant within 12 cells heads for it instead of your base.",
 		RARE, IN_BOTH, 0},
 	{"AP_SALVAGE", "Chitin Salvage", "ants killed near base leave ore",
 		"Ants killed within 12 cells of your Construction Yard sometimes leave a patch of ore behind.",
@@ -267,8 +267,8 @@ static CardDef const Cards[CARD_COUNT] = {
 		"Every nest releases its ants 30% more slowly.",
 		RARE, IN_BOTH, 1},
 	{"AP_SAT", "Spy Satellite", "banked: reveal the map",
-		"Banked. Reveals the whole map and pings every nest when you use it.",
-		COMMON, IN_BOTH, 0},
+		"Banked. Reveals the whole map and pings every nest when you use it. Offered once a run.",
+		COMMON, IN_BOTH, 1},
 	{"AP_DEMO", "Demo Truck", "banked: one Demolition Truck",
 		"Banked. A Demolition Truck lands where you choose. Drive it into a swarm or a nest.",
 		COMMON, IN_BOTH, 0},
@@ -1982,6 +1982,7 @@ static void Bank_Drop(PlayerState & p, int card)
 {
 	if (p.Bank[SPC_SONAR_PULSE] >= MAX_DROPS) {
 		House_Of(p)->Refund_Money(1500);		// no room: paid out instead
+		p.Stacks[card]--;						// never received, so a once-a-run card can come up again
 		return;
 	}
 	p.Drops[p.Bank[SPC_SONAR_PULSE]++] = card;
@@ -2036,6 +2037,22 @@ static void Veteran(TechnoClass * t)
 	t->Assign_Mission(MISSION_GUARD);
 }
 
+// The flare marks the Pheromone Decoy. Nothing else on the mod's map uses this one.
+static void Remove_Flares(void)
+{
+	for (int i = Anims.Count() - 1; i >= 0; i--) {
+		AnimClass * a = Anims.Ptr(i);
+		if (a != NULL && *a == ANIM_LZ_SMOKE) delete a;
+	}
+}
+
+static void Tick_Decoy(void)
+{
+	if (Run.DecoyEnd == 0 || (long)Frame < Run.DecoyEnd) return;
+	Run.DecoyEnd = 0;
+	Remove_Flares();
+}
+
 bool Use_Drop(HouseClass * house, int cell)
 {
 	PlayerState * p = Player_For(house);
@@ -2058,8 +2075,14 @@ bool Use_Drop(HouseClass * house, int cell)
 			break;
 		}
 		case CARD_DECOY:
+			Remove_Flares();
+			if (Map[(CELL)cell].Cell_Building() != NULL) {		// a flare cannot burn on a building
+				CELL beside = Map.Nearby_Location(cell, SPEED_TRACK);
+				if (beside != 0) cell = beside;
+			}
 			Run.DecoyCell = cell;
 			Run.DecoyEnd = Frame + 20 * Second;
+			new AnimClass(ANIM_LZ_SMOKE, Cell_Coord(cell));		// burns until Tick_Decoy puts it out
 			for (int i = 0; i < Run.PlayerCount; i++) if (Alive(Run.Players[i])) Antpoc_Ping(House_Of(Run.Players[i]), Cell_Coord(cell));
 			Tell(*p, "Pheromone Decoy down: ants nearby are drawn to it for 20 seconds.", 5);
 			break;
@@ -3662,6 +3685,7 @@ void AI(void)
 	Tick_Economy();
 	Tick_Heroes();
 	Tick_Waves();
+	Tick_Decoy();
 	Order_Ants();
 	Tick_Last_Line();
 	Order_Anti_Air();
@@ -3915,6 +3939,17 @@ extern "C" __declspec(dllexport) int __cdecl ANTPOC_Test_Command(const char * cm
 		for (int i = 0; i < Units.Count(); i++) { UnitClass * u = Units.Ptr(i); if (Is_Ant(u) && !u->IsInLimbo && u->NavCom == ::As_Target(Run.DecoyCell)) n++; }
 		_snprintf(out, size, "%d heading for it, ends in %ld", n, Run.DecoyEnd - (long)Frame);
 		return Run.DecoyEnd > (long)Frame && n >= a;
+	}
+	if (!strcmp(cmd, "expect_flare")) {			// flares burning, all of them on the decoy
+		int n = 0, off = 0;
+		for (int i = 0; i < Anims.Count(); i++) {
+			AnimClass * f = Anims.Ptr(i);
+			if (f == NULL || !(*f == ANIM_LZ_SMOKE)) continue;
+			n++;
+			if (Coord_Cell(f->Center_Coord()) != Run.DecoyCell) off++;
+		}
+		_snprintf(out, size, "%d flares, %d off the decoy, ends in %ld", n, off, Run.DecoyEnd - (long)Frame);
+		return n == a && off == 0;
 	}
 	if (!strcmp(cmd, "expect_mines_ready")) {	// every mine is laid, not stuck under construction without a picture
 		int n = 0, bad = 0;

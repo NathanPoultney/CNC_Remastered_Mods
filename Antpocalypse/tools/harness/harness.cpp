@@ -13,7 +13,7 @@ typedef __int64 int64;
 typedef void(__cdecl* Callback)(const EventCallbackStruct&);
 static HMODULE Dll;
 static int Messages, GameOvers, CurFrame;
-static bool Verbose;
+static bool Verbose, Events;
 
 template <class T> static T Sym(const char* n, bool required = true)
 {
@@ -38,6 +38,12 @@ static void __cdecl OnEvent(const EventCallbackStruct& e)
 		break;
 	case CALLBACK_EVENT_DEBUG_PRINT:
 		if (Verbose) printf("DBG %s\n", e.DebugPrint.PrintString);
+		break;
+	case CALLBACK_EVENT_SOUND_EFFECT:
+		if (Events) printf("[f%d] SOUND %.16s at %d,%d\n", CurFrame, e.SoundEffect.SoundEffectName, e.SoundEffect.PixelX, e.SoundEffect.PixelY);
+		break;
+	case CALLBACK_EVENT_SPEECH:
+		if (Events) printf("[f%d] SPEECH %.16s\n", CurFrame, e.Speech.SpeechName);
 		break;
 	default:
 		break;
@@ -83,6 +89,7 @@ int main(int argc, char** argv)
 		else if (a == "--credits") credits = atoi(v.c_str());
 		else if (a == "--end") mustEnd = atoi(v.c_str());	// 1 = the match must reach game over
 		else if (a == "--times") slowMs = atoi(v.c_str());
+		else if (a == "--events") Events = atoi(v.c_str()) != 0;	// 1 = print sounds, speech and each new kind of object
 		else if (a == "--state") stateEvery = atoi(v.c_str());
 		else { printf("unknown arg %s\n", a.c_str()); return 2; }
 	}
@@ -187,7 +194,13 @@ int main(int argc, char** argv)
 		if (stateEvery && CurFrame % stateEvery == 0) {
 			for (int h = 0; h < humans; ++h) {
 				if (!GetState(GAME_STATE_LAYERS, 1000 + h, &buf[0], BUF)) { printf("[f%d] LAYERS failed p%d\n", CurFrame, h); ++fails; }
-				else { int n = ((CNCObjectListStruct*)&buf[0])->Count; if (n > maxObj) maxObj = n; }
+				else { int n = ((CNCObjectListStruct*)&buf[0])->Count; if (n > maxObj) maxObj = n;
+					CNCObjectListStruct* ol = (CNCObjectListStruct*)&buf[0];
+					for (int k = 0; Events && k < n; ++k) {
+						static std::vector<std::string> seen;
+						std::string name(ol->Objects[k].AssetName, strnlen(ol->Objects[k].AssetName, CNC_OBJECT_ASSET_NAME_LENGTH));
+						if (std::find(seen.begin(), seen.end(), name) == seen.end()) { seen.push_back(name); printf("[f%d] NEW %s type=%d\n", CurFrame, name.c_str(), (int)ol->Objects[k].Type); }
+					} }
 				if (!GetState(GAME_STATE_SIDEBAR, 1000 + h, &buf[0], BUF)) { printf("[f%d] SIDEBAR failed p%d\n", CurFrame, h); ++fails; }
 				GetState(GAME_STATE_SHROUD, 1000 + h, &buf[0], BUF);
 				GetState(GAME_STATE_PLAYER_INFO, 1000 + h, &buf[0], BUF);

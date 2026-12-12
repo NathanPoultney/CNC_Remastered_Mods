@@ -1,0 +1,21 @@
+# args: --frames 2600
+# The decoy burns a flare until it runs out, a second one moves it, one aimed at a building lands beside it; the satellite is offered once.
+1 god 1
+5 expect_flare 0
+10 apply 0 42
+11 usedrop 0 3
+13 expect_flare 1
+20 apply 0 42
+21 usedrop 0 -7
+23 expect_flare 1
+30 apply 0 42
+31 usedrop 0 0
+33 expect_flare 1
+300 expect_flare 1
+310 expect_weight 48 1
+311 apply 0 48
+312 expect_weight 48 0
+313 usedrop 0 0
+315 expect_weight 48 0
+2500 expect_flare 0
+2501 expect_weight 48 0
