@@ -4,7 +4,7 @@
 
 A wave survival roguelike inspired by Vampire Survivors, for Red Alert in the Command & Conquer Remastered Collection. Hold a base against endless waves of giant ants, level up, and draft upgrades that change how you fight.
 
-Available now. An unofficial, free fan-made mod. It is finished apart from fixes for reported bugs.
+Version 1.5, available now. An unofficial, free fan-made mod.
 
 > **Two-player LAN co-op is experimental.** Everything should work, but it needs more testing.
 
@@ -12,7 +12,7 @@ Feedback and bug reports are welcome on the [5 Years Now Discord server](https:/
 
 ## Download
 
-From the [releases page](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases) (mod and map in one zip), or the Steam Workshop: [mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3848962834) and [map](https://steamcommunity.com/sharedfiles/filedetails/?id=3848960047).
+From the [releases page](https://github.com/NathanPoultney/CNC_Remastered_Mods/releases) (mod and both maps in one zip), or the Steam Workshop: [mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3848962834), [map](https://steamcommunity.com/sharedfiles/filedetails/?id=3848960047) and [Fortress map](https://steamcommunity.com/sharedfiles/filedetails/?id=3854712995).
 
 ## Features
 
