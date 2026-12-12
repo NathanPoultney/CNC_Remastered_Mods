@@ -9,6 +9,14 @@
 */
 static COORDINATE RideLast;					// where the ride was last frame: to put him back if it blows up
 static long NextRideShot[2];
+
+// The Orca's right mouse button: rockets in quick succession at the cursor, each a full rocket, each a little off it.
+enum { BARRAGE_ROCKETS = 6, BARRAGE_GAP = 2, BARRAGE_SPREAD = 0x00C0, BARRAGE_RELOAD = 8 };	// frames between; leptons; seconds
+static int BarrageLeft;						// rockets still to go
+static long BarrageNext, BarrageReady;		// the next one's frame; when it can be called again, on the real-time clock
+static COORDINATE BarrageAt;
+static int BarrageFired, BarrageWorst;		// for the tests: rockets fired, and the furthest one's mark from the cursor
+static bool Has_Barrage(TechnoClass const * v) { return v != NULL && v->What_Am_I() == RTTI_AIRCRAFT && *(AircraftClass const *)v == AIRCRAFT_ORCA; }
 static TARGET HijackOf = TARGET_NONE;
 static long HijackFrom;
 static long NextRunOver;
@@ -128,6 +136,7 @@ static void Get_In(TechnoClass * v, HouseClass * player)
 	}
 	char text[96];
 	if (Is_Post(v)) sprintf(text, "Manning the %s. Left mouse fires. E to get out.", Name_Of(v));
+	else if (Has_Barrage(v)) sprintf(text, "In the %s. Left mouse fires, right mouse a barrage of %d rockets. E to get out.", Name_Of(v), (int)BARRAGE_ROCKETS);
 	else sprintf(text, "In the %s. Left mouse fires, right mouse the second weapon. E to get out.", Name_Of(v));
 	Tell(text, 4);
 }
@@ -361,6 +370,38 @@ static bool Ride_Fire(TechnoClass * v, int which, COORDINATE at)
 	NextRideShot[which] = Frame + max(4, (int)Weapons[w].ROF);
 	LastShot = Frame;
 	return b != NULL;
+}
+
+static void Barrage_Reset(void) { BarrageLeft = BarrageFired = BarrageWorst = 0; BarrageNext = BarrageReady = 0; }
+
+static void Barrage(TechnoClass * v, COORDINATE at)
+{
+	if (BarrageLeft > 0 || Clock < BarrageReady || Altitude_Of(v) < AircraftClass::FLIGHT_LEVEL / 2) return;
+	BarrageLeft = BARRAGE_ROCKETS;
+	BarrageNext = Frame;
+	BarrageAt = at;
+	BarrageReady = Clock + BARRAGE_RELOAD * Second;
+}
+
+static bool Aim(COORDINATE & at, bool & exact);
+
+// The rockets follow the cursor as they go, whether or not the button is still down.
+static void Barrage_AI(TechnoClass * v)
+{
+	if (BarrageLeft <= 0) return;
+	if (!Has_Barrage(v) || Landing) { BarrageLeft = 0; return; }
+	if (Frame < BarrageNext) return;
+	COORDINATE at;
+	bool exact;
+	if (Aim(at, exact)) BarrageAt = at;
+	int off = Roll(0, BARRAGE_SPREAD);
+	COORDINATE mark = Along(BarrageAt, Coord_Move(BarrageAt, (DirType)Roll(0, 255), 0x0100), off, 0);
+	long wait = NextRideShot[0];				// its ordinary fire keeps its own time
+	NextRideShot[0] = 0;
+	if (Ride_Fire(v, 0, mark)) { BarrageFired++; BarrageWorst = max(BarrageWorst, off); }
+	NextRideShot[0] = wait;
+	BarrageLeft--;
+	BarrageNext = Frame + BARRAGE_GAP;
 }
 
 // Knock the Commando a cell away from 'away''s direction, wherever there is room.

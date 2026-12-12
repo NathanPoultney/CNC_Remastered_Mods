@@ -66,6 +66,7 @@ int main(int argc, char ** argv)
 	v.Buffs = OPS_BUFF_SPRINT | OPS_BUFF_ARMOUR | OPS_BUFF_SLOWMO | OPS_BUFF_PRONE;
 	strcpy(v.Lines[v.LineCount++], "Cash earned\t$123456");
 	strcpy(v.Lines[v.LineCount++], "GDI standing\t-100, hated");
+	if (argc > 3) { strcpy(v.Alt, "Rocket barrage"); v.AltWait = 5; v.AltReload = 60; strcpy(v.Weapon, "Main gun"); strcpy(v.Vehicle, "Orca"); }
 	RECT b = Bar_Rect(g), p = Panel_Rect(g);
 	printf("bar %ld..%ld panel %ld..%ld\n", b.left, b.right, p.left, p.right);
 	Save("hud_bar.bmp", b.right - b.left, b.bottom - b.top, Draw_Bar, v);

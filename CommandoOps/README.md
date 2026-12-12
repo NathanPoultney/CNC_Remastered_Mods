@@ -34,6 +34,7 @@ new every match. Kill all of them to win.
 | Key | What it does |
 |---|---|
 | E | Use what is next to you: a vehicle, a defence to man, a shop, an informant. In a vehicle or a defence: get out (a helicopter lands first). |
+| Right mouse button or G | In an Orca: a barrage of six rockets round the cursor, each as strong as a normal one. Ready again after eight seconds. |
 | F | In a helicopter: flares. For three seconds every homing missile after it chases the flares instead; then twelve seconds to reload. |
 | E, then W A S D | Next to an enemy vehicle: hijack it. Press the three keys it asks for, each within about three seconds. A wrong or slow key and the driver throws you off (hurt) and turns on you. |
 | T | Ready the next air support in stock (again for the next kind); the next left click calls it in there. |

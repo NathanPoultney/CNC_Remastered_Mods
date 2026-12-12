@@ -122,6 +122,7 @@ static bool MouseFree;
 // each one landed. That is the exact aim, wherever the camera is. Without them, aim from the window centre.
 static COORDINATE ClickAt;
 static long ClickFrame = -1000;
+static void Barrage_Reset(void);			// vehicle.inl
 static long FlareUntil, FlareReady;		// vehicle.inl: flares burning until, ready again at
 static int Decoyed;						// missiles flares drew off, for the tests
 static int RepairPct = -1;				// the ride's health while a repair pad mends it; -1 when not
@@ -189,6 +190,7 @@ void Read_Scenario(char const * ini_buffer)
 	ClickFrame = -1000;
 	Clock = 0; ClockTick = 0; ClockMs = 0;
 	FlareUntil = FlareReady = 0; Decoyed = 0;
+	Barrage_Reset();
 	ClicksSeen = false;
 	ViewK16 = 0; ViewAnchored = false;
 	CameraAt = 0;
@@ -1571,8 +1573,9 @@ void AI(void)
 			if (Input.Keys & OPS_KEY_FIRE) { if (!FireLatch) Harvest(v, player); }
 		} else if (v != NULL && !FireLatch) {
 			if ((Input.Keys & OPS_KEY_FIRE) && Aim(at, exact)) Ride_Fire(v, 0, at);
-			if ((Input.Keys & OPS_KEY_GRENADE) && Aim(at, exact)) Ride_Fire(v, 1, at);
+			if ((Input.Keys & OPS_KEY_GRENADE) && Aim(at, exact)) { if (Has_Barrage(v)) Barrage(v, at); else Ride_Fire(v, 1, at); }
 		}
+		Barrage_AI(v);
 		Camera(player);
 		Update_Sight(player);
 		Hud_Send(player);
@@ -2120,6 +2123,12 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		TestSure = false;
 		_snprintf(out, size, "flown=%d worst=%d leptons off at %d of 64", flown, worst, worst_dir);
 		return flown >= 20 && worst <= a;
+	}
+	if (!strcmp(cmd, "expect_barrage")) {		// expect_barrage N L: N barrage rockets fired since the last look, all aimed within L leptons of the cursor, not all on it
+		int n = BarrageFired, widest = BarrageWorst;
+		BarrageFired = BarrageWorst = 0;
+		_snprintf(out, size, "rockets=%d widest=%d", n, widest);
+		return n == a && widest <= b && (n == 0 || widest > 0);
 	}
 	if (!strcmp(cmd, "scrap")) {				// scrap: out of the ride, and the ride is gone
 		TechnoClass * v = Riding();

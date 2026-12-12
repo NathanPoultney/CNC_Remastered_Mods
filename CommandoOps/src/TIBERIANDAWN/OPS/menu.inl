@@ -420,6 +420,12 @@ static void Hud_World(OpsView & v, HouseClass * player)
 		long wait = NextRideShot[0] - Frame;
 		int rof = w != WEAPON_NONE ? max(4, (int)Weapons[w].ROF) : 1;
 		v.Reload = wait > 0 ? (int)min(100L, wait * 100 / rof) : 0;
+		if (Has_Barrage(ride)) {
+			long left = max(0L, BarrageReady - Clock), all = BARRAGE_RELOAD * Second;
+			strcpy(v.Alt, "Rocket barrage");
+			v.AltWait = (int)((left + Second - 1) / Second);
+			v.AltReload = (int)min(100L, left * 100 / all);
+		}
 	}
 	if (MenuOpen != MENU_NONE) {
 		v.MenuCount = RowCount;

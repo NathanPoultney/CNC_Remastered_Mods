@@ -59,6 +59,7 @@ static void Loaded(void)
 	ToggleSynced = false;
 	NextShot = NextGrenade = 0;
 	NextRideShot[0] = NextRideShot[1] = 0;
+	Barrage_Reset();
 	LastHp = Hero != NULL ? Hero->Strength : 0;
 	CameraAt = LastCamera = LastBody = 0;
 	ClockTick = 0;

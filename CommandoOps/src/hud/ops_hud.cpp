@@ -284,7 +284,10 @@ static void Draw_Bar(HDC dc, int w, int h, const OpsView & v)
 	// Grenades: count, and a bar for the wait between throws
 	sprintf(value, "x%d", v.Grenades);
 	bool none = v.Grenades <= 0;
-	Slot(dc, x, top, sw, h, u, "RIGHT MOUSE / G", "Grenades", value, none ? BAD : TEXT, none ? 0 : 100 - v.GrenadeReload, 100, v.GrenadeReload > 0 ? WARN : GOOD, none);
+	if (v.Alt[0]) {								// the vehicle's own second fire instead
+		sprintf(value, v.AltWait > 0 ? "%d s" : "READY", v.AltWait);
+		Slot(dc, x, top, sw, h, u, "RIGHT MOUSE / G", v.Alt, value, v.AltWait > 0 ? WARN : GOOD, 100 - v.AltReload, 100, v.AltWait > 0 ? WARN : GOOD, false);
+	} else Slot(dc, x, top, sw, h, u, "RIGHT MOUSE / G", "Grenades", value, none ? BAD : TEXT, none ? 0 : 100 - v.GrenadeReload, 100, v.GrenadeReload > 0 ? WARN : GOOD, none);
 	x += sw + gap;
 	// Cash and kills
 	sprintf(value, "$%d", v.Cash);

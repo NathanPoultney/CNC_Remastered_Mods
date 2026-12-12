@@ -87,6 +87,8 @@ struct OpsView {
 	int Heading;				// 0 north, 64 east (of 256); -1 hides the compass
 	int MarkerCount;
 	OpsMarker Markers[OPS_MARKERS];
+	char Alt[24];				// what the right mouse button fires in this vehicle; "" for grenades
+	int AltWait, AltReload;		// seconds until it is ready, and percent of the wait still to go
 	int MapClicks;				// clicks the game has reported on the battlefield so far: one over the sidebar never is
 };
 #pragma pack(pop)
