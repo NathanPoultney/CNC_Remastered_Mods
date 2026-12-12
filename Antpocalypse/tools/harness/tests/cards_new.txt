@@ -18,8 +18,10 @@
 22 usedrop 0 3
 70 expect_decoy 3
 80 apply 0 44
+80 expect_dropcard 0 44
 81 usedrop 0 -7
 82 expect_mines 0 6
+82 expect_mines_ready
 90 apply 0 49
 91 usedrop 0 6
 92 expect_demo 0 1

@@ -48,6 +48,7 @@ void On_Exit(TechnoClass * object);				// a unit leaves a factory: Veteran Corps
 bool Air_Shot_Misses(void);
 void Hunt_Fallback(FootClass * unit);
 bool Engineer_Entered(TechnoClass * engineer, TechnoClass * building);		// true = this was a capture, not a repair
+char const * Drop_Asset(HouseClass const * house);			// the card a banked drop shows as in the sidebar
 bool Drop_Banked(HouseClass const * house);					// the sonar slot is holding a reinforcement drop
 bool Use_Drop(HouseClass * house, int cell);
 int XP_Pips(TechnoClass const * object);		// filled segments of a ten-segment bar, or -1 for no bar

@@ -1445,13 +1445,15 @@ static CELL Pick_Spawn(void)
 	return any;			// everything is covered: the swarm comes anyway
 }
 
+static bool Is_Mine(BuildingClass const * b) { return b->Class->Type == STRUCT_AVMINE || b->Class->Type == STRUCT_APMINE; }
+
 static TechnoClass * Nearest_Human_Asset(CELL from, bool defenses_only)
 {
 	TechnoClass * best = NULL;
 	int bestdist = 0x7FFF;
 	for (int i = 0; i < Buildings.Count(); i++) {
 		BuildingClass * b = Buildings.Ptr(i);
-		if (b == NULL || b->IsInLimbo || b->Strength <= 0 || !b->House->IsHuman || b->Class->IsWall) continue;
+		if (b == NULL || b->IsInLimbo || b->Strength <= 0 || !b->House->IsHuman || b->Class->IsWall || Is_Mine(b)) continue;		// ants don't know where the mines are
 		if (defenses_only && b->Class->PrimaryWeapon == NULL) continue;
 		int d = Cells_Apart(from, Coord_Cell(b->Center_Coord()));
 		if (d < bestdist) { bestdist = d; best = b; }
@@ -2018,6 +2020,14 @@ bool Drop_Banked(HouseClass const * house)
 	return p != NULL && p->Bank[SPC_SONAR_PULSE] > 0;
 }
 
+// The card that lands next, so the sidebar shows its own name and picture.
+char const * Drop_Asset(HouseClass const * house)
+{
+	if (!Drop_Banked(house)) return "";
+	int card = Player_For(house)->Drops[0];
+	return Cards[card >= 0 && card < CARD_COUNT ? card : CARD_DROP].Asset;
+}
+
 static void Veteran(TechnoClass * t)
 {
 	if (t == NULL) return;
@@ -2059,8 +2069,13 @@ bool Use_Drop(HouseClass * house, int cell)
 				CELL c = XY_Cell(Cell_X(cell) + ring[k][0], Cell_Y(cell) + ring[k][1]);
 				if (!BuildingTypeClass::As_Reference(STRUCT_AVMINE).Legal_Placement(c)) continue;
 				BuildingClass * mine = new BuildingClass(STRUCT_AVMINE, p->House);
-				if (mine != NULL && !mine->Unlimbo(Cell_Coord(c))) delete mine;
+				if (mine == NULL) break;
+				ScenarioInit++;				// laid ready, as a Minelayer does: mines have no build-up pictures
+				bool laid = mine->Unlimbo(Cell_Coord(c));
+				ScenarioInit--;
+				if (laid) mine->Revealed(house); else delete mine;
 			}
+			Sound_Effect(VOC_MINELAY1, Cell_Coord(cell));
 			break;
 		case CARD_SATELLITE:
 			for (int y = Map.MapCellY; y < Map.MapCellY + Map.MapCellHeight; y++) {
@@ -3900,6 +3915,22 @@ extern "C" __declspec(dllexport) int __cdecl ANTPOC_Test_Command(const char * cm
 		for (int i = 0; i < Units.Count(); i++) { UnitClass * u = Units.Ptr(i); if (Is_Ant(u) && !u->IsInLimbo && u->NavCom == ::As_Target(Run.DecoyCell)) n++; }
 		_snprintf(out, size, "%d heading for it, ends in %ld", n, Run.DecoyEnd - (long)Frame);
 		return Run.DecoyEnd > (long)Frame && n >= a;
+	}
+	if (!strcmp(cmd, "expect_mines_ready")) {	// every mine is laid, not stuck under construction without a picture
+		int n = 0, bad = 0;
+		for (int i = 0; i < Buildings.Count(); i++) {
+			BuildingClass * m = Buildings.Ptr(i);
+			if (m->Class->Type != STRUCT_AVMINE || m->IsInLimbo) continue;
+			n++;
+			if (m->BState == BSTATE_CONSTRUCTION || m->Mission == MISSION_CONSTRUCTION) bad++;
+		}
+		_snprintf(out, size, "mines=%d building=%d", n, bad);
+		return n > 0 && bad == 0;
+	}
+	if (!strcmp(cmd, "expect_dropcard")) {		// player a's next banked drop shows as card b in the sidebar
+		char const * asset = Drop_Asset(House_Of(Run.Players[a]));
+		_snprintf(out, size, "%s", asset);
+		return !strcmp(asset, Cards[b].Asset);
 	}
 	if (!strcmp(cmd, "expect_mines")) {			// player a owns at least b mines
 		int n = 0;

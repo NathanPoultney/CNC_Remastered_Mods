@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <algorithm>
 #include <vector>
 typedef unsigned __int64 uint64;
 typedef __int64 int64;
@@ -63,7 +64,7 @@ int main(int argc, char** argv)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	std::string dll, data, dir, map, script;
-	int humans = 1, ais = 0, frames = 1000, house0 = 0, house1 = 2, credits = 10000, stateEvery = 15, mustEnd = 0;
+	int humans = 1, ais = 0, frames = 1000, house0 = 0, house1 = 2, credits = 10000, stateEvery = 15, mustEnd = 0, slowMs = 0;
 	for (int i = 1; i < argc; ++i) {
 		std::string a = argv[i];
 		if (a == "-v") { Verbose = true; continue; }
@@ -81,6 +82,7 @@ int main(int argc, char** argv)
 		else if (a == "--house2") house1 = atoi(v.c_str());
 		else if (a == "--credits") credits = atoi(v.c_str());
 		else if (a == "--end") mustEnd = atoi(v.c_str());	// 1 = the match must reach game over
+		else if (a == "--times") slowMs = atoi(v.c_str());
 		else if (a == "--state") stateEvery = atoi(v.c_str());
 		else { printf("unknown arg %s\n", a.c_str()); return 2; }
 	}
@@ -143,6 +145,9 @@ int main(int argc, char** argv)
 	const unsigned BUF = 4 * 1024 * 1024;
 	std::vector<unsigned char> buf(BUF);
 	int fails = 0, maxObj = 0;
+	std::vector<std::pair<double, int>> times;		// --times 1: how long each game frame took
+	LARGE_INTEGER freq;
+	QueryPerformanceFrequency(&freq);
 	for (CurFrame = 0; CurFrame < frames; ++CurFrame) {
 		for (size_t si = 0; si < steps.size(); ++si) {
 			Step& s = steps[si];
@@ -173,7 +178,12 @@ int main(int argc, char** argv)
 			}
 			else { printf("no test export for %s\n", s.cmd.c_str()); ++fails; }
 		}
-		if (!Advance(0)) { printf("[f%d] advance returned false\n", CurFrame); break; }
+		LARGE_INTEGER t0, t1;
+		QueryPerformanceCounter(&t0);
+		bool going = Advance(0);
+		QueryPerformanceCounter(&t1);
+		if (slowMs) times.push_back(std::make_pair((t1.QuadPart - t0.QuadPart) * 1000.0 / freq.QuadPart, CurFrame));
+		if (!going) { printf("[f%d] advance returned false\n", CurFrame); break; }
 		if (stateEvery && CurFrame % stateEvery == 0) {
 			for (int h = 0; h < humans; ++h) {
 				if (!GetState(GAME_STATE_LAYERS, 1000 + h, &buf[0], BUF)) { printf("[f%d] LAYERS failed p%d\n", CurFrame, h); ++fails; }
@@ -186,6 +196,15 @@ int main(int argc, char** argv)
 	}
 	for (size_t si = 0; si < steps.size(); ++si)
 		if (!steps[si].done) { printf("SKIPPED step failed: frame %d %s\n", steps[si].frame, steps[si].cmd.c_str()); ++fails; }
+	if (!times.empty()) {
+		std::sort(times.begin(), times.end());
+		size_t n = times.size();
+		double sum = 0;
+		for (size_t i = 0; i < n; ++i) sum += times[i].first;
+		printf("TIMES ms mean=%.2f p50=%.2f p95=%.2f p99=%.2f p99.9=%.2f worst:", sum / n, times[n / 2].first, times[n * 95 / 100].first, times[n * 99 / 100].first, times[n * 999 / 1000].first);
+		for (size_t i = n; i-- > 0 && i + 8 >= n; ) printf(" %.1f@%d", times[i].first, times[i].second);
+		printf("\n");
+	}
 	if ((mustEnd != 0) != (GameOvers > 0)) { printf("game over failed: expected %d\n", mustEnd); ++fails; }
 	printf("DONE frames=%d messages=%d gameovers=%d maxobjects=%d objbytes=%u fails=%d\n", CurFrame, Messages, GameOvers, maxObj, (unsigned)(maxObj * sizeof(CNCObjectStruct)), fails);
 	fflush(stdout);
