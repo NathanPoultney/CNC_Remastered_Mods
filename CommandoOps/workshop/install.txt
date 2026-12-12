@@ -1,0 +1,41 @@
+MERCENARY: PLAYGROUND OF TIBERIUM
+
+EA has not endorsed and does not support this product.
+
+A singleplayer action RPG for Tiberian Dawn in the Command & Conquer Remastered Collection. You are the Commando, for hire, in a war that goes on without you.
+
+INSTALL
+1. Close the game.
+2. Open your Documents folder, then CnCRemastered. If you use OneDrive, it may be OneDrive\Documents\CnCRemastered.
+   If the folder is not there, start the game once.
+3. Copy the Mods and Local_Custom_Maps folders from this zip into CnCRemastered. Say yes to merging folders.
+4. Start the game, choose Tiberian Dawn, and open Options, then Mods. Press Refresh, turn Mercenary: Playground of Tiberium on,
+   and restart the game. Turn off other Tiberian Dawn code mods: only one can run at a time.
+5. Use windowed or borderless mode. The crosshair, menus and panels need it.
+6. Start a Skirmish on Mercenary: Playground of Tiberium from your custom maps, with one AI opponent.
+
+IMPORTANT
+This mod makes maps four times the usual size possible. While it is on, the normal Tiberian Dawn maps and campaign don't
+load properly. Turn it off to play them.
+
+CONTROLS
+W A S D            move, or drive
+Shift              run
+C                  go prone, or get up
+Left mouse         fire (hold)
+Right mouse or G   throw a grenade, or a vehicle's second weapon
+1 to 6, Q          pick a gun
+E                  use: shops, informants, vehicles, manned defences
+T                  ready the next air support, then left click to call it in
+H                  the hit list
+F                  flares, in a helicopter
+F5 F6 F7           camera, sight, hand the mouse back to the game
+
+Subscribed on the Steam Workshop too? Use one copy of the mod, not both.
+
+UNINSTALL
+Delete CnCRemastered\Mods\Tiberian_Dawn\CommandoOps and the Mercenary files in CnCRemastered\Local_Custom_Maps\Tiberian_Dawn.
+
+FEEDBACK   https://discord.gg/URsQvAdYRN
+SOURCE     https://github.com/NathanPoultney/CNC_Remastered_Mods
+LICENSE    GPL version 3 with EA's additional terms: see LICENSE.md

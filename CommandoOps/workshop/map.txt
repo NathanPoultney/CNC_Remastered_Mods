@@ -1,0 +1,9 @@
+EA has not endorsed and does not support this product.
+
+The map for Mercenary: Playground of Tiberium, a singleplayer action RPG inside Tiberian Dawn. You are the Commando, for hire, in a war that goes on without you.
+{MOD}
+[b]This map only works with the mod turned on.[/b] It is 128x128 cells, four times the size of the largest normal Tiberian Dawn map, and the normal game can't load it.
+
+A GDI base in the south-west, a Nod base in the north-east, and between them villages, outposts, an oil town, a bio lab, Tiberium fields, and a river with three bridges.
+
+Feedback and bug reports: https://discord.gg/URsQvAdYRN
