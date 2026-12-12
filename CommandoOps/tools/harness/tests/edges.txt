@@ -1,0 +1,6 @@
+# args: @map=Mercenary --ai 1 --frames 20
+# The game stops its camera at the map's edges, sooner or later than the window's size suggests (its sidebar and top
+# bar). The aim stays under the cursor while he walks into every edge and corner, along it and back out.
+4 side 1
+5 expect_edges 112 2
+6 expect_edges 160 4

@@ -1,0 +1,17 @@
+EA has not endorsed and does not support this product.
+
+The second map for Tiberium Bloom. One cliff line, one gate, and all twelve blossom trees on the wrong side of it.
+
+Your base stands on high ground across the top of the map. A cliff runs from one edge to the other, and the only way through is a gate four cells wide. Every bloom creeps toward that gate, eats its walls and pours through if you let it, and Visceroids walk the same way. The two Tiberium fields at the back of your base are safe to harvest: they never spread or hatch.
+
+[b]Needs the Tiberium Bloom mod, version 1.2 or later: https://steamcommunity.com/sharedfiles/filedetails/?id=3850480419[/b]
+Without the mod it is an ordinary map. The same mod runs both maps. The first one: https://steamcommunity.com/sharedfiles/filedetails/?id=3850479632
+
+[list]
+[*]62x62, temperate, singleplayer
+[*]You start with a fuller base: a vehicle factory, a silo, extra power, and walls and guns at the gate
+[*]Spores can't clear the cliffs
+[*]Side missions lead you out below them
+[/list]
+
+Feedback and bug reports: https://discord.gg/URsQvAdYRN

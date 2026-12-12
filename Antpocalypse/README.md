@@ -67,7 +67,7 @@ Needs Windows, Visual Studio 2022 with the v142 x86 toolset and Windows SDK 10.0
     scripts/workshop.ps1     fill the Steam Workshop uploader's folder
     scripts/release.py       zip the mod and map for a GitHub release
 
-The map is built by `tools/mapgen` (see its README). The test scenarios also need a stand-in map: extract an installed Workshop map with `tools/meg_extract.py` into `build/testmaps`, then run `tools/harness/make_testmap.py`.
+The map is built by `tools/mapgen` (see its README). `python tools/mapgen/build.py --fortress` builds the second one, Antpocalypse Fortress: one gate in a cliff line across the map. The mod knows it by waypoints 66 to 68 (the gate's two ends and the ruined base) and walks ants to the gate. The test scenarios also need a stand-in map: extract an installed Workshop map with `tools/meg_extract.py` into `build/testmaps`, then run `tools/harness/make_testmap.py`.
 
 Scores and unlocks are kept in `%APPDATA%\Antpocalypse`.
 

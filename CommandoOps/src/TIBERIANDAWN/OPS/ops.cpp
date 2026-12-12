@@ -96,6 +96,7 @@ static void Noise(COORDINATE at, int cells);	// react.inl: loud things draw the 
 static void Gun_Noise(COORDINATE at, int cells);
 static void React_Start(void);					// react.inl: standing and the most wanted, at the side choice
 static void Change_Standing(int by);
+static void Forgive(HouseClass * p);
 static long RespawnAt;
 static int LastHp;								// health last frame: hurt since stops the healing a while
 static long HurtAt = -1000;
@@ -121,6 +122,7 @@ static bool MouseFree;
 // each one landed. That is the exact aim, wherever the camera is. Without them, aim from the window centre.
 static COORDINATE ClickAt;
 static long ClickFrame = -1000;
+static void Barrage_Reset(void);			// vehicle.inl
 static long FlareUntil, FlareReady;		// vehicle.inl: flares burning until, ready again at
 static int Decoyed;						// missiles flares drew off, for the tests
 static int RepairPct = -1;				// the ride's health while a repair pad mends it; -1 when not
@@ -142,6 +144,8 @@ static bool Prone;					// C: lying down; steadier aim, a slow crawl
 static int HeroVX, HeroVY;			// the Commando's speed, 1/16ths of a lepton a frame: eases up and down
 
 #ifdef OPS_TEST
+static bool TestFollow, TestSure;				// test builds: aim stays on TestVictim, TestFollowY below his middle; no roll misses
+static int TestFollowY;
 static int TestKeys, TestAimX, TestAimY;		// test builds: keys and a map offset to aim at
 #endif
 
@@ -186,6 +190,7 @@ void Read_Scenario(char const * ini_buffer)
 	ClickFrame = -1000;
 	Clock = 0; ClockTick = 0; ClockMs = 0;
 	FlareUntil = FlareReady = 0; Decoyed = 0;
+	Barrage_Reset();
 	ClicksSeen = false;
 	ViewK16 = 0; ViewAnchored = false;
 	CameraAt = 0;
@@ -196,7 +201,8 @@ void Read_Scenario(char const * ini_buffer)
 #ifdef OPS_TEST
 	if (const char * fixed = getenv("OPS_SEED")) RollState = strtoul(fixed, NULL, 10) | 1;
 	for (int i = 0; i < 16; i++) Roll(0, 1);		// a small seed starts with small numbers
-	TestKeys = TestAimX = TestAimY = 0;
+	TestKeys = TestAimX = TestAimY = TestFollowY = 0;
+	TestFollow = TestSure = false;
 #endif
 	char value[16] = "";
 	if (ini_buffer != NULL) WWGetPrivateProfileString("CommandoOps", "Version", "", value, sizeof(value), (char *)ini_buffer);
@@ -373,7 +379,9 @@ int Weapon_Range(TechnoClass const * shooter, int range)
 			if (((UnitClass const *)shooter)->Class->Primary == WEAPON_FLAME_TONGUE) return range;	// flame tanks too
 			return min(range * 2, 0x0A00);
 		case RTTI_BUILDING: return min(range * 3 / 2, 0x0A00);
-		case RTTI_AIRCRAFT: return min(range * 3 / 2, 0x0A00);
+		case RTTI_AIRCRAFT:
+			if (shooter->As_Target() == RideTarget) return min(range * 3, 0x0C00);	// his own: across the screen, so it can fire where he points
+			return min(range * 3 / 2, 0x0A00);
 		default: return range;
 	}
 }
@@ -410,6 +418,12 @@ bool Keep_Building(TechnoClass const * building)
 bool Own_Posture(TechnoClass const * t)
 {
 	return Enabled && t != NULL && t == Hero;
+}
+
+// The turret of the vehicle he drives follows the cursor, not the hull.
+bool Own_Turret(TechnoClass const * t)
+{
+	return Enabled && t != NULL && RideTarget != TARGET_NONE && t->As_Target() == RideTarget;
 }
 
 bool Radar_On(HouseClass const * house)
@@ -558,15 +572,28 @@ static void Move_Hero(void)
 }
 
 /* ---------------------------------------------------------------- aiming and firing */
+// The true direction, to the nearest of 256. The game's own routine is a quick approximation, up to four degrees out
+// between the eight main directions.
+static DirType True_Dir(COORDINATE from, COORDINATE to)
+{
+	double dx = Coord_X(to) - Coord_X(from), dy = Coord_Y(to) - Coord_Y(from);
+	if (dx == 0 && dy == 0) return DIR_N;
+	return (DirType)((int)floor(atan2(dx, -dy) * 128.0 / 3.14159265358979 + 0.5) & 0xFF);
+}
+
 /*
 ** Where the battlefield sits on screen. The game's top bar and sidebar push it off the window centre, the camera leads
 ** ahead of him and stops at the map's edges, and the wheel zooms. Every click the game reports teaches the mod: the
-** cursor pixel, the spot on the map, and where the camera was. Two clicks far enough apart give the zoom (leptons a
-** pixel); the latest one pins the screen to the camera. With both, any cursor pixel maps to a spot on the map even
-** when the game misses a click (the cursor over its top bar, say).
+** cursor pixel and the spot on the map under it. The latest click pins the view, and two clicks far enough apart give
+** the zoom (leptons a pixel). With both, any cursor pixel maps to a spot on the map even when the game misses a click
+** (the cursor over its top bar, say). Where the camera was asked to go only fills in the moment since the latest click:
+** near an edge the game stops it somewhere only the game knows.
 */
 static int AnchorPX, AnchorPY;		// the cursor pixel of the latest click
-static int AnchorRX, AnchorRY;		// its spot on the map, less the camera centre, leptons
+static COORDINATE AnchorAt, AnchorCam;	// its spot on the map; the camera asked for at the time
+static int ScalePX, ScalePY;		// the click the scale is measured from, the same way
+static COORDINATE ScaleAt, ScaleCam;
+static int OddK16;					// the last sample far from the scale in use
 
 // The camera centre the game is showing, as last sent; 0 when the camera is free (the player moves it).
 static COORDINATE View_Centre(void)
@@ -577,9 +604,9 @@ static COORDINATE View_Centre(void)
 }
 
 /*
-** Where the game really centres the view. It stops scrolling at the map's edge, so near an edge (the bases sit in
-** corners) the view's centre is not the spot the mod asked for, and a cursor pixel measured from that spot lands
-** cells away from what is under it. Needs the view's scale and the screen's size; until then, the spot asked for.
+** About where the game centres the view. It stops scrolling at the map's edge, so near an edge (the bases sit in
+** corners) the view's centre is not the spot the mod asked for. Only about: the game leaves room for its sidebar and
+** top bar, so it stops some cells away from this. Good enough for how far the view moved since the latest click.
 */
 static COORDINATE Shown_Centre(COORDINATE cam, int width, int height)
 {
@@ -593,33 +620,107 @@ static COORDINATE Shown_Centre(COORDINATE cam, int width, int height)
 	return XY_Coord(x, y);
 }
 
+// The whole view is well inside the map, with room to spare for the game's bars: the camera is where it was asked to be.
+static bool View_Inside(COORDINATE cam, int width, int height)
+{
+	if (width <= 0 || height <= 0) return true;
+	int k16 = ViewK16 != 0 ? ViewK16 : 80;
+	int hx = width * k16 / 32 + 0x0500, hy = height * k16 / 32 + 0x0500;
+	int x = Coord_X(cam) - Map.MapCellX * 256, y = Coord_Y(cam) - Map.MapCellY * 256;
+	return x > hx && y > hy && x < Map.MapCellWidth * 256 - hx && y < Map.MapCellHeight * 256 - hy;
+}
+
 static void View_Learn(int px, int py, COORDINATE world, COORDINATE cam, int width = 0, int height = 0)
 {
-	cam = Shown_Centre(cam, width, height);
-	if (world == 0 || cam == 0) return;
-	int rx = Coord_X(world) - Coord_X(cam), ry = Coord_Y(world) - Coord_Y(cam);
-	if (ViewAnchored) {
-		double dpx = px - AnchorPX, dpy = py - AnchorPY, drx = rx - AnchorRX, dry = ry - AnchorRY;
+	if (world == 0) return;
+	if (ViewAnchored && cam != 0 && ScaleCam != 0) {	// measured from a click some way off, however little the cursor moves between clicks
+		int mx = Coord_X(cam) - Coord_X(ScaleCam), my = Coord_Y(cam) - Coord_Y(ScaleCam);
+		// Two clicks compare only if the camera stood still between them or surely went where it was asked: near an
+		// edge it stops on its own, and a scale measured across that came out wrong.
+		bool still = abs(mx) < 4 && abs(my) < 4;
+		if (!still && !(View_Inside(cam, width, height) && View_Inside(ScaleCam, width, height))) { ScalePX = px; ScalePY = py; ScaleAt = world; ScaleCam = cam; }
+		double dpx = px - ScalePX, dpy = py - ScalePY;
+		double drx = Coord_X(world) - Coord_X(ScaleAt) - mx, dry = Coord_Y(world) - Coord_Y(ScaleAt) - my;
 		double dp = sqrt(dpx * dpx + dpy * dpy), dr = sqrt(drx * drx + dry * dry);
-		if (dp >= 40 && dpx * drx + dpy * dry > 0) {
+		// One odd sample (the mouse or the camera moving fast) must not bend the scale: it is eased toward close
+		// samples, and only thrown out for a very different one when two in a row agree (the wheel zoomed).
+		if (dp >= 120 && dpx * drx + dpy * dry > 0.95 * dp * dr) {
 			int k16 = (int)(dr * 16 / dp + 0.5);
-			if (k16 >= 16 && k16 <= 16 * 64) ViewK16 = ViewK16 ? (ViewK16 + k16) / 2 : k16;
+			if (k16 >= 16 && k16 <= 16 * 64) {
+				if (ViewK16 == 0) ViewK16 = k16;
+				else if (abs(k16 - ViewK16) * 10 <= ViewK16) ViewK16 = (ViewK16 * 3 + k16 + 2) / 4;
+				else if (OddK16 != 0 && abs(k16 - OddK16) * 10 <= OddK16) { ViewK16 = k16; OddK16 = 0; }
+				else OddK16 = k16;
+			}
 		}
-	}
-	AnchorPX = px; AnchorPY = py; AnchorRX = rx; AnchorRY = ry;
+		if (dp >= 120) { ScalePX = px; ScalePY = py; ScaleAt = world; ScaleCam = cam; }
+	} else { ScalePX = px; ScalePY = py; ScaleAt = world; ScaleCam = cam; }
+	AnchorPX = px; AnchorPY = py; AnchorAt = world; AnchorCam = cam;
 	ViewAnchored = true;
 }
 
 // The spot on the map under a cursor pixel, once learned.
 static bool View_Point(int px, int py, COORDINATE cam, COORDINATE & at, int width = 0, int height = 0)
 {
-	if (!ViewAnchored || ViewK16 == 0 || cam == 0) return false;
-	cam = Shown_Centre(cam, width, height);
-	int x = Coord_X(cam) + AnchorRX + (px - AnchorPX) * ViewK16 / 16;
-	int y = Coord_Y(cam) + AnchorRY + (py - AnchorPY) * ViewK16 / 16;
+	if (!ViewAnchored || ViewK16 == 0) return false;
+	int mx = 0, my = 0;							// how far the view has moved since the click
+	if (cam != 0 && AnchorCam != 0) {
+		COORDINATE now = Shown_Centre(cam, width, height), then = Shown_Centre(AnchorCam, width, height);
+		mx = Coord_X(now) - Coord_X(then); my = Coord_Y(now) - Coord_Y(then);
+	} else if (Frame - ClickFrame > 4) return false;	// the player moves the camera: only a fresh click will do
+	int x = Coord_X(AnchorAt) + mx + (px - AnchorPX) * ViewK16 / 16;
+	int y = Coord_Y(AnchorAt) + my + (py - AnchorPY) * ViewK16 / 16;
 	x = max(0, min(0x7FFF, x)); y = max(0, min(0x7FFF, y));		// a signed 16-bit lepton count: past 0x7FFF wraps
 	at = XY_Coord(x, y);
 	return true;
+}
+
+static bool Aim_Cursor(COORDINATE & at)
+{
+	if (Input.Width <= 0 || !View_Point(Input.CursorX, Input.CursorY, View_Centre(), at, Input.Width, Input.Height)) return false;
+	AimLearned = true;
+	return true;
+}
+
+#ifdef OPS_AIMLOG
+// Only in a build made with scripts/build.ps1 -AimLog: what the game reports for the cursor and what the mod makes of
+// it, written to MercenaryAim.csv beside the mod's DLL. Numbers about the view only; it stops at 60000 lines.
+static void Aim_Log(char kind, int event, COORDINATE where, OpsInput const & in)
+{
+	static FILE * file;
+	static int lines;
+	if (lines < 0 || lines > 60000) return;
+	if (file == NULL) {
+		char path[MAX_PATH] = "";
+		HMODULE self = NULL;
+		GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)&Aim_Log, &self);
+		GetModuleFileNameA(self, path, sizeof(path) - 24);
+		char * leaf = strrchr(path, '\\');
+		if (leaf != NULL) strcpy(leaf + 1, "MercenaryAim.csv");
+		file = leaf != NULL ? fopen(path, "w") : NULL;
+		if (file == NULL) { lines = -1; return; }
+		fprintf(file, "map,%d,%d,%d,%d\nkind,ms,frame,event,wherex,wherey,curx,cury,clickx,clicky,width,height,keys,free,camx,camy,herox,heroy,k16,anchorpx,anchorpy,anchorx,anchory,clicks,camera\n", Map.MapCellX, Map.MapCellY, Map.MapCellWidth, Map.MapCellHeight);
+	}
+	COORDINATE cam = View_Centre(), hero = Body() != NULL ? Body()->Center_Coord() : 0;
+	fprintf(file, "%c,%lu,%ld,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n", kind, GetTickCount(), (long)Frame, event, Coord_X(where), Coord_Y(where),
+		in.CursorX, in.CursorY, in.ClickX, in.ClickY, in.Width, in.Height, in.Keys, in.MouseFree, Coord_X(cam), Coord_Y(cam), Coord_X(hero), Coord_Y(hero),
+		ViewK16, AnchorPX, AnchorPY, Coord_X(AnchorAt), Coord_Y(AnchorAt), Clicks, CameraMode);
+	lines++;
+	fflush(file);
+}
+#endif
+
+// Along the line from him toward the cursor, taking him to be mid-screen. Only the direction matters, so the point is
+// kept on the map's grid: past it a coordinate wraps round, and a shot south from the lower half went due north.
+static COORDINATE Centre_Line(COORDINATE from, int dx, int dy)
+{
+	double len = sqrt((double)dx * dx + (double)dy * dy), scale = len > 0 ? 8 * 256 / len : 0;
+	double fx = Coord_X(from), fy = Coord_Y(from), top = 0x7FFF;
+	if (dx > 0) scale = min(scale, (top - fx) / dx);
+	if (dx < 0) scale = min(scale, -fx / dx);
+	if (dy > 0) scale = min(scale, (top - fy) / dy);
+	if (dy < 0) scale = min(scale, -fy / dy);
+	return XY_Coord((int)(fx + dx * scale), (int)(fy + dy * scale));
 }
 
 // Where the Commando aims when the game has not reported a click: the spot under the cursor if the mod has learned
@@ -628,14 +729,21 @@ static bool Aim_Point(COORDINATE & at)
 {
 	COORDINATE from = Body()->Center_Coord();
 #ifdef OPS_TEST
+	if (TestFollow) {
+		ObjectClass * v = As_Object(TestVictim);
+		if (v == NULL || !v->IsActive) return false;
+		at = XY_Coord(Coord_X(v->Center_Coord()), Coord_Y(v->Center_Coord()) + TestFollowY);
+		return true;
+	}
 	at = XY_Coord(Coord_X(from) + TestAimX, Coord_Y(from) + TestAimY);
 	return TestAimX != 0 || TestAimY != 0;
 #else
 	if (Input.Width <= 0) return false;
 	if (View_Point(Input.CursorX, Input.CursorY, View_Centre(), at, Input.Width, Input.Height)) { AimLearned = true; return true; }
+	if (ClicksSeen && Frame - ClickFrame <= 8 && ClickAt != 0) { at = ClickAt; return true; }	// the zoom not known yet: what the game last reported
 	int dx = Input.CursorX - Input.Width / 2, dy = Input.CursorY - Input.Height / 2;
 	if (dx == 0 && dy == 0) return false;
-	at = XY_Coord(Coord_X(from) + dx * 16, Coord_Y(from) + dy * 16);		// only the direction matters
+	at = Centre_Line(from, dx, dy);
 	return true;
 #endif
 }
@@ -674,6 +782,9 @@ static int Accuracy_At(Accuracy a, int near_range, int full_range, int dist, boo
 // The gun in the Commando's hands at this distance.
 static int Hit_Chance(int dist)
 {
+#ifdef OPS_TEST
+	if (TestSure) return 100;
+#endif
 	Gun const & g = Held_Gun();
 	int near_range = max(g.NearRange, 0x0100);
 	int chance = g.Near;
@@ -715,8 +826,11 @@ TARGET Aim(TechnoClass const * shooter, TARGET target, WeaponType weapon)
 
 
 // What a shot from 'from' toward 'to' hits first: a soldier or vehicle, a building, a wall or tree, or nothing.
-static TARGET Trace(COORDINATE from, COORDINATE to)
+static COORDINATE TraceEnd;				// where on the line the last shot stopped
+static COORDINATE TraceMissed;			// where the first soldier or vehicle a shot was rolled for and missed stands; 0 for none
+static TARGET Trace(COORDINATE from, COORDINATE to, bool people = true)
 {
+	if (people) TraceMissed = 0;
 	ObjectClass * Passed[8];		// each soldier on the line gets one roll, however many steps he spans
 	int passed = 0;
 	CELL first = Coord_Cell(from);
@@ -725,10 +839,11 @@ static TARGET Trace(COORDINATE from, COORDINATE to)
 	for (int i = 1; i <= steps; i++) {
 		COORDINATE p = XY_Coord(Coord_X(from) + dx * i / steps, Coord_Y(from) + dy * i / steps);
 		CELL c = Coord_Cell(p);
+		TraceEnd = p;
 		if (!Map.In_Radar(c)) return ::As_Target(c);
 		// Anyone close to the line, in this cell or the ones round it: a line near a cell's edge passes soldiers
 		// and vehicles standing just over it.
-		for (int ny = -1; ny <= 1; ny++) {
+		for (int ny = -1; people && ny <= 1; ny++) {
 			for (int nx = -1; nx <= 1; nx++) {
 				CELL n = XY_Cell(Cell_X(c) + nx, Cell_Y(c) + ny);
 				if (!Map.In_Radar(n)) continue;
@@ -741,8 +856,9 @@ static TARGET Trace(COORDINATE from, COORDINATE to)
 					if (tried) continue;
 					if (passed < 8) Passed[passed++] = o;
 					LastChance = Hit_Chance(Distance(from, o->Center_Coord()));
-					if (Roll(1, 100) <= LastChance) return o->As_Target();
+					if (Roll(1, 100) <= LastChance) { TraceEnd = o->Center_Coord(); return o->As_Target(); }
 					Misses++;
+					if (TraceMissed == 0) TraceMissed = o->Center_Coord();
 				}
 			}
 		}
@@ -753,20 +869,8 @@ static TARGET Trace(COORDINATE from, COORDINATE to)
 		COORDINATE mid = Cell_Coord(c);
 		if (Blocks(c) && abs(Coord_X(p) - Coord_X(mid)) < 0x60 && abs(Coord_Y(p) - Coord_Y(mid)) < 0x60) return ::As_Target(c);
 	}
-	// Nothing hit: end on the cell near full range whose centre lies closest to the line, so the tracer (which flies
-	// to a cell's centre) is drawn along the line that was aimed.
-	CELL best = Coord_Cell(to);
-	int best_off = 0x7FFF;
-	double len = sqrt((double)dx * dx + (double)dy * dy);
-	for (int i = steps; i >= steps * 3 / 4 && len > 0; i--) {
-		COORDINATE p = XY_Coord(Coord_X(from) + dx * i / steps, Coord_Y(from) + dy * i / steps);
-		CELL c = Coord_Cell(p);
-		if (!Map.In_Radar(c)) continue;
-		COORDINATE cc = Cell_Coord(c);
-		int off = (int)fabs(((double)(Coord_X(cc) - Coord_X(from)) * dy - (double)(Coord_Y(cc) - Coord_Y(from)) * dx) / len);
-		if (off < best_off) { best_off = off; best = c; }
-	}
-	return ::As_Target(best);
+	TraceEnd = to;							// nothing hit: the end of its range, along the line that was aimed
+	return ::As_Target(Coord_Cell(to));
 }
 
 // A point 'length' leptons from 'from' along the exact line through 'at' (not rounded to the 256 game facings).
@@ -797,21 +901,52 @@ static bool Hostile(TechnoClass const * t)
 }
 
 /*
+** The enemy whose picture is under the aim point. A soldier is drawn standing up from his spot on the map, so a
+** crosshair on his head is well north of it: the shot goes for the man, not for the ground behind him.
+*/
+static void Aim_At_Body(COORDINATE & at)
+{
+	int best = 0x7FFF;
+	COORDINATE found = 0;
+	HouseClass * p = Player();
+	for (int i = 0; i < Infantry.Count() + Units.Count(); i++) {
+		bool man = i < Infantry.Count();
+		TechnoClass * t = man ? (TechnoClass *)Infantry.Ptr(i) : (TechnoClass *)Units.Ptr(i - Infantry.Count());
+		if (!t->IsActive || t->IsInLimbo || t->Strength <= 0 || !Hostile(t)) continue;
+		COORDINATE c = t->Center_Coord();
+		int dx = abs(Coord_X(at) - Coord_X(c)), dy = Coord_Y(at) - Coord_Y(c);
+		int wide = man ? 0x70 : 0xA0, up = man ? 0xC0 : 0xA0, down = man ? 0x60 : 0xA0;
+		if (dx > wide || dy < -up || dy > down) continue;
+		if (!Map[Coord_Cell(c)].Is_Mapped(p)) continue;		// in the dark: he can't see who he is pointing at
+		int d = dx + abs(dy);
+		if (d < best) { best = d; found = c; }
+	}
+	if (found != 0) at = found;
+}
+
+/*
 ** The game scatters missiles and armour-piercing shells fired at the ground or at a soldier: missiles go off up to two
 ** cells from the mark, shells fly up to a cell past it. His shots have had their hit-or-miss roll already, so they go
 ** off right on what they were fired at.
 */
-static void True_Aim(BulletClass * b)
+static void True_Aim(BulletClass * b, COORDINATE spot = 0)	// spot: where exactly on the ground, when not at somebody
 {
 	if (b == NULL || !b->IsActive || b->IsInLimbo) return;
-	if (b->Class->IsInvisible && b->Class->MaxSpeed == MPH_LIGHT_SPEED) return;	// lands at once, on the mark
 	TARGET t = b->Ops_Target();
 	ObjectClass * o = As_Object(t);
-	COORDINATE tc = o != NULL ? o->Target_Coord() : As_Coord(t);
+	COORDINATE tc = o != NULL ? o->Target_Coord() : (spot != 0 ? spot : As_Coord(t));
 	if (tc == 0) return;
+	b->IsTrueFlight = true;
+	if (b->Class->IsInvisible && b->Class->MaxSpeed == MPH_LIGHT_SPEED) {	// lands at once: right on the mark, not mid-cell
+		b->Mark(MARK_UP);
+		b->Coord = tc;
+		b->Mark(MARK_DOWN);
+		b->Arm_Fuse(tc, tc, 4, 0);
+		return;
+	}
 	int speed = max(1, (int)b->Class->MaxSpeed);
-	b->Arm_Fuse(b->Coord, tc, Distance(b->Coord, tc) / speed + 8, 0);
-	if (!b->Class->IsHoming) b->PrimaryFacing.Set(Direction256(b->Coord, tc));
+	b->Arm_Fuse(b->Coord, tc, b->Class->IsArcing ? b->Ops_Air_Time() : Distance(b->Coord, tc) / speed + 8, 0);
+	b->PrimaryFacing.Set(True_Dir(b->Coord, tc));
 }
 
 // The rocket launcher: a homing rocket at the enemy vehicle or aircraft nearest the aim point (a soldier if no vehicle
@@ -834,14 +969,14 @@ static void Fire_Rocket(COORDINATE from, COORDINATE at)
 		BuildingClass * b = Map[Coord_Cell(at)].Cell_Building();
 		target = b != NULL && Hostile(b) ? b->As_Target() : ::As_Target(Coord_Cell(at));
 	}
-	DirType dir = Direction256(from, at);
+	DirType dir = True_Dir(from, at);
 	BulletClass * rocket = new BulletClass(Weapons[WEAPON_DRAGON].Fires);
 	if (rocket == NULL) return;
 	rocket->Assign_Target(target);
 	if (!rocket->Unlimbo(Coord_Move(from, dir, 0x0040), dir)) { delete rocket; return; }
 	rocket->Payback = Hero;
 	rocket->Strength = (short)g.Damage;
-	True_Aim(rocket);
+	True_Aim(rocket, at);
 	if (!Is_Target_Cell(target)) Hits++;
 	AimDir = dir;
 }
@@ -851,7 +986,7 @@ static void Fire_Rocket(COORDINATE from, COORDINATE at)
 static void Fire_Flame(COORDINATE from, COORDINATE at)
 {
 	Gun const & g = Held_Gun();
-	DirType dir = Direction256(from, at);
+	DirType dir = True_Dir(from, at);
 	new AnimClass((AnimType)(ANIM_FLAME_N + Dir_Facing(dir)), Coord_Move(from, dir, 0x0040));
 	new AnimClass(ANIM_NAPALM1, Coord_Move(from, dir, g.Range * 3 / 4));
 	for (int pass = 0; pass < 2; pass++) {
@@ -861,7 +996,7 @@ static void Fire_Flame(COORDINATE from, COORDINATE at)
 			if (!t->IsActive || t->IsInLimbo || t->Strength <= 0 || !Hostile(t)) continue;
 			int d = Distance(from, t->Center_Coord());
 			if (d > g.Range + 0x0040) continue;
-			int off = abs((int)(signed char)(Direction256(from, t->Center_Coord()) - dir));
+			int off = abs((int)(signed char)(True_Dir(from, t->Center_Coord()) - dir));
 			if (d > 0x0080 && off > 16) continue;
 			if (!Clear_Line(from, t->Center_Coord())) continue;
 			int damage = pass == 0 ? t->Strength * 10 + 200 : FLAME_VEHICLE_DAMAGE;
@@ -882,6 +1017,20 @@ static void Fire_Flame(COORDINATE from, COORDINATE at)
 	AimDir = dir;
 }
 
+// A round from 'from' to exactly 'to'.
+static void Straight(BulletClass * b, COORDINATE to)
+{
+	b->Arm_Fuse(b->Coord, to, Distance(b->Coord, to) / max(1, (int)b->Class->MaxSpeed) + 8, 0);
+	b->PrimaryFacing.Set(True_Dir(b->Coord, to));
+}
+
+// Where his gun is: a soldier is drawn standing up from his spot on the map. Lying down it is on the ground.
+static COORDINATE Muzzle(void)
+{
+	COORDINATE c = Hero->Center_Coord();
+	return Prone ? c : XY_Coord(Coord_X(c), max(0, Coord_Y(c) - 0x35));
+}
+
 static void Fire(COORDINATE at)
 {
 	if (CurGun == GUN_ROCKET || CurGun == GUN_FLAME) {
@@ -896,18 +1045,27 @@ static void Fire(COORDINATE at)
 		else if (!Moving) Hero->Do_Action(DO_FIRE_WEAPON, true);
 		return;
 	}
-	COORDINATE from = Hero->Center_Coord();
+	COORDINATE from = Muzzle();
 	Gun const & g = Held_Gun();
+	Aim_At_Body(at);
 	COORDINATE end = Along(from, at, g.Range, Tune.Spread ? Roll(-Tune.Spread, Tune.Spread) : 0);	// flies until it hits something
-	DirType dir = Direction256(from, end);
+	DirType dir = True_Dir(from, end);
 	TARGET hit = Trace(from, end);
+	if (TraceMissed != 0 && Is_Target_Cell(hit)) {		// a miss goes past him, not through him
+		double wide = atan(0xC0 / (double)max(0x0080, Distance(from, TraceMissed))) * 128.0 / 3.14159265358979;
+		int turn = max(1, (int)(wide + 0.5));
+		end = Along(from, TraceMissed, g.Range, Roll(0, 1) ? turn : -turn);
+		dir = True_Dir(from, end);
+		hit = Trace(from, end, false);
+	}
 	AimDir = dir;
 	BulletClass * bullet = new BulletClass(BULLET_TRACER);
 	if (bullet == NULL) return;
 	bullet->Assign_Target(hit);
 	bullet->Payback = Hero;
 	bullet->Strength = (short)g.Damage;
-	if (!bullet->Unlimbo(Coord_Move(from, dir, 0x0040), dir)) { delete bullet; return; }
+	if (!bullet->Unlimbo(Distance(from, TraceEnd) > 0x0060 ? Along(from, TraceEnd, 0x0040, 0) : from, dir)) { delete bullet; return; }
+	Straight(bullet, TraceEnd);
 	bullet->Payback = Hero;
 	bullet->Strength = (short)g.Damage;
 	Sound_Effect(g.Sound, from);
@@ -936,9 +1094,9 @@ static int Throw_Distance(void)
 static void Throw(COORDINATE at, bool exact)
 {
 	COORDINATE from = Hero->Center_Coord();
-	DirType dir = Direction256(from, at);
+	DirType dir = True_Dir(from, at);
 	int dist = exact ? max(0x0100, min(Distance(from, at), Tune.GrenadeRange)) : Throw_Distance();
-	COORDINATE land = Coord_Move(from, dir, dist);
+	COORDINATE land = Along(from, at, dist, 0);
 	land = Coord_Move(land, (DirType)Roll(0, 255), Roll(0, dist / 24));		// a little scatter, more the further it goes
 	CELL c = Coord_Cell(land);
 	if (!Map.In_Radar(c)) return;
@@ -947,7 +1105,8 @@ static void Throw(COORDINATE at, bool exact)
 	bullet->Assign_Target(::As_Target(c));
 	bullet->Payback = Hero;
 	bullet->Strength = (short)Tune.GrenadeDamage;
-	if (!bullet->Unlimbo(Coord_Move(from, dir, 0x0040), dir)) { delete bullet; return; }
+	if (!bullet->Unlimbo(Along(from, at, 0x0040, 0), dir)) { delete bullet; return; }
+	True_Aim(bullet, land);
 	bullet->Payback = Hero;
 	bullet->Strength = (short)Tune.GrenadeDamage;
 	Sound_Effect(VOC_TOSS, from);
@@ -961,9 +1120,25 @@ static void Throw(COORDINATE at, bool exact)
 	else if (!Moving) Hero->Do_Action(DO_FIRE_WEAPON, true);
 }
 
+#ifdef OPS_AIMLOG
+void Log_Move(COORDINATE where)
+{
+	static int every;
+	if (Enabled && ++every % 4 == 0) Aim_Log('M', 0, where, Input);
+}
+#endif
+
 bool Mouse(int input_event, COORDINATE where)
 {
 	if (!Enabled) return false;
+#ifdef OPS_AIMLOG
+	{
+		OpsInput in = Input;
+		in.Size = sizeof(in);
+		if (HudInput == NULL || !HudInput(&in)) in = Input;
+		Aim_Log('C', input_event, where, in);
+	}
+#endif
 	switch (input_event) {
 		case INPUT_REQUEST_MOUSE_LEFT_CLICK:
 		case INPUT_REQUEST_SELECT_AT_POSITION:
@@ -971,7 +1146,10 @@ bool Mouse(int input_event, COORDINATE where)
 			Clicks++;
 			if (where != 0) {
 				ClickAt = where; ClickFrame = Frame; ClicksSeen = true;
-				if (Input.Width > 0) View_Learn(Input.CursorX, Input.CursorY, where, View_Centre(), Input.Width, Input.Height);
+				OpsInput now = Input;			// the click's own pixel, as it is right now: the frame's copy can be a frame old
+				now.Size = sizeof(now);
+				if (HudInput != NULL && (!HudInput(&now) || now.Width <= 0)) now = Input;
+				if (now.Width > 0 && !now.MouseFree) View_Learn(now.ClickX, now.ClickY, where, View_Centre(), now.Width, now.Height);
 			}
 			if (Hero_Alive() && where != 0 && !Hud_Running() && Frame >= NextShot) { Fire(where); NextShot = Frame + Held_Gun().Rate; }	// no overlay: fire where clicked
 			return true;
@@ -1154,12 +1332,14 @@ static void Start(void)
 #include "war.inl"
 #include "vehicle.inl"
 #include "support.inl"
+#include "market.inl"
 #include "menu.inl"
 
 /* ---------------------------------------------------------------- every frame */
 static void Toggles(void)
 {
 	if (!ToggleSynced && Input.Focused) {			// presses from an earlier match do not count
+		SeenMarket = Input.MarketClicks;
 		memcpy(SeenToggles, Input.Toggles, sizeof(SeenToggles));
 		ToggleSynced = true;
 	}
@@ -1191,6 +1371,14 @@ static bool Aim(COORDINATE & at, bool & exact)
 {
 	exact = false;
 	AimLearned = false;
+	// The latest click pins the view; the cursor has moved on since, so aim where it is now, not where it was.
+	if (Aim_Cursor(at)) {
+#ifdef OPS_AIMLOG
+		Aim_Log('S', 0, at, Input);
+#endif
+		exact = true;
+		return true;
+	}
 	if (ClicksSeen && Frame - ClickFrame <= 4 && ClickAt != 0 && Distance(Body()->Center_Coord(), ClickAt) >= 0x0020) {
 		at = ClickAt;
 		exact = true;
@@ -1300,6 +1488,7 @@ static void Hud_Send(HouseClass * player)
 	memset(&v, 0, sizeof(v));
 	v.Size = sizeof(v);
 	v.Heading = -1;
+	v.MapClicks = Clicks;
 	if (Hero_Alive()) { v.Health = Hero->Strength; v.MaxHealth = Hero->Class_Of().MaxStrength; }
 	strcpy(v.Weapon, Held_Gun().Name);
 	v.WeaponSlot = CurGun;
@@ -1322,6 +1511,7 @@ static void Hud_Send(HouseClass * player)
 	sprintf(v.Lines[v.LineCount++], "Cash earned	$%d", Earned);
 	sprintf(v.Lines[v.LineCount++], "Contracts done	%d", ContractsDone);
 	if (Shots > 0) sprintf(v.Lines[v.LineCount++], "Accuracy	%d%%", Hits * 100 / Shots);
+	Market_View(v);
 	Hud_World(v, player);
 	HudUpdate(&v);
 }
@@ -1340,6 +1530,9 @@ void AI(void)
 	}
 #endif
 	Read_Input();
+#ifdef OPS_AIMLOG
+	if (Hero_Alive() && Frame % 3 == 0) { COORDINATE seen = 0; Aim_Cursor(seen); Aim_Log('F', 0, seen, Input); }
+#endif
 	Pressed = Input.Keys & ~PrevKeys;
 	PrevKeys = Input.Keys;
 	Toggles();
@@ -1348,10 +1541,11 @@ void AI(void)
 		World_AI(player);
 		if (Side == HOUSE_NONE) { Hud_Send(player); return; }
 	}
+	Market_AI(player);
 
 	if (!Hero_Alive()) {
 		if (RespawnAt == 0) { RespawnAt = Frame + 3 * Second; Tell("The Commando is down. Back in 3 seconds.", 3); }
-		else if (Frame >= RespawnAt) { RespawnAt = 0; Spawn_Hero(player); }
+		else if (Frame >= RespawnAt) { RespawnAt = 0; Forgive(player); Spawn_Hero(player); }
 		Hud_Send(player);
 		return;
 	}
@@ -1383,8 +1577,9 @@ void AI(void)
 			if (Input.Keys & OPS_KEY_FIRE) { if (!FireLatch) Harvest(v, player); }
 		} else if (v != NULL && !FireLatch) {
 			if ((Input.Keys & OPS_KEY_FIRE) && Aim(at, exact)) Ride_Fire(v, 0, at);
-			if ((Input.Keys & OPS_KEY_GRENADE) && Aim(at, exact)) Ride_Fire(v, 1, at);
+			if ((Input.Keys & OPS_KEY_GRENADE) && Aim(at, exact)) { if (Has_Barrage(v)) Barrage(v, at); else Ride_Fire(v, 1, at); }
 		}
+		Barrage_AI(v);
 		Camera(player);
 		Update_Sight(player);
 		Hud_Send(player);
@@ -1426,6 +1621,7 @@ void AI(void)
 using namespace Ops;
 
 
+extern "C" __declspec(dllexport) void __cdecl CNC_Handle_Input(InputRequestEnum input_event, unsigned char special_key_flags, unsigned __int64 player_id, int x1, int y1, int x2, int y2);
 extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, int a, int b, char * out, int size)
 {
 	out[0] = 0;
@@ -1437,6 +1633,13 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		int diff = abs((int)(signed char)(f - a));
 		_snprintf(out, size, "facing=%d", f);
 		return diff <= b;
+	}
+	if (!strcmp(cmd, "expect_turret")) {		// expect_turret D HULL: the ride's turret faces D within 8, its hull HULL within 8 (-1: any)
+		TechnoClass * v = Alive(RideTarget);
+		if (v == NULL || v->What_Am_I() != RTTI_UNIT) return 0;
+		int t = (int)((UnitClass *)v)->SecondaryFacing.Current(), h = (int)((UnitClass *)v)->PrimaryFacing.Current();
+		_snprintf(out, size, "turret=%d hull=%d", t, h);
+		return abs((int)(signed char)(t - a)) <= 8 && (b < 0 || abs((int)(signed char)(h - b)) <= 8);
 	}
 	if (!strcmp(cmd, "prone")) { Set_Prone(a != 0); _snprintf(out, size, "prone=%d engine=%d", Prone, Hero_Alive() ? (int)Hero->IsProne : -1); return Prone == (a != 0); }	// prone 1/0: lie down, get up
 	if (!strcmp(cmd, "hit_chance")) { int c = Hit_Chance(a * 256); _snprintf(out, size, "chance=%d prone=%d", c, Prone); return c >= b; }	// hit_chance CELLS N: at least N percent
@@ -1585,15 +1788,55 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		_snprintf(out, size, "ok=%d at=%d,%d want=%d,%d k16=%d", ok, Coord_X(at), Coord_Y(at), wx, wy, ViewK16);
 		return ok && abs(Coord_X(at) - wx) <= 2 && abs(Coord_Y(at) - wy) <= 2;
 	}
-	if (!strcmp(cmd, "expect_view_edge")) {		// expect_view_edge CX CY: camera asked for at cell CX,CY on an 800x600 screen; the
-		// pixel above the screen's centre maps to the spot the game really shows there (its view stops at the map's edge)
-		COORDINATE cam = Cell_Coord(XY_Cell(a, b)), at = 0;
-		COORDINATE shown = Shown_Centre(cam, 800, 600);
-		bool ok = View_Point(400, 200, cam, at, 800, 600);
-		int wx = Coord_X(shown), wy = Coord_Y(shown) - 100 * ViewK16 / 16;
-		int left = Map.MapCellX * 256 + 400 * ViewK16 / 16, bottom = (Map.MapCellY + Map.MapCellHeight) * 256 - 300 * ViewK16 / 16;
-		_snprintf(out, size, "ok=%d at=%d,%d want=%d,%d shown=%d,%d", ok, Coord_X(at), Coord_Y(at), wx, wy, Coord_X(shown), Coord_Y(shown));
-		return ok && abs(Coord_X(at) - wx) <= 2 && abs(Coord_Y(at) - wy) <= 2 && Coord_X(shown) == left && Coord_Y(shown) == bottom;
+	if (!strcmp(cmd, "expect_clicks_all")) {		// expect_clicks_all (the harness is player 1000): a click on any cell of the map, sent the way the game sends it, is reported where it was made
+		HouseClass * p = Player();
+		if (p == NULL) return 0;
+		int bad = 0, n = 0, fx = -1, fy = -1;
+		for (int y = Map.MapCellY; y < Map.MapCellY + Map.MapCellHeight; y++) for (int x = Map.MapCellX; x < Map.MapCellX + Map.MapCellWidth; x++) {
+			ClickAt = 0;
+			CNC_Handle_Input(INPUT_REQUEST_SELECT_AT_POSITION, 0, 1000, (x - Map.MapCellX) * CELL_PIXEL_W + 12 + Map.TacPixelX, (y - Map.MapCellY) * CELL_PIXEL_H + 12 + Map.TacPixelY, 0, 0);
+			n++;
+			if (Coord_Cell(ClickAt) != XY_Cell(x, y)) { if (bad++ == 0) { fx = x; fy = y; } }
+		}
+		ViewAnchored = false; ViewK16 = 0; OddK16 = 0; ClickAt = 0; ClicksSeen = false;
+		_snprintf(out, size, "%d of %d wrong, first at %d,%d; the engine's view is %d by %d cells from pixel %d,%d", bad, n, fx, fy, Map.TacLeptonWidth / 256, Map.TacLeptonHeight / 256, Map.TacPixelX, Map.TacPixelY);
+		return bad == 0;
+	}
+	if (!strcmp(cmd, "expect_edges")) {			// expect_edges L EVERY: a made-up 1920x1080 screen with a sidebar and a top bar, the camera walked
+		// into each edge and corner, along it and back, the cursor never still, a click every EVERY frames: the cursor's spot stays within L
+		const double K = 4.3, SIDE = 380, TOP = 60, W = 1920, H = 1080;		// leptons a pixel; the bars' pixels
+		double left = Map.MapCellX * 256.0, top = Map.MapCellY * 256.0, right = left + Map.MapCellWidth * 256.0, bottom = top + Map.MapCellHeight * 256.0;
+		double fw = (W - SIDE) * K, fh = (H - TOP) * K;			// the battlefield shown, in leptons
+		static int const way[8][2] = {{0,-1},{1,-1},{1,0},{1,1},{0,1},{-1,1},{-1,0},{-1,-1}};
+		int worst = 0, worst_way = 0, over = 0, seen = 0, silent = 0;
+		for (int d = 0; d < 8; d++) {
+			ViewAnchored = false; ViewK16 = 0; OddK16 = 0;		// a fresh start each time
+			double cx = (left + right) / 2, cy = (top + bottom) / 2;
+			if (way[d][0]) cx = way[d][0] > 0 ? right - fw : left + fw;
+			if (way[d][1]) cy = way[d][1] > 0 ? bottom - fh : top + fh;
+			for (int f = 0; f < 900; f++) {
+				int vx = 0, vy = 0;							// into the edge, along it, stand, back out
+				if (f >= 20 && f < 320) { vx = way[d][0] * 20; vy = way[d][1] * 20; }
+				else if (f >= 320 && f < 420) { vx = way[d][1] * 20; vy = -way[d][0] * 20; }
+				else if (f >= 500 && f < 860) { vx = -way[d][0] * 20; vy = -way[d][1] * 20; }
+				cx = max(left + 128, min(right - 128, cx + vx)); cy = max(top + 128, min(bottom - 128, cy + vy));
+				COORDINATE asked = XY_Coord((int)cx, (int)cy);
+				double sx = max(left + fw / 2, min(right - fw / 2, cx)), sy = max(top + fh / 2, min(bottom - fh / 2, cy));	// where the game really stops
+				int px = (int)(770 + 600 * sin(f * 0.13)), py = (int)(570 + 420 * cos(f * 0.09));
+				double wx = sx + (px - (W - SIDE) / 2) * K, wy = sy + (py - TOP - (H - TOP) / 2) * K;
+				if (f % b == 0) View_Learn(px, py, XY_Coord((int)wx, (int)wy), asked, (int)W, (int)H);
+				if (f < 40) continue;
+				COORDINATE at = 0;
+				if (!View_Point(px, py, asked, at, (int)W, (int)H)) { silent++; continue; }
+				int off = (int)max(fabs(Coord_X(at) - wx), fabs(Coord_Y(at) - wy));
+				seen++;
+				if (off > a) over++;
+				if (off > worst) { worst = off; worst_way = d; }
+			}
+		}
+		ViewAnchored = false; ViewK16 = 0; OddK16 = 0;
+		_snprintf(out, size, "worst %d going way %d, %d of %d over, %d not known", worst, worst_way, over, seen, silent);
+		return over == 0 && silent == 0;
 	}
 	if (!strcmp(cmd, "missile")) {				// missile: a SAM missile fired at the ride from a few cells north
 		TechnoClass * v = Riding();
@@ -1649,6 +1892,20 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		TestVictim = t != NULL ? t->As_Target() : TARGET_NONE;
 		return t != NULL;
 	}
+	if (!strcmp(cmd, "sure")) { TestSure = a != 0; return 1; }		// sure 1: every shot that is on target passes its hit roll
+	if (!strcmp(cmd, "follow")) { TestFollow = true; TestFollowY = a; return 1; }	// follow DY: aim stays on the put soldier, DY leptons below his middle
+	if (!strcmp(cmd, "march")) {				// march X Y: the put soldier walks there
+		InfantryClass * t = (InfantryClass *)Alive(TestVictim);
+		if (t == NULL) return 0;
+		t->Assign_Mission(MISSION_MOVE);
+		t->Assign_Destination(::As_Target(XY_Cell(a, b)));
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_hurt_soldier")) {
+		TechnoClass * t = Alive(TestVictim);
+		_snprintf(out, size, "strength=%d hits=%d misses=%d", t != NULL ? t->Strength : 0, Hits, Misses);
+		return t == NULL || t->Strength < t->Techno_Type_Class()->MaxStrength;
+	}
 	if (!strcmp(cmd, "expect_flamed")) { bool dead = TestVictim != TARGET_NONE && Alive(TestVictim) == NULL; _snprintf(out, size, "victim dead=%d", dead); return dead; }
 	if (!strcmp(cmd, "expect_hurt_at")) {		// expect_hurt_at X Y: the unit on that cell is hurt (or gone)
 		TechnoClass * t = NULL;
@@ -1664,8 +1921,8 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		char where[96] = "";
 		for (int d = 0; d < 256; d += 8) {
 			COORDINATE end = Along(from, Coord_Move(from, (DirType)d, 0x0100), a * 256, 0);
-			int off = abs((int)(signed char)(Direction256(from, end) - d));
-			if (off > 3) { bad++; if (strlen(where) < 80) sprintf(where + strlen(where), " %d->%d", d, (int)Direction256(from, end)); }
+			int off = abs((int)(signed char)(True_Dir(from, end) - d));
+			if (off > 3) { bad++; if (strlen(where) < 80) sprintf(where + strlen(where), " %d->%d", d, (int)True_Dir(from, end)); }
 		}
 		_snprintf(out, size, "wrong %d:%s", bad, where);
 		return bad == 0;
@@ -1832,6 +2089,141 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		_snprintf(out, size, "standing=%d outcast=%d enemies=%d price1000=%d", Standing, Outcast, foe, Price(1000));
 		return Standing >= a && Outcast == (b != 0) && foe == (b != 0);
 	}
+	if (!strcmp(cmd, "expect_centre_all")) {	// expect_centre_all PIXELS: a cursor that far from mid-screen, in 64 directions, aims that way
+		if (!Hero_Alive()) return 0;
+		COORDINATE from = Hero->Center_Coord();
+		int bad = 0, worst = 0, a_px = a;
+		for (int k = 0; k < 64; k++) {
+			double turn = k * 3.14159265358979 / 32;
+			int dx = (int)(sin(turn) * a_px), dy = (int)(-cos(turn) * a_px);
+			int off = abs((int)(signed char)(True_Dir(from, Centre_Line(from, dx, dy)) - Desired_Facing256(0, 0, dx, dy)));
+			if (off > worst) worst = off;
+			if (off > 3) bad++;
+		}
+		_snprintf(out, size, "bad=%d worst=%d of 256", bad, worst);
+		return bad == 0;
+	}
+	if (!strcmp(cmd, "expect_straight")) {		// expect_straight L: rounds fired in 64 directions are drawn within L leptons of the aimed line all the way
+		if (!Hero_Alive()) return 0;
+		COORDINATE from = Muzzle();
+		int worst = 0, worst_dir = 0, flown = 0;
+		CurGun = GUN_PISTOL;
+		TestSure = true;
+		for (int k = 0; k < 64; k++) {
+			double s = sin(k * 3.14159265358979 / 32), c = -cos(k * 3.14159265358979 / 32);
+			int before = Bullets.Count();
+			Fire(Centre_Line(from, (int)(s * 900), (int)(c * 900)));
+			if (Bullets.Count() <= before) continue;
+			BulletClass * shot = Bullets.Ptr(Bullets.Count() - 1);
+			if (As_Object(shot->Ops_Target()) != NULL) { delete shot; continue; }	// somebody in the way: it goes to him
+			flown++;
+			for (int step = 0; step < 60 && shot->IsActive && !shot->IsInLimbo; step++) {
+				int off = (int)fabs((Coord_X(shot->Coord) - Coord_X(from)) * c - (Coord_Y(shot->Coord) - Coord_Y(from)) * s);
+				if (off > worst) { worst = off; worst_dir = k; }
+				shot->AI();
+			}
+			if (shot->IsActive && !shot->IsInLimbo) delete shot;
+		}
+		TestSure = false;
+		_snprintf(out, size, "flown=%d worst=%d leptons off at %d of 64", flown, worst, worst_dir);
+		return flown >= 20 && worst <= a;
+	}
+	// The stock market: press one of its buttons (OPS_MARKET_ numbers), set a price, look at the state.
+	if (!strcmp(cmd, "market")) { HouseClass * p = Player(); if (p == NULL || !MarketLive) return 0; Market_Click(p, a); return 1; }
+	if (!strcmp(cmd, "price")) { if (a < 0 || a >= STOCKS) return 0; Shares[a].Price = b; return 1; }
+	if (!strcmp(cmd, "shock")) { Shock = a; ShockAt = Clock + b; return 1; }		// shock N F: company N - 1 booms (-N: crashes) in F frames
+	if (!strcmp(cmd, "endday")) { MarketDay = Clock; return 1; }
+	if (!strcmp(cmd, "expect_held")) { int h = a >= 0 && a < STOCKS ? Shares[a].Held : -1; _snprintf(out, size, "held=%d price=%d", h, h >= 0 ? Shares[a].Price : 0); return h == b; }
+	if (!strcmp(cmd, "expect_price")) { int c = a >= 0 && a < STOCKS ? Shares[a].Price : -1; _snprintf(out, size, "price=%d news=%s", c, MarketNews); return b >= 0 ? c >= b : c >= 25 && c <= -b; }	// expect_price N P: at least P, or at most -P
+	if (!strcmp(cmd, "expect_profit")) { _snprintf(out, size, "profit=%d", MarketProfit); return MarketProfit >= a && (b == 0 || MarketProfit <= b); }
+	if (!strcmp(cmd, "expect_market")) { _snprintf(out, size, "open=%d graph=%d mask=%d points=%d", (int)MarketOpen, (int)GraphOpen, GraphMask, HistoryCount); return MarketLive && MarketOpen == ((a & 1) != 0) && GraphOpen == ((a & 2) != 0) && GraphMask == b; }	// expect_market 1(open)+2(graph) MASK
+	if (!strcmp(cmd, "expect_barrage")) {		// expect_barrage N L: N barrage rockets fired since the last look, all aimed within L leptons of the cursor, not all on it
+		int n = BarrageFired, widest = BarrageWorst;
+		BarrageFired = BarrageWorst = 0;
+		_snprintf(out, size, "rockets=%d widest=%d", n, widest);
+		return n == a && widest <= b && (n == 0 || widest > 0);
+	}
+	if (!strcmp(cmd, "scrap")) {				// scrap: out of the ride, and the ride is gone
+		TechnoClass * v = Riding();
+		if (v == NULL || !Get_Out(true)) return 0;
+		delete v;
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_ride_straight")) {	// expect_ride_straight L PIXELS: the ride's shells in 64 directions keep within L leptons of the line to the cursor, and go off within L of it
+		TechnoClass * v = Riding();
+		if (v == NULL) return 0;
+		COORDINATE from = v->Center_Coord();
+		int worst = 0, worst_dir = 0, worst_end = 0, end_dir = 0, flown = 0;
+		TestSure = true;
+		for (int k = 0; k < 64; k++) {
+			double s = sin(k * 3.14159265358979 / 32), c = -cos(k * 3.14159265358979 / 32);
+			COORDINATE at = XY_Coord(Coord_X(from) + (int)(s * b), Coord_Y(from) + (int)(c * b));
+			if (Target_Near(at, v) != TARGET_NONE) continue;
+			NextRideShot[0] = 0;
+			Watched = NULL;
+			if (!Ride_Fire(v, 0, at) || Watched == NULL) continue;
+			BulletClass * shot = Watched;
+			Watched = NULL;
+			COORDINATE start = shot->Coord, last = start;
+			double lx = Coord_X(at) - Coord_X(start), ly = Coord_Y(at) - Coord_Y(start), len = max(1.0, sqrt(lx * lx + ly * ly));
+			flown++;
+			for (int step = 0; step < 250 && shot->IsActive && !shot->IsInLimbo; step++) {
+				last = shot->Coord;
+				int off = (int)fabs((Coord_X(last) - Coord_X(start)) * ly / len - (Coord_Y(last) - Coord_Y(start)) * lx / len);
+				if (off > worst) { worst = off; worst_dir = k; }
+				shot->AI();
+			}
+			last = shot->Coord;							// where it went off: the pool keeps it
+			double ex = Coord_X(at) - Coord_X(last), ey = Coord_Y(at) - Coord_Y(last);
+			int end = (int)sqrt(ex * ex + ey * ey);
+			if (end > worst_end) { worst_end = end; end_dir = k; }
+		}
+		TestSure = false;
+		_snprintf(out, size, "%s flown=%d off line %d at %d, off mark %d at %d of 64", Name_Of(v), flown, worst, worst_dir, worst_end, end_dir);
+		return flown >= 20 && worst <= a && worst_end <= a;
+	}
+	if (!strcmp(cmd, "expect_shots_all")) {		// real shots in 32 directions leave him the way he aimed
+		if (!Hero_Alive()) return 0;
+		COORDINATE from = Hero->Center_Coord();
+		int bad = 0, fired = 0, worst = 0;
+		CurGun = GUN_PISTOL;
+		for (int k = 0; k < 32; k++) {
+			double s = sin(k * 3.14159265358979 / 16), c = -cos(k * 3.14159265358979 / 16);
+			COORDINATE at = Centre_Line(from, (int)(s * 900), (int)(c * 900));
+			int before = Bullets.Count();
+			Fire(at);
+			if (Bullets.Count() <= before) continue;
+			BulletClass * b = Bullets.Ptr(Bullets.Count() - 1);
+			fired++;
+			int off = abs((int)(signed char)(b->PrimaryFacing.Current() - Desired_Facing256(0, 0, (int)(s * 900), (int)(c * 900))));
+			if (off > worst) worst = off;
+			if (off > 24) bad++;		// a round at something close by goes to its middle, a little off the line
+			delete b;
+		}
+		_snprintf(out, size, "fired=%d bad=%d worst=%d of 256", fired, bad, worst);
+		return bad == 0 && fired >= 24;
+	}
+	if (!strcmp(cmd, "swap_alerted")) {			// swap_alerted: an enemy hears him, dies, and a friend is made in the same slot
+		if (!Hero_Alive() || Side == HOUSE_NONE) return 0;
+		CELL near_by = Near(Coord_Cell(Hero->Center_Coord()), 3);
+		TechnoClass * foe = Put(Foe, "E1", near_by, MISSION_GUARD);
+		if (foe == NULL) return 0;
+		TARGET slot = foe->As_Target();
+		Alert_One((FootClass *)foe, Hero->Center_Coord(), Hero->As_Target());
+		delete (InfantryClass *)foe;
+		TechnoClass * mate = Put(Side, "E1", near_by, MISSION_GUARD);
+		_snprintf(out, size, "same slot=%d", mate != NULL && mate->As_Target() == slot);
+		return mate != NULL && mate->As_Target() == slot;
+	}
+	if (!strcmp(cmd, "expect_no_traitors")) {	// nobody of his own side is out to get him
+		TARGET body = Hero_Alive() ? Body()->As_Target() : TARGET_NONE;
+		int n = 0;
+		for (int i = 0; i < Infantry.Count(); i++) if (Infantry.Ptr(i)->House->Class->House == Side && body != TARGET_NONE && Infantry.Ptr(i)->TarCom == body) n++;
+		for (int i = 0; i < Units.Count(); i++) if (Units.Ptr(i)->House->Class->House == Side && body != TARGET_NONE && Units.Ptr(i)->TarCom == body) n++;
+		_snprintf(out, size, "traitors=%d alive=%d standing=%d", n, Hero_Alive(), Standing);
+		return n == 0;
+	}
+	if (!strcmp(cmd, "kill_hero")) { if (!Hero_Alive()) return 0; int d = 9999; Hero->Take_Damage(d, 0, WARHEAD_HE, NULL); return !Hero_Alive(); }
 	if (!strcmp(cmd, "set_standing")) { Standing = a; return 1; }
 	if (!strcmp(cmd, "wanted_now")) { NextWanted = Clock; return 1; }
 	if (!strcmp(cmd, "kill_wanted")) { TechnoClass * t = Alive(Wanted.Who); if (!t) return 0; int d = 10000; t->Take_Damage(d, 0, WARHEAD_HE, Hero); return 1; }
@@ -1873,7 +2265,7 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		COORDINATE at;
 		if (!Aim_Point(at)) return 0;
 		COORDINATE from = Hero->Center_Coord();
-		DirType d = Direction256(from, at);
+		DirType d = True_Dir(from, at);
 		COORDINATE end = Coord_Move(from, d, 0x0400);
 		_snprintf(out, size, "dir=%d from=%d,%d at=%d,%d end=%+d,%+d", (int)d, Coord_X(from), Coord_Y(from), Coord_X(at), Coord_Y(at), Coord_X(end) - Coord_X(from), Coord_Y(end) - Coord_Y(from));
 		return 1;

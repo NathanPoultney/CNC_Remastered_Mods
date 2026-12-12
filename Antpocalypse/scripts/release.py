@@ -1,8 +1,8 @@
-"""python scripts/release.py: pack the mod and map into build/release/Antpocalypse-<version>.zip. Uploads nothing."""
+"""python scripts/release.py: pack the mod and its maps into build/release/Antpocalypse-<version>.zip. Uploads nothing."""
 import json, pathlib, subprocess, sys, zipfile
 
 root = pathlib.Path(__file__).resolve().parents[1]
-MAP_FILES = ('Antpocalypse.mpr', 'Antpocalypse.tga', 'Antpocalypse.json')
+MAP_FILES = [m + e for m in ('Antpocalypse', 'AntpocalypseFortress') for e in ('.mpr', '.tga', '.json')]
 
 def main():
     subprocess.run([sys.executable, root / 'scripts/make_mod.py'], check=True)

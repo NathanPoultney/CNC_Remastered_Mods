@@ -1,0 +1,9 @@
+# args: --frames 9000 @fortress
+1 god 1
+10 wave 8
+3000 wave 12
+6000 wave 15
+8900 expect_yard 0 1
+8900 expect_inside 0
+8900 gatelog
+8900 expect_state_fits

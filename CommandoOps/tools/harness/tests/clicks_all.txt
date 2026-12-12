@@ -1,0 +1,5 @@
+# args: @map=Mercenary --ai 1 --frames 12
+# A click anywhere on the big map, sent the way the game sends it, reaches the mod at the spot it was made. The engine's
+# own idea of the screen is smaller than the map, and clicks past it used to come through as nothing: no aim at all there.
+4 side 1
+6 expect_clicks_all

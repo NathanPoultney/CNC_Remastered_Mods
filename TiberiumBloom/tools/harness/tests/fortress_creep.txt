@@ -1,0 +1,22 @@
+# args: --frames 12000 @fortress
+# Tiberium heads for the gate and through it. The fields at the back never spread, however long it goes on.
+1 god 1
+10 gunsoff
+10 noxp 1
+11 expect_fields 0 66
+12 setbloom 8
+20 bloom
+1000 bloom
+2000 bloom
+3000 bloom
+3900 expect_fields 0 66
+4000 bloom
+5000 bloom
+6000 bloom
+7000 bloom
+7900 expect_fields 0 66
+8000 bloom
+9000 bloom
+10000 bloom
+11000 bloom
+11900 expect_fields 10 66

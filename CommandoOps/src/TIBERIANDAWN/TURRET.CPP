@@ -45,6 +45,7 @@
 
 #include	"function.h"
 #include	"turret.h"
+#include	"OPS/ops.h"		// OPS
 
 
 /***********************************************************************************************
@@ -197,7 +198,7 @@ void TurretClass::AI(void)
 	} else {
 
 		IsRotating = false;
-		if (Class->IsTurretEquipped) {
+		if (Class->IsTurretEquipped && !Ops::Own_Turret(this)) {		// OPS: he turns his own
 			if (IsTurretLockedDown) {
 				SecondaryFacing.Set_Desired(PrimaryFacing.Current());
 			}

@@ -25,7 +25,8 @@ Version 1.0, on the Steam Workshop ([mod](https://steamcommunity.com/sharedfiles
 | Clearing | Flamethrowers, a Scrubber vehicle and cards that burn or freeze fields |
 | Progression | XP, upgrade cards with reroll and banish, and a Commander with a power, carried over from Antpocalypse |
 | Panel | Bloom countdown and direction, map coverage, current mutation |
-| Map | 62x62, the largest Tiberian Dawn allows, temperate (grassland). `tools/mapgen/make_map.py` makes it: a clear middle for the base, one small field next to it for the first harvests (it never blooms), 12 blossom trees in a ring 21 to 27 cells out with a Tiberium field each, and scattered trees. Rivers and cliffs to come. |
+| Map | 62x62, the largest Tiberian Dawn allows, temperate (grassland). `tools/mapgen/make_map.py` makes it: a clear middle for the base, one small field next to it for the first harvests (it never blooms), 12 blossom trees in a ring 21 to 27 cells out with a Tiberium field each, and scattered trees. |
+| Fortress map | `make_map.py --fortress`: a cliff line across the map with one gate four cells wide, the base above it and all 12 trees below. The mod knows the map by its gate waypoints (24 and 25). Tiberium and Visceroids head for the gate, then the base. The two fields at the back never spread or hatch, and spores can't clear the cliffs. Its cliffs and roads are laid by `tools/mapgen/fortress_terrain.py`. |
 
 Singleplayer only.
 

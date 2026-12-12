@@ -7,9 +7,10 @@ $bad = 0
 foreach ($t in Get-ChildItem "$root\tools\harness\tests\*.txt" | Sort-Object Name) {
     # First line of each scenario: "# args: <harness arguments>"
     $extra = ((Get-Content $t.FullName -TotalCount 1) -replace '^# args:\s*', '') -split '\s+' | Where-Object { $_ }
-    # @real in the header runs the scenario on the generated map instead of the stand-in
+    # @real in the header runs the scenario on the generated map instead of the stand-in, @fortress on the second map
     $on = if ($extra -contains '@real') { @('-Dir', '../map/', '-Map', 'Antpocalypse') } else { @('-Map', 'TEST') }
-    $extra = @($extra | Where-Object { $_ -ne '@real' })
+    if ($extra -contains '@fortress') { $on = @('-Dir', '../map/', '-Map', 'AntpocalypseFortress') }
+    $extra = @($extra | Where-Object { $_ -notin '@real', '@fortress' })
     $o = pwsh -NoProfile -File "$PSScriptRoot\run.ps1" -Dll ../Release-Test/RedAlert.dll @on --script ("../../tools/harness/tests/" + $t.Name) @extra 2>&1
     $ok = $LASTEXITCODE -eq 0
     "{0,-5} {1,-14} {2}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $t.BaseName, ($o | Select-Object -Last 1)

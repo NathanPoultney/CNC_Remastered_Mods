@@ -1,0 +1,3 @@
+# args: --frames 300 --house 0 @fortress
+1 expect_fortress 1
+10 expect_gate

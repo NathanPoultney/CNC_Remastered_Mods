@@ -81,6 +81,7 @@ class BulletClass :	public ObjectClass,
 
 		virtual void Assign_Target(TARGET target) {TarCom = target;};
 		TARGET Ops_Target(void) const {return TarCom;};	// OPS: what it is after (flares draw missiles off)
+		int Ops_Air_Time(void) const;		// OPS: frames a lobbed shot stays up from here
 		virtual bool Unlimbo(COORDINATE , DirType facing = DIR_N);
 		virtual LayerType In_Which_Layer(void) const {return LAYER_TOP;};
 		virtual ObjectTypeClass const & Class_Of(void) const {return *Class;};
@@ -110,6 +111,11 @@ class BulletClass :	public ObjectClass,
 		**	firing while moving is a good example.
 		*/
 		unsigned IsInaccurate:1;
+
+		/*
+		**	OPS: fired by the Commando or from his ride: it flies the exact line to its mark, and stays on a moving one.
+		*/
+		unsigned IsTrueFlight:1;
 
 	private:
 

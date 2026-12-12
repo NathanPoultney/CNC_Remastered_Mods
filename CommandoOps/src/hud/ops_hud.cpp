@@ -10,6 +10,7 @@
 **   Bar      click-through hotbar along the bottom: weapon and reload, grenades, cash, air support.
 **   Hint     click-through line above the hotbar: what E does here.
 **   Goals    click-through list of contracts, top left.
+**   Trade    the stock market, above the panel: a small Stock Market button, or the whole table once clicked.
 **   Choice   a menu in the middle of the battlefield (shops, contracts, the side to fight for); rows can be clicked.
 ** Reads W A S D, Shift, G, Q, E, T, the number keys and the mouse buttons while the game window is in front, and keeps
 ** them from the game (they are its hotkeys too) while the Commando has the mouse. It never reads the game's memory.
@@ -29,9 +30,10 @@ static OpsInput Latest;				// guarded by Lock
 static DWORD LastUpdate;
 static bool Ended;
 static volatile LONG Running;
-static HWND Panel, Bar, Capture, Game, Hint, Goals, Choice, Compass;
+static HWND Panel, Bar, Capture, Game, Hint, Goals, Choice, Compass, Trade;
 static volatile LONG MenuShown;		// a menu is up: Esc closes it instead of freeing the mouse
 static int MenuClick, MenuClicks;	// guarded by Lock
+static int MarketClick, MarketClicks;	// guarded by Lock
 static HCURSOR Crosshair;
 static const COLORREF KEY = RGB(1, 0, 1);
 static const COLORREF BACK = RGB(12, 16, 12), TRIM = RGB(70, 120, 60), TEXT = RGB(214, 226, 204), DIM = RGB(140, 156, 132);
@@ -48,9 +50,26 @@ static void Fill(HDC dc, int x, int y, int w, int h, COLORREF c)
 	DeleteObject(b);
 }
 
+static HFONT Font(int size, int weight) { return CreateFontA(-size, 0, 0, 0, weight, 0, 0, 0, ANSI_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Segoe UI"); }
+
+static int Text_Width(HDC dc, const char * s, int size, int weight)
+{
+	HFONT f = Font(size, weight);
+	HGDIOBJ old = SelectObject(dc, f);
+	SIZE z = {0, 0};
+	GetTextExtentPoint32A(dc, s, (int)strlen(s), &z);
+	SelectObject(dc, old);
+	DeleteObject(f);
+	return z.cx;
+}
+
+// One line of text. Too long for its box, it is drawn smaller until it fits; only past two thirds is it cut short.
 static void Text(HDC dc, const char * s, int x, int y, int w, int h, int size, COLORREF c, int weight = FW_SEMIBOLD, UINT align = DT_LEFT)
 {
-	HFONT f = CreateFontA(-size, 0, 0, 0, weight, 0, 0, 0, ANSI_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Segoe UI");
+	int full = size;
+	while (size > full * 2 / 3 && size > 8 && Text_Width(dc, s, size, weight) > w) { size--; }
+	y += (full - size) / 2;
+	HFONT f = Font(size, weight);
 	HGDIOBJ old = SelectObject(dc, f);
 	SetBkMode(dc, TRANSPARENT);
 	SetTextColor(dc, c);
@@ -87,13 +106,14 @@ static RECT Panel_Rect(const RECT & g)
 	return r;
 }
 
+static const int SLOT_WIDE = 20;		// units: one hotbar slot
 static const int BADGE_ROW = 4;		// units above the slots for buff badges
 
 static RECT Bar_Rect(const RECT & g)
 {
 	int u = Unit(g);
-	int w = 4 * 16 * u + 3 * u, h = 9 * u + BADGE_ROW * u;
-	int cx = (g.left + g.right) / 2;
+	int w = 4 * SLOT_WIDE * u + 3 * u, h = 9 * u + BADGE_ROW * u;
+	int cx = max((g.left + g.right) / 2, Panel_Rect(g).right + u + w / 2);		// clear of the panel on a narrow screen
 	RECT r = {cx - w / 2, g.bottom - h - u, cx - w / 2 + w, g.bottom - u};
 	return r;
 }
@@ -146,11 +166,50 @@ static RECT Choice_Rect(const RECT & g, const OpsView & v)
 	return r;
 }
 
+#include "market.inl"
+
+// Its foot stays put: the table grows up from where the button is, clear of the stats panel and the hotbar's hint.
+static RECT Trade_Rect(const RECT & g, const OpsView & v)
+{
+	int u = Unit(g), foot = Panel_Rect(g).top - 2 * u;
+	int w = (v.MarketOpen ? (int)Market::WIDE : (int)Market::SHUT_WIDE) * u;
+	int h = (!v.MarketOpen ? (int)Market::SHUT_HIGH : Market::HIGH + (v.GraphOpen ? (int)Market::GRAPH_HIGH : 0)) * u;
+	int top = max(foot - h, (int)(g.top + (g.bottom - g.top) * FIELD_TOP / 100));	// a short window: clear of the top strip
+	RECT r = {g.left + u, top, g.left + u + w, top + h};
+	return r;
+}
+
+// The player has closed the game's sidebar: the battlefield runs to the window's right edge. See Sidebar_Watch.
+static bool Wide;
+
 static RECT Field_Rect(const RECT & g)
 {
 	int w = g.right - g.left, h = g.bottom - g.top;
-	RECT r = {g.left, g.top + h * FIELD_TOP / 100, g.left + w * FIELD_RIGHT / 100, g.bottom};
+	RECT r = {g.left, g.top + h * FIELD_TOP / 100, Wide ? g.right : g.left + w * FIELD_RIGHT / 100, g.bottom};
 	return r;
+}
+
+/*
+** Nothing says whether the sidebar is open, but the game reports a click to the mod only when it lands on the
+** battlefield. So: a click of the player's own in the sidebar's place that reaches the map means it is closed, and the
+** crosshair takes that strip too. There, each click the overlay sends waits for the last to be answered; one that is
+** not means the sidebar is open again, and the strip goes back to the game.
+*/
+static DWORD StripSince, StripAsked, LastPost;		// the cursor came into the strip; a click sent there, unanswered; any click sent
+static int StripCount;
+static void Sidebar_Watch(bool in_strip, bool flowing, int map_clicks, DWORD now)
+{
+	static int seen;
+	bool answered = map_clicks > seen;
+	seen = map_clicks;
+	if (!in_strip || !flowing) { StripSince = 0; StripAsked = 0; return; }
+	if (StripSince == 0) StripSince = now;
+	if (!Wide) {								// long enough in there that the click can't be one sent from outside it
+		if (answered && now - StripSince > 350 && now - LastPost > 350) Wide = true;
+		return;
+	}
+	if (StripAsked != 0 && map_clicks != StripCount) StripAsked = 0;
+	if (StripAsked != 0 && now - StripAsked > 600) { Wide = false; StripAsked = 0; }
 }
 
 /* ---------------------------------------------------------------- drawing */
@@ -195,7 +254,7 @@ static void Slot(HDC dc, int x, int y, int w, int h, int u, const char * key, co
 	Fill(dc, x, y, w, h, SLOT);
 	Fill(dc, x, y, w, max(2, u / 5), dim ? RGB(60, 60, 60) : TRIM);
 	Text(dc, key, x + u / 2, y + u / 2, w - u, 3 * u / 2, u, DIM, FW_BOLD);
-	Text(dc, name, x + u / 2, y + 2 * u, w - u, 2 * u, 3 * u / 2, dim ? DIM : TEXT, FW_SEMIBOLD);
+	Text(dc, name, x + u / 2, y + 2 * u, w - 3 * u / 2 - Text_Width(dc, value, 3 * u / 2, FW_BOLD), 2 * u, 3 * u / 2, dim ? DIM : TEXT, FW_SEMIBOLD);
 	Text(dc, value, x + u / 2, y + 2 * u, w - u, 2 * u, 3 * u / 2, value_colour, FW_BOLD, DT_RIGHT);
 	if (bar_of > 0) {
 		int bx = x + u / 2, by = y + h - 2 * u, bw = w - u, bh = u;
@@ -207,18 +266,19 @@ static void Slot(HDC dc, int x, int y, int w, int h, int u, const char * key, co
 // A small badge: a coloured chip with a word, for a buff that is on.
 static int Badge(HDC dc, int x, int y, int u, const char * label, COLORREF colour)
 {
-	int w = 9 * u, h = 3 * u;
+	int tw = Text_Width(dc, label, 3 * u / 2, FW_BOLD) + 2;
+	int w = tw + 2 * u, h = 3 * u;				// as wide as its words
 	Fill(dc, x, y, w, h, SLOT);
 	Fill(dc, x, y, max(3, u / 2), h, colour);
 	Fill(dc, x, y + h - max(2, u / 5), w, max(2, u / 5), colour);
-	Text(dc, label, x + u, y + u / 2, w - 3 * u / 2, 2 * u, 3 * u / 2, colour, FW_BOLD);
+	Text(dc, label, x + u, y + u / 2, tw, 2 * u, 3 * u / 2, colour, FW_BOLD);
 	return w + u / 2;
 }
 
 static void Draw_Bar(HDC dc, int w, int h, const OpsView & v)
 {
 	int u = max(8, h / (9 + BADGE_ROW));
-	int sw = 16 * u, gap = u, x = 0;
+	int sw = SLOT_WIDE * u, gap = u, x = 0;
 	char value[32];
 	// Buff badges along the top, over the first slot
 	int bx = 0;
@@ -239,7 +299,10 @@ static void Draw_Bar(HDC dc, int w, int h, const OpsView & v)
 	// Grenades: count, and a bar for the wait between throws
 	sprintf(value, "x%d", v.Grenades);
 	bool none = v.Grenades <= 0;
-	Slot(dc, x, top, sw, h, u, "RIGHT MOUSE / G", "Grenades", value, none ? BAD : TEXT, none ? 0 : 100 - v.GrenadeReload, 100, v.GrenadeReload > 0 ? WARN : GOOD, none);
+	if (v.Alt[0]) {								// the vehicle's own second fire instead
+		sprintf(value, v.AltWait > 0 ? "%d s" : "READY", v.AltWait);
+		Slot(dc, x, top, sw, h, u, "RIGHT MOUSE / G", v.Alt, value, v.AltWait > 0 ? WARN : GOOD, 100 - v.AltReload, 100, v.AltWait > 0 ? WARN : GOOD, false);
+	} else Slot(dc, x, top, sw, h, u, "RIGHT MOUSE / G", "Grenades", value, none ? BAD : TEXT, none ? 0 : 100 - v.GrenadeReload, 100, v.GrenadeReload > 0 ? WARN : GOOD, none);
 	x += sw + gap;
 	// Cash and kills
 	sprintf(value, "$%d", v.Cash);
@@ -353,6 +416,7 @@ static void Paint(HWND wnd)
 		else if (wnd == Hint) Draw_Hint(mem, c.right, c.bottom, v);
 		else if (wnd == Goals) Draw_Goals(mem, c.right, c.bottom, v);
 		else if (wnd == Compass) Draw_Compass(mem, c.right, c.bottom, v);
+		else if (wnd == Trade) Market::Draw(mem, c.right, c.bottom, v);
 		else if (wnd == Choice) Draw_Choice(mem, c.right, c.bottom, v);
 		BitBlt(dc, 0, 0, c.right, c.bottom, mem, 0, 0, SRCCOPY);
 		SelectObject(mem, old);
@@ -428,16 +492,42 @@ static LRESULT CALLBACK Proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 		case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
 		case WM_SETCURSOR:
 			if (wnd == Capture) { SetCursor(Crosshair); return TRUE; }
-			if (wnd == Choice) { SetCursor(LoadCursor(NULL, IDC_HAND)); return TRUE; }
+			if (wnd == Choice || wnd == Trade) { SetCursor(LoadCursor(NULL, IDC_HAND)); return TRUE; }
 			break;
 		case WM_MOUSEMOVE:
 			if (wnd == Choice) InvalidateRect(wnd, NULL, FALSE);		// the row under the cursor lights up
+			if (wnd == Trade) {
+				RECT c;
+				GetClientRect(wnd, &c);
+				int s = Market::At(Snapshot(), c.right, c.bottom, (short)LOWORD(lp), (short)HIWORD(lp));
+				if (s != Market::Hover) {
+					Market::Hover = s;
+					InvalidateRect(wnd, NULL, FALSE);
+					TRACKMOUSEEVENT t = {sizeof(t), TME_LEAVE, wnd, 0};
+					TrackMouseEvent(&t);
+				}
+			}
 			break;
+		case WM_MOUSELEAVE:
+			if (wnd == Trade && Market::Hover >= 0) { Market::Hover = -1; InvalidateRect(wnd, NULL, FALSE); }
+			return 0;
 		case WM_MOUSEWHEEL:
 		case WM_MOUSEHWHEEL:
 			if (Game != NULL) PostMessageA(Game, msg, wp, lp);		// zoom stays with the game
 			return 0;
 		case WM_LBUTTONDOWN:
+			if (wnd == Trade) {
+				RECT c;
+				GetClientRect(wnd, &c);
+				int s = Market::At(Snapshot(), c.right, c.bottom, (short)LOWORD(lp), (short)HIWORD(lp));
+				if (s >= 0) {
+					EnterCriticalSection(&Lock);
+					MarketClick = s;
+					MarketClicks++;
+					LeaveCriticalSection(&Lock);
+				}
+				return 0;
+			}
 			if (wnd == Choice) {							// a menu row: the DLL picks it up from the next input
 				RECT c;
 				GetClientRect(wnd, &c);
@@ -482,7 +572,7 @@ static BOOL CALLBACK Find_Game(HWND wnd, LPARAM out)
 
 static bool Is_Topmost(HWND wnd) { return (GetWindowLongA(wnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; }
 
-static bool Ours(HWND w) { return w == Panel || w == Bar || w == Capture || w == Hint || w == Goals || w == Choice || w == Compass; }
+static bool Ours(HWND w) { return w == Panel || w == Bar || w == Capture || w == Hint || w == Goals || w == Choice || w == Compass || w == Trade; }
 
 static bool Covered(const RECT & r)
 {
@@ -507,7 +597,7 @@ static bool Buried(HWND wnd, const RECT & r)
 	if (GetWindowLongA(wnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) return false;
 	POINT mid = {(r.left + r.right) / 2, (r.top + r.bottom) / 2};
 	HWND top = WindowFromPoint(mid);
-	return top != NULL && top != wnd && !Ours(top);
+	return top != NULL && top != wnd && (!Ours(top) || top == Capture);	// the capture window, shown again, lands over our buttons
 }
 
 static void Place(HWND wnd, bool show, const RECT & r, bool focused)
@@ -627,9 +717,11 @@ static DWORD WINAPI Thread(LPVOID module)
 	Hint = Make_Window(wc.hInstance, true);
 	Goals = Make_Window(wc.hInstance, true);
 	Compass = Make_Window(wc.hInstance, true);
+	Trade = Make_Window(wc.hInstance, false);
+	if (Trade != NULL) SetLayeredWindowAttributes(Trade, 0, 235, LWA_ALPHA);
 	Choice = Make_Window(wc.hInstance, false);
 	if (Choice != NULL) SetLayeredWindowAttributes(Choice, 0, 235, LWA_ALPHA);	// seen, and clickable
-	if (Capture == NULL || Panel == NULL || Bar == NULL || Hint == NULL || Goals == NULL || Choice == NULL || Compass == NULL) { InterlockedExchange(&Running, 0); return 0; }
+	if (Capture == NULL || Panel == NULL || Bar == NULL || Hint == NULL || Goals == NULL || Choice == NULL || Compass == NULL || Trade == NULL) { InterlockedExchange(&Running, 0); return 0; }
 	int cursor_size = 32;
 	HANDLE hook_thread = CreateThread(NULL, 0, Hook_Thread, module, 0, NULL);
 	if (hook_thread != NULL) CloseHandle(hook_thread);
@@ -643,6 +735,7 @@ static DWORD WINAPI Thread(LPVOID module)
 	static const int toggle_key[OPS_TOGGLES] = {VK_F5, VK_F6, VK_F7};
 	bool mouse_free = false, esc_was = false;
 	DWORD last_click = 0;
+	POINT clicked = {0, 0};
 	for (;;) {
 		MSG msg;
 		while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageA(&msg); }
@@ -726,7 +819,9 @@ static DWORD WINAPI Thread(LPVOID module)
 		}
 		in.MouseFree = mouse_free;
 
+		bool in_strip = have_cursor && at.x >= g.left + (g.right - g.left) * FIELD_RIGHT / 100 && at.x < g.right && at.y >= g.top + (g.bottom - g.top) * FIELD_TOP / 100 && at.y < g.bottom;
 		bool capture = live && flowing && usable && in.Focused && !mouse_free;
+		Sidebar_Watch(in_strip && capture && !menu, flowing, v.MapClicks, now);
 		InterlockedExchange(&TakeKeys, capture ? 1 : 0);
 		Place(Capture, capture, usable ? Field_Rect(g) : g, focused);
 		// Whatever covers the cursor over the battlefield (the game raising a window of its own, say after a ride lands)
@@ -762,8 +857,12 @@ static DWORD WINAPI Thread(LPVOID module)
 		}
 		// While firing, tap the game with a click at the cursor every 100 ms: the game works out where on the map that
 		// is and tells the mod, which swallows the click. No button is held in the game, so no selection box.
-		if (capture && have_cursor && (in.Keys & (OPS_KEY_FIRE | OPS_KEY_GRENADE)) && now - last_click >= 100) {
-			last_click = now;
+		// Between shots a click now and then keeps the aim ready, so the first shot of a burst is as true as the rest.
+		bool shooting = (in.Keys & (OPS_KEY_FIRE | OPS_KEY_GRENADE)) != 0;
+		if (capture && have_cursor && !menu && (shooting || WindowFromPoint(at) == Capture) && now - last_click >= (shooting ? 100u : 120u) && !(in_strip && StripAsked != 0)) {
+			last_click = LastPost = now;
+			if (in_strip) { StripAsked = now; StripCount = v.MapClicks; }
+			clicked.x = in.CursorX; clicked.y = in.CursorY;
 			// The game window may scale for the screen's DPI differently from this thread: read the cursor in its terms.
 			POINT c = at;
 			typedef void * (WINAPI * GetWinDpi)(HWND);
@@ -779,20 +878,26 @@ static DWORD WINAPI Thread(LPVOID module)
 		}
 
 		EnterCriticalSection(&Lock);
+		in.ClickX = clicked.x; in.ClickY = clicked.y;
 		in.MenuClick = MenuClick;
 		in.MenuClicks = MenuClicks;
+		in.MarketClick = MarketClick;
+		in.MarketClicks = MarketClicks;
 		Latest = in;
 		LeaveCriticalSection(&Lock);
 		Place(Panel, live && usable, usable ? Panel_Rect(g) : g, focused);
 		Place(Bar, live && usable, usable ? Bar_Rect(g) : g, focused);
 		Place(Hint, live && usable && v.Prompt[0], usable ? Hint_Rect(g) : g, focused);
-		Place(Goals, live && usable && v.ObjectiveCount > 0, usable ? Goals_Rect(g, v.ObjectiveCount) : g, focused);
+		RECT goals = usable ? Goals_Rect(g, v.ObjectiveCount) : g, trade = usable ? Trade_Rect(g, v) : g, both;
+		bool trading = live && usable && v.MarketCount > 0 && !menu;
+		Place(Trade, trading, trade, focused);
+		Place(Goals, live && usable && v.ObjectiveCount > 0 && !(trading && IntersectRect(&both, &goals, &trade)), goals, focused);		// the graph, open, takes the contracts' place
 		Place(Compass, live && usable && v.Heading >= 0 && !menu, usable ? Compass_Rect(g) : g, focused);
 		Place(Choice, menu && usable, usable ? Choice_Rect(g, v) : g, focused);
 		if (memcmp(&drawn, &v, sizeof(v)) != 0) {
 			drawn = v;
 			InvalidateRect(Panel, NULL, FALSE); InvalidateRect(Bar, NULL, FALSE);
-			InvalidateRect(Hint, NULL, FALSE); InvalidateRect(Goals, NULL, FALSE); InvalidateRect(Choice, NULL, FALSE); InvalidateRect(Compass, NULL, FALSE);
+			InvalidateRect(Hint, NULL, FALSE); InvalidateRect(Goals, NULL, FALSE); InvalidateRect(Choice, NULL, FALSE); InvalidateRect(Compass, NULL, FALSE); InvalidateRect(Trade, NULL, FALSE);
 		}
 		MsgWaitForMultipleObjects(0, NULL, FALSE, 10, QS_ALLINPUT);
 	}

@@ -29,7 +29,11 @@ static SaveItem const SaveItems[] = {
 	// vehicle.inl, support.inl, menu.inl
 	SAVE_ITEM(RideLast), SAVE_ITEM(Landing), SAVE_ITEM(Stock), SAVE_ITEM(Blasts), SAVE_ITEM(BlastCount),
 	SAVE_ITEM(Strikes), SAVE_ITEM(Drop), SAVE_ITEM(EndShown), SAVE_ITEM(Prone), SAVE_ITEM(Clock), SAVE_ITEM(FlareUntil), SAVE_ITEM(FlareReady), SAVE_ITEM(ViewChosen),
+	// market.inl, SAVE_MARKET of them: a save from before the market ends above and starts one afresh
+	SAVE_ITEM(Shares), SAVE_ITEM(MarketLive), SAVE_ITEM(MarketState), SAVE_ITEM(MarketNext), SAVE_ITEM(MarketDay), SAVE_ITEM(ShockAt),
+	SAVE_ITEM(MarketTicks), SAVE_ITEM(Shock), SAVE_ITEM(MarketProfit), SAVE_ITEM(MarketNews), SAVE_ITEM(PriceHistory), SAVE_ITEM(HistoryCount),
 };
+enum { SAVE_MARKET = 12, SAVE_COUNT = sizeof(SaveItems) / sizeof(SaveItems[0]) };
 
 bool Save(FileClass & file)
 {
@@ -59,6 +63,7 @@ static void Loaded(void)
 	ToggleSynced = false;
 	NextShot = NextGrenade = 0;
 	NextRideShot[0] = NextRideShot[1] = 0;
+	Barrage_Reset();
 	LastHp = Hero != NULL ? Hero->Strength : 0;
 	CameraAt = LastCamera = LastBody = 0;
 	ClockTick = 0;
@@ -70,8 +75,9 @@ bool Load(FileClass & file)
 	long head[3] = {0, 0, 0};
 	Enabled = false;
 	if (file.Read(head, sizeof(head)) != sizeof(head) || head[0] != SAVE_MAGIC) return true;	// a save without the mod's state
-	if (head[1] != SAVE_VERSION || head[2] != (long)(sizeof(SaveItems) / sizeof(SaveItems[0]))) return true;
-	for (int i = 0; i < (int)(sizeof(SaveItems) / sizeof(SaveItems[0])); i++) {
+	if (head[1] != SAVE_VERSION || (head[2] != SAVE_COUNT && head[2] != SAVE_COUNT - SAVE_MARKET)) return true;
+	Market_Reset();
+	for (int i = 0; i < head[2]; i++) {
 		SaveItem const & s = SaveItems[i];
 		int size = 0;
 		if (file.Read(&size, sizeof(size)) != sizeof(size) || size != s.Size) { Enabled = false; return true; }

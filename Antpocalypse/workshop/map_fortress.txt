@@ -1,0 +1,17 @@
+EA has not endorsed and does not support this product.
+
+The second map for Antpocalypse: Endless Survival. One cliff line, one gate, and every ant on the wrong side of it.
+
+Your base stands on high ground across the top third of the map. A cliff runs from one edge to the other, and the only way through is a gate four cells wide. Ants come from the west, south and east and have to funnel into it. Breaches open in front of the gate, and Burrow Queens surface there too. Fire Ants still shoot at your aircraft, and everything worth taking (outposts, the ruined base, side objectives) lies outside.
+
+[b]Needs the Antpocalypse mod, version 1.5 or later: https://steamcommunity.com/sharedfiles/filedetails/?id=3848962834[/b]
+Without the mod it is an ordinary two-player map. The same mod runs both maps. The first one: https://steamcommunity.com/sharedfiles/filedetails/?id=3848960047
+
+[list]
+[*]126x126, temperate, solo or two-player LAN co-op (experimental)
+[*]You start with the usual base, plus walls and guns at the gate
+[*]In co-op both players share the high ground and the gate
+[*]Five ore mines behind the cliffs, seven outside
+[/list]
+
+Feedback and bug reports: https://discord.gg/URsQvAdYRN

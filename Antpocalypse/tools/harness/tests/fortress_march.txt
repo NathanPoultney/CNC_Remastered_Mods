@@ -1,0 +1,9 @@
+# args: --frames 2800 @fortress
+# From every spawn point round the gate and into the base.
+1 god 1
+2 gunsoff
+5 antsatspawns 16
+300 gatelog
+1500 gatelog
+2200 expect_inside 10
+2700 expect_yard 0 1

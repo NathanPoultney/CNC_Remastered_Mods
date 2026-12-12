@@ -1,0 +1,7 @@
+# args: --frames 900 @fortress
+# Side missions lie below the cliffs and leave the home fields alone.
+1 god 1
+10 noxp 1
+20 mission 1
+25 expect_mission 1 1
+30 expect_fields 0 66

@@ -106,9 +106,9 @@ def check_cells(r, m, raw_types, raw_icons, tiles, model):
     r.check(len(where) == len(set(where)), "no two terrain objects share a cell")
 
 
-def check_waypoints(r, m, tiles):
-    want = {k for g in GROUPS.values() for k in g}
-    r.check(set(m.waypoints) == want, f"waypoints are exactly 0-1, 26-41, 42-57, 58-65")
+def check_waypoints(r, m, tiles, fortress=False):
+    want = {k for g in GROUPS.values() for k in g} | ({66, 67, 68} if fortress else set())
+    r.check(set(m.waypoints) == want, f"waypoints are exactly 0-1, 26-41, 42-57, 58-65{', 66-68' if fortress else ''}")
     r.check(len(set(m.waypoints.values())) == len(m.waypoints), "waypoints are all distinct")
     trees = {k for c, n in m.terrain.items() for k in occupied(n, c)}
     ground = {c for c in range(codec.CELLS) if m.inside(c)
@@ -129,7 +129,7 @@ def check_waypoints(r, m, tiles):
     close = [k for k in GROUPS["objectives"] if min(
         dist(m.waypoints[k], m.waypoints[s]) for s in (0, 1)) < 21]
     r.check(not close, f"objectives are 21+ cells from both starts {close or ''}")
-    for s in (0, 1):
+    for s in () if fortress else (0, 1):
         n = sum(dist(m.waypoints[k], m.waypoints[s]) <= 25 for k in GROUPS["breaches"])
         r.check(n >= 4, f"start {s}: {n} breach sites within 25 cells")
     return ground, trees
@@ -177,7 +177,34 @@ def check_sidecars(r, path, m):
             ".json sidecar matches the map")
 
 
-def validate(path, tiles, model):
+def check_fortress(r, m, tiles, ground):
+    """The cliff line is sealed, diagonals included, except for a gate four cells wide."""
+    from generate_fortress import north_side
+    left, right = m.waypoints[66], m.waypoints[67]
+    gate = range(left, right + 1)
+    r.check(left // 128 == right // 128 and len(gate) == 4 and set(gate) <= ground, f"gate is {len(gate)} open cells in one row")
+    # walls and trees can go, so they do not count as part of the seal
+    solid = {c for c in range(codec.CELLS) if m.inside(c) and tiles.land(m.types[c], m.icons[c]) in DRIVABLE}
+    inside = north_side(solid, m.waypoints[0], left, right)
+    r.check(m.waypoints[1] in inside, "both starts are on the same side of the cliffs")
+    out = [k for n in ("spawns", "objectives", "breaches") for k in GROUPS[n] if m.waypoints[k] in inside]
+    r.check(not out, f"no spawn, site or breach behind the cliffs {out or ''}")
+    r.check(not any(c // 128 > left // 128 + 6 for c in inside), "nothing gets past the cliffs except through the gate")
+    r.check(len(inside) <= 126 * 126 / 3 + 200, f"fortress is {len(inside) / 126 / 126:.0%} of the map")
+    far = [k for k in GROUPS["breaches"] if dist(m.waypoints[k], left) > 25]
+    r.check(not far, f"breaches come up within 25 cells of the gate {far or ''}")
+    mines = [c for c, n in m.terrain.items() if n == "MINE"]
+    home = [c for c in mines if c in inside]
+    r.check(len(home) >= 4, f"{len(home)} ore mines behind the cliffs, {len(mines) - len(home)} outside")
+    for s in (0, 1):
+        x, y = m.waypoints[s] % 128, m.waypoints[s] // 128
+        free = {c for c in inside if tiles.land(m.types[c], m.icons[c]) in BUILDABLE and m.overlay[c] == codec.NO_OVERLAY} & ground
+        r.check(rect_cells(x - 6, y - 6, 13, 13) <= free, f"start {s}: 13x13 around it is free")
+        plot = rect_cells(x - 11, y - 8, 25, 21)
+        r.check(len(plot & free) >= 0.97 * len(plot), f"start {s}: {len(plot & free) / len(plot):.0%} of the starting base's plot is free")
+
+
+def validate(path, tiles, model, fortress=False):
     path = Path(path)
     r = Report()
     data = path.read_bytes()
@@ -191,7 +218,10 @@ def validate(path, tiles, model):
         if raw_types[c] != codec.NO_TEMPLATE and not tiles.valid(raw_types[c], raw_icons[c]):
             m.types[c], m.icons[c] = codec.NO_TEMPLATE, 0
     check_cells(r, m, raw_types, raw_icons, tiles, model)
-    _, trees = check_waypoints(r, m, tiles)
-    check_bases(r, m, tiles, trees)
+    ground, trees = check_waypoints(r, m, tiles, fortress)
+    if fortress:
+        check_fortress(r, m, tiles, ground)
+    else:
+        check_bases(r, m, tiles, trees)
     check_sidecars(r, path, m)
     return r, m

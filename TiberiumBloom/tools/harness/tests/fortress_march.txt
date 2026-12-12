@@ -1,0 +1,41 @@
+# args: --frames 1800 @fortress
+# Visceroids from every blossom tree walk round the cliffs and in by the gate. The Commando is kept away, or he shoots them.
+1 god 1
+10 gunsoff
+10 noxp 1
+20 vicesattrees
+60 gunsoff
+120 gunsoff
+180 gunsoff
+240 gunsoff
+300 gunsoff
+360 gunsoff
+420 gunsoff
+480 gunsoff
+540 gunsoff
+600 gunsoff
+660 gunsoff
+720 gunsoff
+780 gunsoff
+840 gunsoff
+900 gunsoff
+960 gunsoff
+1020 gunsoff
+1080 gunsoff
+1140 gunsoff
+1200 gunsoff
+1260 gunsoff
+1320 gunsoff
+1380 gunsoff
+1440 gunsoff
+1500 gunsoff
+1560 gunsoff
+1620 gunsoff
+1680 gunsoff
+1740 gunsoff
+601 expect_vices_in 0
+901 expect_vices_in 0
+1201 expect_vices_in 0
+1501 expect_vices_in 0
+1790 expect_vices_in 11
+1790 expect_yard 1

@@ -1,0 +1,8 @@
+# args: @map=Mercenary --ai 1 --frames 150
+# Killed while his own side is after him, he comes back on speaking terms with them instead of into their guns.
+4 side 2
+6 set_standing 10
+8 expect_standing 0 1
+10 kill_hero
+80 expect_alive 1
+82 expect_standing 40 0

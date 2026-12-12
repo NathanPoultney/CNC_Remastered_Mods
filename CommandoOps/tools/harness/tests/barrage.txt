@@ -1,0 +1,16 @@
+# args: @map=Mercenary --ai 1 --frames 330
+# The Orca's right mouse button: one press sends six rockets round the cursor, then nothing for eight seconds (120
+# frames) however long it is held, then six more.
+4 side 1
+5 teleport 26 113
+6 use
+60 expect_riding 1
+61 aim 1200 -600
+70 keys 64
+71 keys 0
+90 expect_barrage 6 192
+100 keys 64
+180 expect_barrage 0 0
+186 expect_barrage 0 0
+215 expect_barrage 6 192
+216 keys 0

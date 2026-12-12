@@ -1,0 +1,49 @@
+EA has not endorsed and does not support this product.
+
+A singleplayer action RPG inside Tiberian Dawn. You don't command an army. You are the Commando, for hire.
+
+Pick GDI or Nod, arrive with a pistol and $2000, and hunt down the seven officers and the general on the other side. Move with W A S D, aim with the mouse, take contracts, buy guns, steal tanks and call in air strikes, while the two armies fight their war around you.
+{MAP}
+[h1]What you get[/h1]
+[list]
+[*]Direct control: run, go prone, aim and shoot with the mouse, throw grenades
+[*]A 128x128 map, four times the size of the largest normal one, with two bases, villages, outposts, a river and three bridges
+[*]Six guns, from a pistol to a rocket launcher, with their own range, rate and accuracy
+[*]Tanks, buggies and helicopters to buy, or hijack from the enemy
+[*]Contracts, informants, bounties and a most wanted target every few minutes
+[*]Artillery, napalm, carpet bombing, supply drops, and the ion cannon or a nuke
+[*]An Orca that fires barrages of six rockets
+[*]An optional stock market you can trade on from anywhere: five companies whose prices follow the war, with rumours, crashes and booms
+[*]Standing with your side: shoot your own and the shops close, then the guns turn on you
+[*]Guard towers, turrets, obelisks and SAM sites you can man yourself
+[*]A war that goes on without you: patrols, skirmishes, and places that fall and are retaken
+[*]Enemies that take cover, close in and call for help
+[*]Saved games keep the whole war
+[/list]
+
+[h1]How to play[/h1]
+[olist]
+[*]Subscribe to this mod and to its map.
+[*]In Tiberian Dawn, open Options, then Mods. Turn Mercenary: Playground of Tiberium on and restart the game. Turn off other Tiberian Dawn code mods: only one can run at a time.
+[*]Use windowed or borderless mode. The crosshair, menus and panels need it.
+[*]Start a Skirmish on the Mercenary: Playground of Tiberium map with one AI opponent.
+[/olist]
+[b]Turn this mod off to play anything else.[/b] It makes bigger maps possible, and while it is on the normal Tiberian Dawn maps and campaign don't load properly.
+
+[h1]Controls[/h1]
+[list]
+[*]W A S D: move or drive. Shift: run. C: go prone
+[*]Left mouse: fire. Right mouse or G: grenade, or a vehicle's second weapon
+[*]Stock Market button on the left: open or shut the market
+[*]1-6 and Q: pick a gun
+[*]E: shops, informants, vehicles, defences
+[*]T, then left click: call in air support
+[*]H: the hit list. F: flares, in a helicopter
+[*]F5: camera. F6: sight. F7 or Esc: hand the mouse back to the game
+[/list]
+
+[h1]Feedback and source[/h1]
+Feedback and bug reports: https://discord.gg/URsQvAdYRN
+Source code (GPL version 3 with EA's additional terms): https://github.com/NathanPoultney/CNC_Remastered_Mods
+
+An unofficial, free fan-made mod for Tiberian Dawn in the Command & Conquer Remastered Collection.

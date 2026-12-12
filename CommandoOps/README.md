@@ -34,8 +34,9 @@ new every match. Kill all of them to win.
 | Key | What it does |
 |---|---|
 | E | Use what is next to you: a vehicle, a defence to man, a shop, an informant. In a vehicle or a defence: get out (a helicopter lands first). |
+| Right mouse button or G | In an Orca: a barrage of six rockets round the cursor, each as strong as a normal one. Ready again after eight seconds. |
 | F | In a helicopter: flares. For three seconds every homing missile after it chases the flares instead; then twelve seconds to reload. |
-| E, then W A S D | Next to an enemy vehicle: hijack it. Press the three keys it asks for, each within about a second. A wrong or slow key and the driver throws you off (hurt) and turns on you. |
+| E, then W A S D | Next to an enemy vehicle: hijack it. Press the three keys it asks for, each within about three seconds. A wrong or slow key and the driver throws you off (hurt) and turns on you. |
 | T | Ready the next air support in stock (again for the next kind); the next left click calls it in there. |
 | H | The hit list: every enemy officer, dead or alive, where the known ones are, and how far. Pick one to mark him on the radar. |
 | 1-8 or a click | Pick a row in an open menu. E or Esc closes it. |
@@ -63,9 +64,9 @@ the places on the map. Kill him within three minutes for $4000-6000; the contrac
 game speed.
 
 **Standing.** Your side's opinion of you starts at 60 of 100. Enemies killed, contracts done and officers dead raise
-it; killing your own side's troops (-6) or buildings (-15) and civilians (-3) lowers it. Below 60 your side's shops
+it; killing your own side's troops (-3) or buildings (-8) and civilians (-2) lowers it. Below 60 it comes back by itself, a point every 20 seconds. Below 60 your side's shops
 charge 25% more, below 40 50% more. Below 20 your side turns hostile: its troops shoot at you and its shops are shut
-(hospitals still treat you). Get back to 40 (bribe an informant) and they take you back. Using your own side's
+(hospitals still treat you). Get back to 40 (bribe an informant) and they take you back; so does dying, once you come back in their base. Using your own side's
 vehicles costs nothing.
 
 **The enemy reacts.** Gunfire, grenades and explosions are heard: enemies within earshot take cover behind walls,
@@ -78,12 +79,24 @@ most once a minute).
 **The end.** When the last officer dies a victory screen shows your kills, officers, contracts, money earned, time and
 standing. Keep playing, or end the match as a win.
 
+**Stock market.** The small Stock Market button above the stats panel opens the market, as in Tiberium Bloom, wherever the Commando
+is; click the panel's heading to shrink it again. The fight goes on while it is open. Press it with the mouse: no firing over the panel.
+
+- Five companies. Buy and sell in lots of 10 shares, at most 100 of one company, 2% a trade. SELL ALL sells every share of one.
+- Every 3 seconds each price moves partly at random and partly toward what the company is worth now: Verdant follows the
+  Tiberium on the map, Cinder your kills, BioShield the number of wounded soldiers, Meridian the buildings you have
+  destroyed, and Blossom Futures the officers killed, with wild swings. All rise a little with each officer killed.
+- A rumour comes 20 seconds before each crash (-45%) or boom (+60%).
+- Every 4 minutes a market day ends: Verdant pays $15 and Meridian $10 a share. The Day column is the change since then.
+- VIEW GRAPH shows the last six minutes of prices. Trading never changes the rest of the match. Saves keep your shares,
+  and the victory screen shows the profit or loss.
+
 **Saves** keep the whole war: side, officers, contracts, standing, the most wanted, stock and money.
 
-Vehicles: own, allied and civilian ones are entered with E; enemy ones are hijacked. W A S D drives in screen
+Vehicles: own, allied and civilian ones are entered with E; enemy ones are hijacked. A tank's turret follows the cursor. W A S D drives in screen
 directions; the mouse aims the gun (left button the main weapon, right button or G the second one), with each
 weapon's own range, rate, accuracy and sound, while driving too. Each moves at its own speed from the original game (`RideSpeed`, percent) and Shift does nothing. Machine guns show
-a tracer. Tanks run soldiers over. Helicopters climb when entered, turn smoothly to face the cursor, fly over everything,
+a tracer. Tanks run soldiers over. Helicopters climb when entered, turn smoothly to face the cursor, fly over everything, fire right where the cursor is out to 12 cells,
 see further, and land with E. If the ride is destroyed the Commando crawls out hurt. A vehicle that hits the Commando
 knocks him aside instead of squashing him.
 
@@ -136,7 +149,8 @@ your standing with your side.
 The hotbar along the bottom shows the weapon and its reload, grenades left (4, refilled when the Commando comes back)
 and cash. Every enemy killed pays a $100 bounty.
 
-Accuracy falls off with distance: the pistol hits 97% out to the usual infantry range of two cells, down to 70% at its
+A crosshair anywhere on an enemy's picture, head included, aims at him. A hit always does its full damage, however fast he is
+walking, and a miss flies past him. Accuracy falls off with distance: the pistol hits 97% out to the usual infantry range of two cells, down to 70% at its
 full range of nine. Sniper rifles barely fall off, machine guns most. Firing on the move costs 10%. Enemy fire at the
 Commando follows the same rules. Every ranged enemy reaches further than in the original game: infantry 3.5 times (flamethrowers and chem troopers keep their own reach),
 vehicles twice and buildings 1.5 times. Enemies only fire with a clear line of sight. The Commando has 200 health (`Health`), takes 35% damage, gets back

@@ -1,4 +1,4 @@
-"""python tools/mapgen/build.py: generate, write and validate the Antpocalypse map."""
+"""python tools/mapgen/build.py [--fortress]: generate, write and validate an Antpocalypse map."""
 import argparse
 import json
 import sys
@@ -19,13 +19,13 @@ PROJECT = Path(__file__).resolve().parents[2]
 CORE_MAP = "SCA01EA"
 
 
-def make_ini(g):
+def make_ini(g, title, fortress):
     ini = codec.Ini()
-    ini.add("Basic", [("Name", "Antpocalypse"), ("Intro", "<none>"), ("Brief", "<none>"),
+    ini.add("Basic", [("Name", title), ("Intro", "<none>"), ("Brief", "<none>"),
                       ("Win", "<none>"), ("Lose", "<none>"), ("Action", "<none>"),
                       ("Player", "Greece"), ("Theme", "No theme"), ("CarryOverMoney", "0"),
                       ("NewINIFormat", "3"), ("Official", "no")])   # the stock editor refuses 0 and 1 as booleans
-    ini.add("Antpocalypse", [("Version", "1")])
+    ini.add("Antpocalypse", [("Version", "1")] + ([("Layout", "Fortress")] if fortress else []))
     ini.add("Map", [("Theater", "TEMPERATE"), ("X", 1), ("Y", 1), ("Width", 126), ("Height", 126)])
     ini.add("Waypoints", sorted(g.waypoints.items()))
     _, lines = codec.pack(codec.encode_map(g.world.types, g.world.icons))
@@ -38,10 +38,10 @@ def make_ini(g):
     return ini
 
 
-def write(g, renderer, out, name):
+def write(g, renderer, out, name, title, fortress):
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{name}.mpr"
-    path.write_bytes(make_ini(g).text().encode("latin1"))
+    path.write_bytes(make_ini(g, title, fortress).text().encode("latin1"))
     img = renderer.image(g.world.types, g.world.icons, g.overlay)
     render.save_tga(path.with_suffix(".tga"), render.crop(img, 1, 1, 126, 126))
     path.with_suffix(".json").write_text(json.dumps(
@@ -63,11 +63,18 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--install", type=Path, default=DEFAULT_INSTALL, help="game folder (read-only)")
     ap.add_argument("--out", type=Path, default=PROJECT / "build" / "map")
-    ap.add_argument("--name", default="Antpocalypse")
+    ap.add_argument("--fortress", action="store_true", help="the second map: one gate in a cliff line")
+    ap.add_argument("--name")
     ap.add_argument("--seed", type=int, default=layout.DEFAULT_SEED)
     ap.add_argument("--validate-only", action="store_true", help="check the existing file")
     ap.add_argument("--quiet", action="store_true", help="only print failures and the verdict")
     args = ap.parse_args()
+    title = "Antpocalypse Fortress" if args.fortress else "Antpocalypse"
+    args.name = args.name or title.replace(" ", "")
+    if args.fortress:
+        import generate
+        import layout_fortress
+        generate.layout = validate.layout = layout_fortress
     log = (lambda *_: None) if args.quiet else print
 
     install = Install(args.install)
@@ -82,10 +89,11 @@ def main():
     path = args.out / f"{args.name}.mpr"
     notes = None
     if not args.validate_only:
-        g = Generator(tiles, model, core, args.seed, log).build()
-        path = write(g, renderer, args.out, args.name)
+        from generate_fortress import FortressGenerator
+        g = (FortressGenerator if args.fortress else Generator)(tiles, model, core, args.seed, log).build()
+        path = write(g, renderer, args.out, args.name, title, args.fortress)
         notes = g.notes
-    report, m = validate.validate(path, tiles, model)
+    report, m = validate.validate(path, tiles, model, args.fortress)
     write_render(path.with_suffix(".png"), m, renderer)
     lines = [f"seed {args.seed}" if notes is not None else "validate only"]
     lines += report.lines

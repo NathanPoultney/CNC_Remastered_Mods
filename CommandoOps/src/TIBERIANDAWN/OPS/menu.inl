@@ -205,7 +205,7 @@ static void Build_Menu(void)
 			char text[72];
 			sprintf(text, "Kills: %d   officers: %d   contracts: %d", Kills, OfficersDead, ContractsDone);
 			Add_Row(text, 0, ACT_NONE, 0, false);
-			sprintf(text, "Earned: $%d   cash now: $%d", Earned, p != NULL ? (int)p->Available_Money() : 0);
+			sprintf(text, "Earned: $%d   cash now: $%d   stock market: %s$%d", Earned, p != NULL ? (int)p->Available_Money() : 0, MarketProfit < 0 ? "-" : "", abs(MarketProfit));
 			Add_Row(text, 0, ACT_NONE, 0, false);
 			sprintf(text, "Time: %ld:%02ld   standing: %d (%s)", secs / 60, secs % 60, Standing, Standing_Word());
 			Add_Row(text, 0, ACT_NONE, 0, false);
@@ -420,6 +420,12 @@ static void Hud_World(OpsView & v, HouseClass * player)
 		long wait = NextRideShot[0] - Frame;
 		int rof = w != WEAPON_NONE ? max(4, (int)Weapons[w].ROF) : 1;
 		v.Reload = wait > 0 ? (int)min(100L, wait * 100 / rof) : 0;
+		if (Has_Barrage(ride)) {
+			long left = max(0L, BarrageReady - Clock), all = BARRAGE_RELOAD * Second;
+			strcpy(v.Alt, "Rocket barrage");
+			v.AltWait = (int)((left + Second - 1) / Second);
+			v.AltReload = (int)min(100L, left * 100 / all);
+		}
 	}
 	if (MenuOpen != MENU_NONE) {
 		v.MenuCount = RowCount;
@@ -440,11 +446,11 @@ static void Hud_World(OpsView & v, HouseClass * player)
 		TechnoClass * body = Body();
 		v.Heading = Is_Flyer(body) ? (int)((AircraftClass *)body)->SecondaryFacing.Current() : (int)body->PrimaryFacing.Current();
 		COORDINATE look;
-		if (Aim_Point(look) && Distance(from, look) > 0x0020) v.Heading = Direction256(from, look);	// the way the cursor points
+		if (Aim_Point(look) && Distance(from, look) > 0x0020) v.Heading = True_Dir(from, look);	// the way the cursor points
 		auto mark = [&](COORDINATE at, int kind, char const * label) {
 			if (at == 0 || v.MarkerCount >= OPS_MARKERS) return;
 			OpsMarker & m = v.Markers[v.MarkerCount++];
-			m.Dir = Direction256(from, at);
+			m.Dir = True_Dir(from, at);
 			m.Cells = Distance(from, at) / 256;
 			m.Kind = kind;
 			strncpy(m.Label, label, sizeof(m.Label) - 1);
@@ -546,6 +552,7 @@ static void Reset_World(void)
 	SlowCalls = 0;
 	RideTarget = TARGET_NONE;
 	HijackOf = TARGET_NONE;
+	Market_Reset();
 	NextRideShot[0] = NextRideShot[1] = 0;
 	NextRunOver = 0;
 	Landing = false;
