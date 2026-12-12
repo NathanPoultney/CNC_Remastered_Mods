@@ -63,9 +63,9 @@ the places on the map. Kill him within three minutes for $4000-6000; the contrac
 game speed.
 
 **Standing.** Your side's opinion of you starts at 60 of 100. Enemies killed, contracts done and officers dead raise
-it; killing your own side's troops (-6) or buildings (-15) and civilians (-3) lowers it. Below 60 your side's shops
+it; killing your own side's troops (-3) or buildings (-8) and civilians (-2) lowers it. Below 60 it comes back by itself, a point every 20 seconds. Below 60 your side's shops
 charge 25% more, below 40 50% more. Below 20 your side turns hostile: its troops shoot at you and its shops are shut
-(hospitals still treat you). Get back to 40 (bribe an informant) and they take you back. Using your own side's
+(hospitals still treat you). Get back to 40 (bribe an informant) and they take you back; so does dying, once you come back in their base. Using your own side's
 vehicles costs nothing.
 
 **The enemy reacts.** Gunfire, grenades and explosions are heard: enemies within earshot take cover behind walls,

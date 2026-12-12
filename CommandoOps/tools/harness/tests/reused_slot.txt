@@ -1,0 +1,9 @@
+# args: @map=Mercenary --ai 1 --frames 400
+# An enemy who was hunting the Commando dies and one of the Commando's own side takes his place in the game's lists:
+# the new man must not inherit the hunt.
+4 side 2
+10 swap_alerted
+15 expect_no_traitors
+160 expect_no_traitors
+200 expect_no_traitors
+390 expect_no_traitors

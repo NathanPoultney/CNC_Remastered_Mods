@@ -1,10 +1,13 @@
 # args: @map=Mercenary --ai 1 --frames 60
-# Killing your own side costs standing and raises prices; enough of it and your side turns on you; making peace undoes it.
+# Killing your own side costs standing and raises prices; a few accidents are forgiven, but enough of it and your side
+# turns on you; making peace undoes it.
 4 side 1
 5 expect_standing 60 0
 6 friendly_fire 3 0
-8 expect_standing 40 0
-9 friendly_fire 0 2
-11 expect_standing 0 1
-12 set_standing 45
-14 expect_standing 40 0
+8 expect_standing 50 0
+9 friendly_fire 4 2
+11 expect_standing 20 0
+12 friendly_fire 5 0
+14 expect_standing 0 1
+15 set_standing 45
+17 expect_standing 40 0

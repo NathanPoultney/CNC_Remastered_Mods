@@ -96,6 +96,7 @@ static void Noise(COORDINATE at, int cells);	// react.inl: loud things draw the 
 static void Gun_Noise(COORDINATE at, int cells);
 static void React_Start(void);					// react.inl: standing and the most wanted, at the side choice
 static void Change_Standing(int by);
+static void Forgive(HouseClass * p);
 static long RespawnAt;
 static int LastHp;								// health last frame: hurt since stops the healing a while
 static long HurtAt = -1000;
@@ -1418,7 +1419,7 @@ void AI(void)
 
 	if (!Hero_Alive()) {
 		if (RespawnAt == 0) { RespawnAt = Frame + 3 * Second; Tell("The Commando is down. Back in 3 seconds.", 3); }
-		else if (Frame >= RespawnAt) { RespawnAt = 0; Spawn_Hero(player); }
+		else if (Frame >= RespawnAt) { RespawnAt = 0; Forgive(player); Spawn_Hero(player); }
 		Hud_Send(player);
 		return;
 	}
@@ -1913,6 +1914,27 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		_snprintf(out, size, "standing=%d outcast=%d enemies=%d price1000=%d", Standing, Outcast, foe, Price(1000));
 		return Standing >= a && Outcast == (b != 0) && foe == (b != 0);
 	}
+	if (!strcmp(cmd, "swap_alerted")) {			// swap_alerted: an enemy hears him, dies, and a friend is made in the same slot
+		if (!Hero_Alive() || Side == HOUSE_NONE) return 0;
+		CELL near_by = Near(Coord_Cell(Hero->Center_Coord()), 3);
+		TechnoClass * foe = Put(Foe, "E1", near_by, MISSION_GUARD);
+		if (foe == NULL) return 0;
+		TARGET slot = foe->As_Target();
+		Alert_One((FootClass *)foe, Hero->Center_Coord(), Hero->As_Target());
+		delete (InfantryClass *)foe;
+		TechnoClass * mate = Put(Side, "E1", near_by, MISSION_GUARD);
+		_snprintf(out, size, "same slot=%d", mate != NULL && mate->As_Target() == slot);
+		return mate != NULL && mate->As_Target() == slot;
+	}
+	if (!strcmp(cmd, "expect_no_traitors")) {	// nobody of his own side is out to get him
+		TARGET body = Hero_Alive() ? Body()->As_Target() : TARGET_NONE;
+		int n = 0;
+		for (int i = 0; i < Infantry.Count(); i++) if (Infantry.Ptr(i)->House->Class->House == Side && body != TARGET_NONE && Infantry.Ptr(i)->TarCom == body) n++;
+		for (int i = 0; i < Units.Count(); i++) if (Units.Ptr(i)->House->Class->House == Side && body != TARGET_NONE && Units.Ptr(i)->TarCom == body) n++;
+		_snprintf(out, size, "traitors=%d alive=%d standing=%d", n, Hero_Alive(), Standing);
+		return n == 0;
+	}
+	if (!strcmp(cmd, "kill_hero")) { if (!Hero_Alive()) return 0; int d = 9999; Hero->Take_Damage(d, 0, WARHEAD_HE, NULL); return !Hero_Alive(); }
 	if (!strcmp(cmd, "set_standing")) { Standing = a; return 1; }
 	if (!strcmp(cmd, "wanted_now")) { NextWanted = Clock; return 1; }
 	if (!strcmp(cmd, "kill_wanted")) { TechnoClass * t = Alive(Wanted.Who); if (!t) return 0; int d = 10000; t->Take_Damage(d, 0, WARHEAD_HE, Hero); return 1; }
