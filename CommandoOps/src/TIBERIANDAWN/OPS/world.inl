@@ -112,7 +112,15 @@ static TechnoClass * Put(HousesType house, char const * name, CELL cell, Mission
 	if (at != AIRCRAFT_NONE && it == INFANTRY_NONE && ut == UNIT_NONE) {
 		((AircraftClass *)t)->Altitude = 0;				// parked on the ground, waiting for a pilot
 		mission = MISSION_SLEEP;
-		if (!t->Unlimbo(Cell_Coord(cell), DIR_N)) { delete t; return NULL; }
+		// The spot itself if it is free, otherwise the closest free one: the Commando may be standing on it.
+		bool down = false;
+		for (int r = 0; r <= 4 && !down; r++) for (int dy = -r; dy <= r && !down; dy++) for (int dx = -r; dx <= r && !down; dx++) {
+			if (max(abs(dx), abs(dy)) != r) continue;
+			int x = Cell_X(cell) + dx, y = Cell_Y(cell) + dy;
+			if (x < Map.MapCellX || y < Map.MapCellY || x >= Map.MapCellX + Map.MapCellWidth || y >= Map.MapCellY + Map.MapCellHeight) continue;
+			down = t->Unlimbo(Cell_Coord(XY_Cell(x, y)), DIR_N);
+		}
+		if (!down) { delete t; return NULL; }
 	} else if (!Scan_Place_Object(t, cell)) { delete t; return NULL; }
 	t->Assign_Mission(mission);
 	t->Commence();

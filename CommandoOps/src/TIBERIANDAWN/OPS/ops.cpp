@@ -2064,6 +2064,11 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		_snprintf(out, size, "%s %s", name, t ? "placed" : "failed");
 		return t != NULL;
 	}
+	if (!strcmp(cmd, "clear_rides")) {		// nothing parked anywhere to get into
+		for (int i = Units.Count() - 1; i >= 0; i--) if (Can_Ride(Units.Ptr(i))) delete Units.Ptr(i);
+		for (int i = Aircraft.Count() - 1; i >= 0; i--) if (Can_Ride(Aircraft.Ptr(i))) delete Aircraft.Ptr(i);
+		return 1;
+	}
 	if (!strcmp(cmd, "expect_riding")) { TechnoClass * v = Riding(); _snprintf(out, size, "riding=%s alt=%d", v ? Name_Of(v) : "-", Altitude_Of(v)); return (v != NULL) == (a != 0); }
 	if (!strcmp(cmd, "expect_altitude")) { TechnoClass * v = Riding(); int alt = Altitude_Of(v); _snprintf(out, size, "alt=%d", alt); return alt >= a; }
 	if (!strcmp(cmd, "body")) { TechnoClass * v = Hero_Alive() ? Body() : NULL; if (!v) return 0; COORDINATE c = v->Coord; _snprintf(out, size, "x=%d y=%d cell=%d,%d hp=%d", Coord_X(c), Coord_Y(c), Cell_X(Coord_Cell(c)), Cell_Y(Coord_Cell(c)), (int)v->Strength); return 1; }
