@@ -416,6 +416,12 @@ bool Own_Posture(TechnoClass const * t)
 	return Enabled && t != NULL && t == Hero;
 }
 
+// The turret of the vehicle he drives follows the cursor, not the hull.
+bool Own_Turret(TechnoClass const * t)
+{
+	return Enabled && t != NULL && RideTarget != TARGET_NONE && t->As_Target() == RideTarget;
+}
+
 bool Radar_On(HouseClass const * house)
 {
 	return Enabled && Tune.Radar && house != NULL && house->IsHuman;
@@ -570,6 +576,7 @@ static void Move_Hero(void)
 ** when the game misses a click (the cursor over its top bar, say).
 */
 static int AnchorPX, AnchorPY;		// the cursor pixel of the latest click
+static int ScalePX, ScalePY, ScaleRX, ScaleRY;	// the click the scale is measured from, the same way
 static int OddK16;					// the last sample far from the scale in use
 static int AnchorRX, AnchorRY;		// its spot on the map, less the camera centre, leptons
 
@@ -603,8 +610,9 @@ static void View_Learn(int px, int py, COORDINATE world, COORDINATE cam, int wid
 	cam = Shown_Centre(cam, width, height);
 	if (world == 0 || cam == 0) return;
 	int rx = Coord_X(world) - Coord_X(cam), ry = Coord_Y(world) - Coord_Y(cam);
-	if (ViewAnchored) {
-		double dpx = px - AnchorPX, dpy = py - AnchorPY, drx = rx - AnchorRX, dry = ry - AnchorRY;
+	if (!ViewAnchored) { ScalePX = px; ScalePY = py; ScaleRX = rx; ScaleRY = ry; }
+	else {								// measured from a click some way off, however little the cursor moves between clicks
+		double dpx = px - ScalePX, dpy = py - ScalePY, drx = rx - ScaleRX, dry = ry - ScaleRY;
 		double dp = sqrt(dpx * dpx + dpy * dpy), dr = sqrt(drx * drx + dry * dry);
 		// One odd sample (the mouse or the camera moving fast) must not bend the scale: it is eased toward close
 		// samples, and only thrown out for a very different one when two in a row agree (the wheel zoomed).
@@ -617,6 +625,7 @@ static void View_Learn(int px, int py, COORDINATE world, COORDINATE cam, int wid
 				else OddK16 = k16;
 			}
 		}
+		if (dp >= 120) { ScalePX = px; ScalePY = py; ScaleRX = rx; ScaleRY = ry; }
 	}
 	AnchorPX = px; AnchorPY = py; AnchorRX = rx; AnchorRY = ry;
 	ViewAnchored = true;
@@ -641,6 +650,19 @@ static bool Aim_Cursor(COORDINATE & at)
 	return true;
 }
 
+// Along the line from him toward the cursor, taking him to be mid-screen. Only the direction matters, so the point is
+// kept on the map's grid: past it a coordinate wraps round, and a shot south from the lower half went due north.
+static COORDINATE Centre_Line(COORDINATE from, int dx, int dy)
+{
+	double len = sqrt((double)dx * dx + (double)dy * dy), scale = len > 0 ? 8 * 256 / len : 0;
+	double fx = Coord_X(from), fy = Coord_Y(from), top = 0x7FFF;
+	if (dx > 0) scale = min(scale, (top - fx) / dx);
+	if (dx < 0) scale = min(scale, -fx / dx);
+	if (dy > 0) scale = min(scale, (top - fy) / dy);
+	if (dy < 0) scale = min(scale, -fy / dy);
+	return XY_Coord((int)(fx + dx * scale), (int)(fy + dy * scale));
+}
+
 // Where the Commando aims when the game has not reported a click: the spot under the cursor if the mod has learned
 // the view, otherwise along the line from him toward the cursor, taking him to be mid-screen.
 static bool Aim_Point(COORDINATE & at)
@@ -660,7 +682,7 @@ static bool Aim_Point(COORDINATE & at)
 	if (View_Point(Input.CursorX, Input.CursorY, View_Centre(), at, Input.Width, Input.Height)) { AimLearned = true; return true; }
 	int dx = Input.CursorX - Input.Width / 2, dy = Input.CursorY - Input.Height / 2;
 	if (dx == 0 && dy == 0) return false;
-	at = XY_Coord(Coord_X(from) + dx * 16, Coord_Y(from) + dy * 16);		// only the direction matters
+	at = Centre_Line(from, dx, dy);
 	return true;
 #endif
 }
@@ -1506,6 +1528,13 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		_snprintf(out, size, "facing=%d", f);
 		return diff <= b;
 	}
+	if (!strcmp(cmd, "expect_turret")) {		// expect_turret D HULL: the ride's turret faces D within 8, its hull HULL within 8 (-1: any)
+		TechnoClass * v = Alive(RideTarget);
+		if (v == NULL || v->What_Am_I() != RTTI_UNIT) return 0;
+		int t = (int)((UnitClass *)v)->SecondaryFacing.Current(), h = (int)((UnitClass *)v)->PrimaryFacing.Current();
+		_snprintf(out, size, "turret=%d hull=%d", t, h);
+		return abs((int)(signed char)(t - a)) <= 8 && (b < 0 || abs((int)(signed char)(h - b)) <= 8);
+	}
 	if (!strcmp(cmd, "prone")) { Set_Prone(a != 0); _snprintf(out, size, "prone=%d engine=%d", Prone, Hero_Alive() ? (int)Hero->IsProne : -1); return Prone == (a != 0); }	// prone 1/0: lie down, get up
 	if (!strcmp(cmd, "hit_chance")) { int c = Hit_Chance(a * 256); _snprintf(out, size, "chance=%d prone=%d", c, Prone); return c >= b; }	// hit_chance CELLS N: at least N percent
 	if (!strcmp(cmd, "aim")) { TestAimX = a; TestAimY = b; return 1; }
@@ -1913,6 +1942,41 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		bool foe = p != NULL && Side != HOUSE_NONE && !p->Is_Ally(Side);
 		_snprintf(out, size, "standing=%d outcast=%d enemies=%d price1000=%d", Standing, Outcast, foe, Price(1000));
 		return Standing >= a && Outcast == (b != 0) && foe == (b != 0);
+	}
+	if (!strcmp(cmd, "expect_centre_all")) {	// expect_centre_all PIXELS: a cursor that far from mid-screen, in 64 directions, aims that way
+		if (!Hero_Alive()) return 0;
+		COORDINATE from = Hero->Center_Coord();
+		int bad = 0, worst = 0, a_px = a;
+		for (int k = 0; k < 64; k++) {
+			double turn = k * 3.14159265358979 / 32;
+			int dx = (int)(sin(turn) * a_px), dy = (int)(-cos(turn) * a_px);
+			int off = abs((int)(signed char)(Direction256(from, Centre_Line(from, dx, dy)) - Desired_Facing256(0, 0, dx, dy)));
+			if (off > worst) worst = off;
+			if (off > 3) bad++;
+		}
+		_snprintf(out, size, "bad=%d worst=%d of 256", bad, worst);
+		return bad == 0;
+	}
+	if (!strcmp(cmd, "expect_shots_all")) {		// real shots in 32 directions leave him the way he aimed
+		if (!Hero_Alive()) return 0;
+		COORDINATE from = Hero->Center_Coord();
+		int bad = 0, fired = 0, worst = 0;
+		CurGun = GUN_PISTOL;
+		for (int k = 0; k < 32; k++) {
+			double s = sin(k * 3.14159265358979 / 16), c = -cos(k * 3.14159265358979 / 16);
+			COORDINATE at = Centre_Line(from, (int)(s * 900), (int)(c * 900));
+			int before = Bullets.Count();
+			Fire(at);
+			if (Bullets.Count() <= before) continue;
+			BulletClass * b = Bullets.Ptr(Bullets.Count() - 1);
+			fired++;
+			int off = abs((int)(signed char)(b->PrimaryFacing.Current() - Desired_Facing256(0, 0, (int)(s * 900), (int)(c * 900))));
+			if (off > worst) worst = off;
+			if (off > 24) bad++;		// a round at something close by goes to its middle, a little off the line
+			delete b;
+		}
+		_snprintf(out, size, "fired=%d bad=%d worst=%d of 256", fired, bad, worst);
+		return bad == 0 && fired >= 24;
 	}
 	if (!strcmp(cmd, "swap_alerted")) {			// swap_alerted: an enemy hears him, dies, and a friend is made in the same slot
 		if (!Hero_Alive() || Side == HOUSE_NONE) return 0;

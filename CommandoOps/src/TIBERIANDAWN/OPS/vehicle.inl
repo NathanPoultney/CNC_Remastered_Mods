@@ -184,6 +184,22 @@ static bool Face_Cursor(TechnoClass * v)
 	return true;
 }
 
+// The turret swings toward the cursor, whichever way the hull points or drives.
+enum { TURRET_TURN = 32 };			// most it turns a frame, of 256: right round in about half a second
+static void Turret_To_Cursor(TechnoClass * v)
+{
+	COORDINATE look;
+	if (v->What_Am_I() != RTTI_UNIT || !((UnitClass *)v)->Class->IsTurretEquipped || !Aim_Point(look)) return;
+	if (Distance(v->Center_Coord(), look) < 0x0040) return;
+	UnitClass * u = (UnitClass *)v;
+	int now = u->SecondaryFacing.Current();
+	int turn = (signed char)(Direction256(v->Center_Coord(), look) - now);
+	if (turn == 0) return;
+	turn = max(-(int)TURRET_TURN, min((int)TURRET_TURN, turn));
+	u->SecondaryFacing.Set((DirType)((now + turn) & 0xFF));
+	u->Mark(MARK_CHANGE);
+}
+
 // How quickly a ride gets up to speed, in percent of the gap a frame: tracks are heavy, wheels light, aircraft drift.
 static int Ride_Accel(TechnoClass * v)
 {
@@ -258,6 +274,7 @@ static void Drive(TechnoClass * v)
 	} else if (fly) {
 		Face_Cursor(v);
 	}
+	Turret_To_Cursor(v);
 	FootClass * f = (FootClass *)v;
 	f->Assign_Target(TARGET_NONE);
 	f->Assign_Destination(TARGET_NONE);

@@ -80,7 +80,7 @@ standing. Keep playing, or end the match as a win.
 
 **Saves** keep the whole war: side, officers, contracts, standing, the most wanted, stock and money.
 
-Vehicles: own, allied and civilian ones are entered with E; enemy ones are hijacked. W A S D drives in screen
+Vehicles: own, allied and civilian ones are entered with E; enemy ones are hijacked. A tank's turret follows the cursor. W A S D drives in screen
 directions; the mouse aims the gun (left button the main weapon, right button or G the second one), with each
 weapon's own range, rate, accuracy and sound, while driving too. Each moves at its own speed from the original game (`RideSpeed`, percent) and Shift does nothing. Machine guns show
 a tracer. Tanks run soldiers over. Helicopters climb when entered, turn smoothly to face the cursor, fly over everything,

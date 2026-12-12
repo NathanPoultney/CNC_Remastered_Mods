@@ -1,0 +1,19 @@
+# args: @map=Mercenary --ai 1 --frames 80
+# Aiming keeps its direction everywhere on the big map, however far the cursor is from mid-screen (a 4K window is over
+# 1900 pixels from middle to side). Past the middle of the map a stretched line used to wrap round and fire north.
+4 side 1
+5 teleport 20 20
+6 expect_centre_all 1900
+7 teleport 60 64
+8 expect_centre_all 1900
+9 expect_centre_all 100
+10 teleport 60 96
+11 expect_centre_all 1900
+12 expect_shots_all
+20 teleport 100 64
+21 expect_centre_all 1900
+22 expect_shots_all
+30 teleport 120 120
+31 expect_centre_all 1900
+40 teleport 4 122
+41 expect_centre_all 1900

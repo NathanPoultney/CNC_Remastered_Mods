@@ -1,0 +1,21 @@
+# args: @map=Mercenary --ai 1 --frames 120
+# A tank's turret follows the cursor without a shot being fired, standing still or driving any way.
+4 side 1
+5 teleport 30 100
+6 put 1 34100
+10 teleport 33 100
+11 use
+12 expect_riding 1
+13 aim 1536 0
+20 expect_turret 64 -1
+21 aim 0 1536
+30 expect_turret 128 -1
+31 keys 1
+50 expect_turret 128 0
+51 aim -1536 0
+60 expect_turret 192 0
+61 keys 8
+80 expect_turret 192 64
+81 keys 0
+82 aim 1024 -1024
+100 expect_turret 32 64
