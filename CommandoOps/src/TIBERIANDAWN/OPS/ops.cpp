@@ -377,7 +377,9 @@ int Weapon_Range(TechnoClass const * shooter, int range)
 			if (((UnitClass const *)shooter)->Class->Primary == WEAPON_FLAME_TONGUE) return range;	// flame tanks too
 			return min(range * 2, 0x0A00);
 		case RTTI_BUILDING: return min(range * 3 / 2, 0x0A00);
-		case RTTI_AIRCRAFT: return min(range * 3 / 2, 0x0A00);
+		case RTTI_AIRCRAFT:
+			if (shooter->As_Target() == RideTarget) return min(range * 3, 0x0C00);	// his own: across the screen, so it can fire where he points
+			return min(range * 3 / 2, 0x0A00);
 		default: return range;
 	}
 }
@@ -580,14 +582,16 @@ static DirType True_Dir(COORDINATE from, COORDINATE to)
 /*
 ** Where the battlefield sits on screen. The game's top bar and sidebar push it off the window centre, the camera leads
 ** ahead of him and stops at the map's edges, and the wheel zooms. Every click the game reports teaches the mod: the
-** cursor pixel, the spot on the map, and where the camera was. Two clicks far enough apart give the zoom (leptons a
-** pixel); the latest one pins the screen to the camera. With both, any cursor pixel maps to a spot on the map even
-** when the game misses a click (the cursor over its top bar, say).
+** cursor pixel and the spot on the map under it. The latest click pins the view, and two clicks far enough apart give
+** the zoom (leptons a pixel). With both, any cursor pixel maps to a spot on the map even when the game misses a click
+** (the cursor over its top bar, say). Where the camera was asked to go only fills in the moment since the latest click:
+** near an edge the game stops it somewhere only the game knows.
 */
 static int AnchorPX, AnchorPY;		// the cursor pixel of the latest click
-static int ScalePX, ScalePY, ScaleRX, ScaleRY;	// the click the scale is measured from, the same way
+static COORDINATE AnchorAt, AnchorCam;	// its spot on the map; the camera asked for at the time
+static int ScalePX, ScalePY;		// the click the scale is measured from, the same way
+static COORDINATE ScaleAt, ScaleCam;
 static int OddK16;					// the last sample far from the scale in use
-static int AnchorRX, AnchorRY;		// its spot on the map, less the camera centre, leptons
 
 // The camera centre the game is showing, as last sent; 0 when the camera is free (the player moves it).
 static COORDINATE View_Centre(void)
@@ -598,9 +602,9 @@ static COORDINATE View_Centre(void)
 }
 
 /*
-** Where the game really centres the view. It stops scrolling at the map's edge, so near an edge (the bases sit in
-** corners) the view's centre is not the spot the mod asked for, and a cursor pixel measured from that spot lands
-** cells away from what is under it. Needs the view's scale and the screen's size; until then, the spot asked for.
+** About where the game centres the view. It stops scrolling at the map's edge, so near an edge (the bases sit in
+** corners) the view's centre is not the spot the mod asked for. Only about: the game leaves room for its sidebar and
+** top bar, so it stops some cells away from this. Good enough for how far the view moved since the latest click.
 */
 static COORDINATE Shown_Centre(COORDINATE cam, int width, int height)
 {
@@ -614,14 +618,27 @@ static COORDINATE Shown_Centre(COORDINATE cam, int width, int height)
 	return XY_Coord(x, y);
 }
 
+// The whole view is well inside the map, with room to spare for the game's bars: the camera is where it was asked to be.
+static bool View_Inside(COORDINATE cam, int width, int height)
+{
+	if (width <= 0 || height <= 0) return true;
+	int k16 = ViewK16 != 0 ? ViewK16 : 80;
+	int hx = width * k16 / 32 + 0x0500, hy = height * k16 / 32 + 0x0500;
+	int x = Coord_X(cam) - Map.MapCellX * 256, y = Coord_Y(cam) - Map.MapCellY * 256;
+	return x > hx && y > hy && x < Map.MapCellWidth * 256 - hx && y < Map.MapCellHeight * 256 - hy;
+}
+
 static void View_Learn(int px, int py, COORDINATE world, COORDINATE cam, int width = 0, int height = 0)
 {
-	cam = Shown_Centre(cam, width, height);
-	if (world == 0 || cam == 0) return;
-	int rx = Coord_X(world) - Coord_X(cam), ry = Coord_Y(world) - Coord_Y(cam);
-	if (!ViewAnchored) { ScalePX = px; ScalePY = py; ScaleRX = rx; ScaleRY = ry; }
-	else {								// measured from a click some way off, however little the cursor moves between clicks
-		double dpx = px - ScalePX, dpy = py - ScalePY, drx = rx - ScaleRX, dry = ry - ScaleRY;
+	if (world == 0) return;
+	if (ViewAnchored && cam != 0 && ScaleCam != 0) {	// measured from a click some way off, however little the cursor moves between clicks
+		int mx = Coord_X(cam) - Coord_X(ScaleCam), my = Coord_Y(cam) - Coord_Y(ScaleCam);
+		// Two clicks compare only if the camera stood still between them or surely went where it was asked: near an
+		// edge it stops on its own, and a scale measured across that came out wrong.
+		bool still = abs(mx) < 4 && abs(my) < 4;
+		if (!still && !(View_Inside(cam, width, height) && View_Inside(ScaleCam, width, height))) { ScalePX = px; ScalePY = py; ScaleAt = world; ScaleCam = cam; }
+		double dpx = px - ScalePX, dpy = py - ScalePY;
+		double drx = Coord_X(world) - Coord_X(ScaleAt) - mx, dry = Coord_Y(world) - Coord_Y(ScaleAt) - my;
 		double dp = sqrt(dpx * dpx + dpy * dpy), dr = sqrt(drx * drx + dry * dry);
 		// One odd sample (the mouse or the camera moving fast) must not bend the scale: it is eased toward close
 		// samples, and only thrown out for a very different one when two in a row agree (the wheel zoomed).
@@ -634,19 +651,23 @@ static void View_Learn(int px, int py, COORDINATE world, COORDINATE cam, int wid
 				else OddK16 = k16;
 			}
 		}
-		if (dp >= 120) { ScalePX = px; ScalePY = py; ScaleRX = rx; ScaleRY = ry; }
-	}
-	AnchorPX = px; AnchorPY = py; AnchorRX = rx; AnchorRY = ry;
+		if (dp >= 120) { ScalePX = px; ScalePY = py; ScaleAt = world; ScaleCam = cam; }
+	} else { ScalePX = px; ScalePY = py; ScaleAt = world; ScaleCam = cam; }
+	AnchorPX = px; AnchorPY = py; AnchorAt = world; AnchorCam = cam;
 	ViewAnchored = true;
 }
 
 // The spot on the map under a cursor pixel, once learned.
 static bool View_Point(int px, int py, COORDINATE cam, COORDINATE & at, int width = 0, int height = 0)
 {
-	if (!ViewAnchored || ViewK16 == 0 || cam == 0) return false;
-	cam = Shown_Centre(cam, width, height);
-	int x = Coord_X(cam) + AnchorRX + (px - AnchorPX) * ViewK16 / 16;
-	int y = Coord_Y(cam) + AnchorRY + (py - AnchorPY) * ViewK16 / 16;
+	if (!ViewAnchored || ViewK16 == 0) return false;
+	int mx = 0, my = 0;							// how far the view has moved since the click
+	if (cam != 0 && AnchorCam != 0) {
+		COORDINATE now = Shown_Centre(cam, width, height), then = Shown_Centre(AnchorCam, width, height);
+		mx = Coord_X(now) - Coord_X(then); my = Coord_Y(now) - Coord_Y(then);
+	} else if (Frame - ClickFrame > 4) return false;	// the player moves the camera: only a fresh click will do
+	int x = Coord_X(AnchorAt) + mx + (px - AnchorPX) * ViewK16 / 16;
+	int y = Coord_Y(AnchorAt) + my + (py - AnchorPY) * ViewK16 / 16;
 	x = max(0, min(0x7FFF, x)); y = max(0, min(0x7FFF, y));		// a signed 16-bit lepton count: past 0x7FFF wraps
 	at = XY_Coord(x, y);
 	return true;
@@ -689,6 +710,7 @@ static bool Aim_Point(COORDINATE & at)
 #else
 	if (Input.Width <= 0) return false;
 	if (View_Point(Input.CursorX, Input.CursorY, View_Centre(), at, Input.Width, Input.Height)) { AimLearned = true; return true; }
+	if (ClicksSeen && Frame - ClickFrame <= 8 && ClickAt != 0) { at = ClickAt; return true; }	// the zoom not known yet: what the game last reported
 	int dx = Input.CursorX - Input.Width / 2, dy = Input.CursorY - Input.Height / 2;
 	if (dx == 0 && dy == 0) return false;
 	at = Centre_Line(from, dx, dy);
@@ -1704,15 +1726,41 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		_snprintf(out, size, "ok=%d at=%d,%d want=%d,%d k16=%d", ok, Coord_X(at), Coord_Y(at), wx, wy, ViewK16);
 		return ok && abs(Coord_X(at) - wx) <= 2 && abs(Coord_Y(at) - wy) <= 2;
 	}
-	if (!strcmp(cmd, "expect_view_edge")) {		// expect_view_edge CX CY: camera asked for at cell CX,CY on an 800x600 screen; the
-		// pixel above the screen's centre maps to the spot the game really shows there (its view stops at the map's edge)
-		COORDINATE cam = Cell_Coord(XY_Cell(a, b)), at = 0;
-		COORDINATE shown = Shown_Centre(cam, 800, 600);
-		bool ok = View_Point(400, 200, cam, at, 800, 600);
-		int wx = Coord_X(shown), wy = Coord_Y(shown) - 100 * ViewK16 / 16;
-		int left = Map.MapCellX * 256 + 400 * ViewK16 / 16, bottom = (Map.MapCellY + Map.MapCellHeight) * 256 - 300 * ViewK16 / 16;
-		_snprintf(out, size, "ok=%d at=%d,%d want=%d,%d shown=%d,%d", ok, Coord_X(at), Coord_Y(at), wx, wy, Coord_X(shown), Coord_Y(shown));
-		return ok && abs(Coord_X(at) - wx) <= 2 && abs(Coord_Y(at) - wy) <= 2 && Coord_X(shown) == left && Coord_Y(shown) == bottom;
+	if (!strcmp(cmd, "expect_edges")) {			// expect_edges L EVERY: a made-up 1920x1080 screen with a sidebar and a top bar, the camera walked
+		// into each edge and corner, along it and back, the cursor never still, a click every EVERY frames: the cursor's spot stays within L
+		const double K = 4.3, SIDE = 380, TOP = 60, W = 1920, H = 1080;		// leptons a pixel; the bars' pixels
+		double left = Map.MapCellX * 256.0, top = Map.MapCellY * 256.0, right = left + Map.MapCellWidth * 256.0, bottom = top + Map.MapCellHeight * 256.0;
+		double fw = (W - SIDE) * K, fh = (H - TOP) * K;			// the battlefield shown, in leptons
+		static int const way[8][2] = {{0,-1},{1,-1},{1,0},{1,1},{0,1},{-1,1},{-1,0},{-1,-1}};
+		int worst = 0, worst_way = 0, over = 0, seen = 0, silent = 0;
+		for (int d = 0; d < 8; d++) {
+			ViewAnchored = false; ViewK16 = 0; OddK16 = 0;		// a fresh start each time
+			double cx = (left + right) / 2, cy = (top + bottom) / 2;
+			if (way[d][0]) cx = way[d][0] > 0 ? right - fw : left + fw;
+			if (way[d][1]) cy = way[d][1] > 0 ? bottom - fh : top + fh;
+			for (int f = 0; f < 900; f++) {
+				int vx = 0, vy = 0;							// into the edge, along it, stand, back out
+				if (f >= 20 && f < 320) { vx = way[d][0] * 20; vy = way[d][1] * 20; }
+				else if (f >= 320 && f < 420) { vx = way[d][1] * 20; vy = -way[d][0] * 20; }
+				else if (f >= 500 && f < 860) { vx = -way[d][0] * 20; vy = -way[d][1] * 20; }
+				cx = max(left + 128, min(right - 128, cx + vx)); cy = max(top + 128, min(bottom - 128, cy + vy));
+				COORDINATE asked = XY_Coord((int)cx, (int)cy);
+				double sx = max(left + fw / 2, min(right - fw / 2, cx)), sy = max(top + fh / 2, min(bottom - fh / 2, cy));	// where the game really stops
+				int px = (int)(770 + 600 * sin(f * 0.13)), py = (int)(570 + 420 * cos(f * 0.09));
+				double wx = sx + (px - (W - SIDE) / 2) * K, wy = sy + (py - TOP - (H - TOP) / 2) * K;
+				if (f % b == 0) View_Learn(px, py, XY_Coord((int)wx, (int)wy), asked, (int)W, (int)H);
+				if (f < 40) continue;
+				COORDINATE at = 0;
+				if (!View_Point(px, py, asked, at, (int)W, (int)H)) { silent++; continue; }
+				int off = (int)max(fabs(Coord_X(at) - wx), fabs(Coord_Y(at) - wy));
+				seen++;
+				if (off > a) over++;
+				if (off > worst) { worst = off; worst_way = d; }
+			}
+		}
+		ViewAnchored = false; ViewK16 = 0; OddK16 = 0;
+		_snprintf(out, size, "worst %d going way %d, %d of %d over, %d not known", worst, worst_way, over, seen, silent);
+		return over == 0 && silent == 0;
 	}
 	if (!strcmp(cmd, "missile")) {				// missile: a SAM missile fired at the ride from a few cells north
 		TechnoClass * v = Riding();

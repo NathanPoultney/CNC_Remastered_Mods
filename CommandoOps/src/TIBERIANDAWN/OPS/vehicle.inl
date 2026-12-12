@@ -315,7 +315,8 @@ static bool Ride_Fire(TechnoClass * v, int which, COORDINATE at)
 	else if (!Moving || Is_Flyer(v)) Face(v, dir);
 	COORDINATE from = v->Fire_Coord(which);		// the end of the barrel: a shot past its range is cut short along the line from there
 	int range = v->Weapon_Range(which);
-	int dist = Distance(from, at);
+	double ox = Coord_X(at) - Coord_X(from), oy = Coord_Y(at) - Coord_Y(from);
+	int dist = (int)sqrt(ox * ox + oy * oy);		// the game's Distance() runs up to an eighth long on diagonals
 	if (dist > range) { at = Along(from, at, range, 0); dist = range; }
 	TARGET target = Target_Near(at, v);
 	COORDINATE spot = at;						// the ground right under the cursor, when nobody is there
@@ -326,7 +327,8 @@ static bool Ride_Fire(TechnoClass * v, int which, COORDINATE at)
 #ifdef OPS_TEST
 	if (TestSure) chance = 100;
 #endif
-	if (Roll(1, 100) > chance) {
+	// Shots at the ground land under the cursor, and so does everything from a helicopter; otherwise a miss goes wide.
+	if (As_Object(target) != NULL && !Is_Flyer(v) && Roll(1, 100) > chance) {
 		spot = Coord_Move(at, (DirType)Roll(0, 255), Roll(0x0100, 0x0200));
 		target = ::As_Target(Coord_Cell(spot));
 		Misses++;

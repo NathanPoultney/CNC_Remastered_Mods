@@ -48,9 +48,26 @@ static void Fill(HDC dc, int x, int y, int w, int h, COLORREF c)
 	DeleteObject(b);
 }
 
+static HFONT Font(int size, int weight) { return CreateFontA(-size, 0, 0, 0, weight, 0, 0, 0, ANSI_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Segoe UI"); }
+
+static int Text_Width(HDC dc, const char * s, int size, int weight)
+{
+	HFONT f = Font(size, weight);
+	HGDIOBJ old = SelectObject(dc, f);
+	SIZE z = {0, 0};
+	GetTextExtentPoint32A(dc, s, (int)strlen(s), &z);
+	SelectObject(dc, old);
+	DeleteObject(f);
+	return z.cx;
+}
+
+// One line of text. Too long for its box, it is drawn smaller until it fits; only past two thirds is it cut short.
 static void Text(HDC dc, const char * s, int x, int y, int w, int h, int size, COLORREF c, int weight = FW_SEMIBOLD, UINT align = DT_LEFT)
 {
-	HFONT f = CreateFontA(-size, 0, 0, 0, weight, 0, 0, 0, ANSI_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Segoe UI");
+	int full = size;
+	while (size > full * 2 / 3 && size > 8 && Text_Width(dc, s, size, weight) > w) { size--; }
+	y += (full - size) / 2;
+	HFONT f = Font(size, weight);
 	HGDIOBJ old = SelectObject(dc, f);
 	SetBkMode(dc, TRANSPARENT);
 	SetTextColor(dc, c);
@@ -87,13 +104,14 @@ static RECT Panel_Rect(const RECT & g)
 	return r;
 }
 
+static const int SLOT_WIDE = 20;		// units: one hotbar slot
 static const int BADGE_ROW = 4;		// units above the slots for buff badges
 
 static RECT Bar_Rect(const RECT & g)
 {
 	int u = Unit(g);
-	int w = 4 * 16 * u + 3 * u, h = 9 * u + BADGE_ROW * u;
-	int cx = (g.left + g.right) / 2;
+	int w = 4 * SLOT_WIDE * u + 3 * u, h = 9 * u + BADGE_ROW * u;
+	int cx = max((g.left + g.right) / 2, Panel_Rect(g).right + u + w / 2);		// clear of the panel on a narrow screen
 	RECT r = {cx - w / 2, g.bottom - h - u, cx - w / 2 + w, g.bottom - u};
 	return r;
 }
@@ -195,7 +213,7 @@ static void Slot(HDC dc, int x, int y, int w, int h, int u, const char * key, co
 	Fill(dc, x, y, w, h, SLOT);
 	Fill(dc, x, y, w, max(2, u / 5), dim ? RGB(60, 60, 60) : TRIM);
 	Text(dc, key, x + u / 2, y + u / 2, w - u, 3 * u / 2, u, DIM, FW_BOLD);
-	Text(dc, name, x + u / 2, y + 2 * u, w - u, 2 * u, 3 * u / 2, dim ? DIM : TEXT, FW_SEMIBOLD);
+	Text(dc, name, x + u / 2, y + 2 * u, w - 3 * u / 2 - Text_Width(dc, value, 3 * u / 2, FW_BOLD), 2 * u, 3 * u / 2, dim ? DIM : TEXT, FW_SEMIBOLD);
 	Text(dc, value, x + u / 2, y + 2 * u, w - u, 2 * u, 3 * u / 2, value_colour, FW_BOLD, DT_RIGHT);
 	if (bar_of > 0) {
 		int bx = x + u / 2, by = y + h - 2 * u, bw = w - u, bh = u;
@@ -207,18 +225,19 @@ static void Slot(HDC dc, int x, int y, int w, int h, int u, const char * key, co
 // A small badge: a coloured chip with a word, for a buff that is on.
 static int Badge(HDC dc, int x, int y, int u, const char * label, COLORREF colour)
 {
-	int w = 9 * u, h = 3 * u;
+	int tw = Text_Width(dc, label, 3 * u / 2, FW_BOLD) + 2;
+	int w = tw + 2 * u, h = 3 * u;				// as wide as its words
 	Fill(dc, x, y, w, h, SLOT);
 	Fill(dc, x, y, max(3, u / 2), h, colour);
 	Fill(dc, x, y + h - max(2, u / 5), w, max(2, u / 5), colour);
-	Text(dc, label, x + u, y + u / 2, w - 3 * u / 2, 2 * u, 3 * u / 2, colour, FW_BOLD);
+	Text(dc, label, x + u, y + u / 2, tw, 2 * u, 3 * u / 2, colour, FW_BOLD);
 	return w + u / 2;
 }
 
 static void Draw_Bar(HDC dc, int w, int h, const OpsView & v)
 {
 	int u = max(8, h / (9 + BADGE_ROW));
-	int sw = 16 * u, gap = u, x = 0;
+	int sw = SLOT_WIDE * u, gap = u, x = 0;
 	char value[32];
 	// Buff badges along the top, over the first slot
 	int bx = 0;
@@ -765,7 +784,7 @@ static DWORD WINAPI Thread(LPVOID module)
 		// is and tells the mod, which swallows the click. No button is held in the game, so no selection box.
 		// Between shots a click now and then keeps the aim ready, so the first shot of a burst is as true as the rest.
 		bool shooting = (in.Keys & (OPS_KEY_FIRE | OPS_KEY_GRENADE)) != 0;
-		if (capture && have_cursor && !menu && (shooting || WindowFromPoint(at) == Capture) && now - last_click >= (shooting ? 100u : 250u)) {
+		if (capture && have_cursor && !menu && (shooting || WindowFromPoint(at) == Capture) && now - last_click >= (shooting ? 100u : 120u)) {
 			last_click = now;
 			clicked.x = in.CursorX; clicked.y = in.CursorY;
 			// The game window may scale for the screen's DPI differently from this thread: read the cursor in its terms.

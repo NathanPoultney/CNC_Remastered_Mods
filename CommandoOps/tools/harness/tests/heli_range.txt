@@ -1,0 +1,19 @@
+# args: @map=Mercenary --ai 1 --frames 360
+# An Orca's missiles go off right where the cursor is, near or far across the screen, with no scatter and at no fixed
+# distance; past its reach (12 cells) they stop at the end of it.
+4 side 1
+5 teleport 26 113
+6 use
+60 expect_ride_straight 24 1000
+130 aim 600 -300
+132 keys 32
+133 keys 0
+180 expect_last_impact 600 -300
+210 aim 1500 -1500
+212 keys 32
+213 keys 0
+260 expect_last_impact 1500 -1500
+290 aim 2700 0
+292 keys 32
+293 keys 0
+345 expect_last_impact 2700 0
