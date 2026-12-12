@@ -35,7 +35,7 @@ new every match. Kill all of them to win.
 |---|---|
 | E | Use what is next to you: a vehicle, a defence to man, a shop, an informant. In a vehicle or a defence: get out (a helicopter lands first). |
 | F | In a helicopter: flares. For three seconds every homing missile after it chases the flares instead; then twelve seconds to reload. |
-| E, then W A S D | Next to an enemy vehicle: hijack it. Press the three keys it asks for, each within about a second. A wrong or slow key and the driver throws you off (hurt) and turns on you. |
+| E, then W A S D | Next to an enemy vehicle: hijack it. Press the three keys it asks for, each within about three seconds. A wrong or slow key and the driver throws you off (hurt) and turns on you. |
 | T | Ready the next air support in stock (again for the next kind); the next left click calls it in there. |
 | H | The hit list: every enemy officer, dead or alive, where the known ones are, and how far. Pick one to mark him on the radar. |
 | 1-8 or a click | Pick a row in an open menu. E or Esc closes it. |

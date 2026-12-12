@@ -368,7 +368,7 @@ static int HijackFails;						// for the tests
 static void Hijack_Prompt_Next(void)
 {
 	HijackWant = Roll(0, 3);
-	HijackBy = Frame + Second * 6 / 5;
+	HijackBy = Frame + Second * 16 / 5;		// 3.2 seconds a key
 }
 
 static void Thrown_Off(TechnoClass * v, char const * why)

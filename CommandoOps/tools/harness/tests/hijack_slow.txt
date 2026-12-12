@@ -1,0 +1,9 @@
+# args: @map=Mercenary --ai 1 --frames 200
+# Each key of a hijack can wait nearly three seconds; after well over three the driver wins.
+4 side 2
+5 teleport 42 86
+6 use
+50 qte 1
+92 qte 1
+134 qte 1
+135 expect_riding 1
