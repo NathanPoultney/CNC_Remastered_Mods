@@ -1,0 +1,9 @@
+# args: --frames 2000 @fortress
+# A burrowing Queen surfaces in front of the gate, never behind the cliffs.
+1 god 1
+10 wave 5
+12 queenkind 1
+305 expect_outside 1 1
+420 expect_outside 1 1
+1200 expect_inside 1 1
+1900 state

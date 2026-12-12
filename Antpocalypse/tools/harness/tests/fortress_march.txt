@@ -1,0 +1,14 @@
+# args: --frames 7200 @fortress
+# From every spawn point round the gate and into the base, then through a gate that has been walled shut.
+1 god 1
+2 gunsoff
+5 antsatspawns 16
+300 gatelog
+1500 gatelog
+2700 expect_inside 16
+2710 killants
+2720 sealgate
+2725 antsatspawns 16
+4400 gatelog
+6000 expect_inside 14
+7100 expect_yard 0 1

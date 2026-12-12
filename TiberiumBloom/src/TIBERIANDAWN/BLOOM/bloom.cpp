@@ -22,6 +22,9 @@ enum {
 	MAX_VISCEROIDS = 25,
 	SOURCE_REACH = 14,				// cells around a source that count as its field
 	DENSE = 9,						// OverlayData at which a cell can give birth
+	WP_GATE_LEFT = 24, WP_GATE_RIGHT = 25,	// only on the Fortress map, which is how the mod knows it
+	INVADE_STEPS = 14,				// how far past the gate Tiberium runs wild; the fields further in stay tame
+	FORTRESS_REACH = 24,			// there the fields grow toward one gate, so each reaches further
 };
 
 enum Phase { PHASE_CALM, PHASE_BLOOM };
@@ -73,12 +76,14 @@ struct StateHeader { unsigned long Magic, Version, RunSize, ProSize; };
 static void Save_Extra(unsigned char * & at);
 static bool Load_Extra(unsigned char const * & at);
 
+static bool GateKnown;				// the Fortress map's distances are worked out; see Learn_Gate
 static void Reset_Progress(void);
 void Match_Ended(bool ended);
 
 void Read_Scenario(char const * ini_buffer)
 {
 	memset(&Run, 0, sizeof(Run));
+	GateKnown = false;
 	Reset_Progress();
 	unsigned long seed = timeGetTime();
 #ifdef BLOOM_TEST
@@ -102,6 +107,7 @@ void Load_State(unsigned char const * buffer, int size)
 {
 	if (size < (int)sizeof(StateHeader)) return;
 	if (!Load_Extra(buffer)) return;
+	GateKnown = false;
 	Enabled = true;
 	Match_Ended(false);
 }
@@ -176,6 +182,83 @@ static void Place_Tiberium(CellClass * cell, int density)
 static bool Firebreak(void);
 static bool Near_Wall(CELL c, int reach);
 
+/*
+** ---------------------------------------------------------------- the Fortress map
+**
+** One cliff line with one gate in it: the base is behind it, every blossom tree in front. Tiberium and Visceroids are
+** drawn to the gate first and to the base once through it. Both distances come from the terrain alone, so they are
+** worked out again after loading a saved game.
+*/
+static short StepsOut[MAP_CELL_TOTAL], StepsIn[MAP_CELL_TOTAL];		// from the gate, in front of it and behind it; -1: no way
+
+static bool Fortress(void) { return Waypoint[WP_GATE_LEFT] > 0 && Waypoint[WP_GATE_RIGHT] > 0; }
+
+static bool Open_Ground(int cell)
+{
+	if (cell < 0 || cell >= MAP_CELL_TOTAL || !Map.In_Radar((CELL)cell)) return false;
+	CellClass & c = Map[(CELL)cell];
+	if (c.TType == TEMPLATE_NONE) return true;
+	TemplateTypeClass const & t = TemplateTypeClass::As_Reference(c.TType);
+	LandType land = t.Land;
+	for (char const * alt = t.AltIcons; alt != NULL && *alt != -1; alt++) if (*alt == c.TIcon) land = t.AltLand;
+	return land != LAND_ROCK && land != LAND_WATER;
+}
+
+// Walks outwards from the gate on one side of its row, never cutting a corner.
+static void Flood_From_Gate(short * dist, int first)
+{
+	static CELL queue[MAP_CELL_TOTAL];
+	static int const step[8] = {1, -1, MAP_CELL_W, -MAP_CELL_W, MAP_CELL_W + 1, MAP_CELL_W - 1, 1 - MAP_CELL_W, -1 - MAP_CELL_W};
+	int head = 0, tail = 0;
+	memset(dist, -1, sizeof(short) * MAP_CELL_TOTAL);
+	for (int c = Waypoint[WP_GATE_LEFT]; c <= Waypoint[WP_GATE_RIGHT]; c++) {
+		dist[c] = 0;
+		if (Open_Ground(c + first)) { dist[c + first] = 1; queue[tail++] = (CELL)(c + first); }
+	}
+	while (head < tail) {
+		int c = queue[head++];
+		for (int i = 0; i < 8; i++) {
+			int q = c + step[i];
+			if (!Open_Ground(q) || dist[q] >= 0) continue;
+			if (i >= 4 && (!Open_Ground(XY_Cell(Cell_X((CELL)q), Cell_Y((CELL)c))) || !Open_Ground(XY_Cell(Cell_X((CELL)c), Cell_Y((CELL)q))))) continue;
+			dist[q] = (short)(dist[c] + 1);
+			queue[tail++] = (CELL)q;
+		}
+	}
+}
+
+static void Learn_Gate(void)
+{
+	if (GateKnown) return;
+	GateKnown = true;
+	Flood_From_Gate(StepsIn, -MAP_CELL_W);
+	Flood_From_Gate(StepsOut, MAP_CELL_W);
+}
+
+// On the base's side of the cliffs. Always false on a map without them.
+static bool Behind_Gate(CELL c)
+{
+	if (!Fortress()) return false;
+	Learn_Gate();
+	return StepsIn[c] > 0;
+}
+
+// Tiberium here spreads and hatches. The fields at the back of the fortress never do.
+static bool Wild(CELL c) { return !Behind_Gate(c) || StepsIn[c] <= INVADE_STEPS; }
+
+// How far Tiberium at c still has to go: to the target, or round by the gate when the cliffs are in between.
+static int Way_Left(CELL c, CELL target)
+{
+	if (Behind_Gate(target) && !Behind_Gate(c)) return StepsOut[c] >= 0 ? 100 + StepsOut[c] : 1000;
+	return Cells_Apart(c, target);
+}
+
+static CELL Gate_Cell(int dx, int dy)				// from the middle of the gate; negative dy is inside
+{
+	CELL left = Waypoint[WP_GATE_LEFT], right = Waypoint[WP_GATE_RIGHT];
+	return XY_Cell((Cell_X(left) + Cell_X(right)) / 2 + dx, Cell_Y(left) + dy);
+}
+
 static bool Has_Room(CELL cell)
 {
 	for (FacingType f = FACING_N; f < FACING_COUNT; f++) if (Can_Take_Tiberium(Map[cell].Adjacent_Cell(f))) return true;
@@ -187,10 +270,10 @@ static void Spread_From(CELL source, CELL target)
 {
 	CELL best = 0;
 	int bestdist = 0x7FFFFFFF;
-	for (int tries = 0; tries < 24; tries++) {
-		CELL c = Random_Near(source, SOURCE_REACH);
-		if (c == 0 || (!Is_Tiberium(c) && !Is_Blossom(c)) || !Has_Room(c)) continue;
-		int d = target != 0 ? Cells_Apart(c, target) : Roll(0, 100);
+	for (int tries = 0; tries < (Fortress() ? 60 : 24); tries++) {
+		CELL c = Random_Near(source, Fortress() ? FORTRESS_REACH : SOURCE_REACH);
+		if (c == 0 || (!Is_Tiberium(c) && !Is_Blossom(c)) || !Has_Room(c) || !Wild(c)) continue;
+		int d = target != 0 ? Way_Left(c, target) : Roll(0, 100);
 		if (Roll(0, 9) < 3) d = Roll(0, 1000);				// some growth goes its own way
 		if (d < bestdist) { bestdist = d; best = c; }
 	}
@@ -202,15 +285,15 @@ static void Spread_From(CELL source, CELL target)
 	for (FacingType f = FACING_N; f < FACING_COUNT; f++) {
 		CellClass * n = from->Adjacent_Cell((FacingType)((f + offset) & 7));
 		if (n == NULL) continue;
-		int d = target != 0 ? Cells_Apart(n->Cell_Number(), target) : 0;
+		int d = target != 0 ? Way_Left(n->Cell_Number(), target) : 0;
 		if (n->Overlay != OVERLAY_NONE && OverlayTypeClass::As_Reference(n->Overlay).IsWall) {
 			if (d < walldist) { walldist = d; wall = n; }
 			continue;
 		}
-		if (Can_Take_Tiberium(n) && d < pickdist) { pickdist = d; pick = n; }
+		if (Can_Take_Tiberium(n) && d < pickdist && Wild(n->Cell_Number())) { pickdist = d; pick = n; }
 	}
 	// A wall between the field and its target is eaten rather than walked around.
-	if (wall != NULL && !Firebreak() && target != 0 && walldist < pickdist && walldist < Cells_Apart(from->Cell_Number(), target)) {
+	if (wall != NULL && !Firebreak() && target != 0 && walldist < pickdist && walldist < Way_Left(from->Cell_Number(), target)) {
 		wall->Reduce_Wall(WALL_BITE);
 		Run.WallBites++;
 		if (!Run.WallWarned) {
@@ -223,7 +306,7 @@ static void Spread_From(CELL source, CELL target)
 	// The field thickens as it spreads.
 	for (int i = 0; i < 3; i++) {
 		CELL c = Random_Near(source, SOURCE_REACH);
-		if (c != 0 && Is_Tiberium(c) && Map[c].OverlayData < 11) {
+		if (c != 0 && Is_Tiberium(c) && Map[c].OverlayData < 11 && Wild(c)) {
 			Map[c].OverlayData++;
 			Map[c].Redraw_Objects();
 		}
@@ -236,15 +319,15 @@ static void Spore_From(CELL source, CELL target)
 	CELL front = 0;
 	int best = 0x7FFFFFFF;
 	for (int tries = 0; tries < 40; tries++) {
-		CELL c = Random_Near(source, SOURCE_REACH);
-		if (c == 0 || !Is_Tiberium(c) || Map[c].OverlayData < 4) continue;
-		int d = Cells_Apart(c, target);
+		CELL c = Random_Near(source, Fortress() ? FORTRESS_REACH : SOURCE_REACH);
+		if (c == 0 || !Is_Tiberium(c) || Map[c].OverlayData < 4 || Behind_Gate(c)) continue;
+		int d = Way_Left(c, target);
 		if (d < best) { best = d; front = c; }
 	}
 	if (front == 0) return;
 	for (int tries = 0; tries < 20; tries++) {
 		CELL c = Random_Near(front, SPORE_REACH);
-		if (c == 0 || Cells_Apart(c, target) >= best || !Can_Take_Tiberium(&Map[c])) continue;
+		if (c == 0 || Behind_Gate(c) || Way_Left(c, target) >= best || !Can_Take_Tiberium(&Map[c])) continue;		// spores never clear the cliffs
 		if (Firebreak() && Near_Wall(c, 2)) continue;
 		Place_Tiberium(&Map[c], 2);
 		Run.Spores++;
@@ -272,7 +355,7 @@ static bool Birth_Near(CELL source)
 	if (Live_Visceroids() >= VisceroidCap[Difficulty_Now()]) return false;
 	for (int tries = 0; tries < 30; tries++) {
 		CELL c = Random_Near(source, SOURCE_REACH);
-		if (c == 0 || !Is_Tiberium(c) || Map[c].OverlayData < DENSE || Map[c].Cell_Object() != NULL) continue;
+		if (c == 0 || !Is_Tiberium(c) || Map[c].OverlayData < DENSE || Map[c].Cell_Object() != NULL || !Wild(c)) continue;
 		HousesType owner = Hatch_Owner(c);
 		UnitClass * u = new UnitClass(UNIT_VICE, owner);
 		if (u == NULL) return false;
@@ -927,6 +1010,65 @@ static void Tame(UnitClass * u)
 }
 
 // A tamed Visceroid's time is up: it dies where it stands.
+static bool Prey_Near(CELL here, int reach)
+{
+	bool in = Behind_Gate(here);
+	for (int i = 0; i < Buildings.Count(); i++) {
+		BuildingClass * b = Buildings.Ptr(i);
+		CELL at = Coord_Cell(b->Center_Coord());
+		if (!b->IsInLimbo && b->House->IsHuman && Cells_Apart(here, at) <= reach && Behind_Gate(at) == in) return true;
+	}
+	for (int i = 0; i < Infantry.Count(); i++) {
+		InfantryClass * t = Infantry.Ptr(i);
+		CELL at = Coord_Cell(t->Center_Coord());
+		if (!t->IsInLimbo && t->House->IsHuman && Cells_Apart(here, at) <= reach && Behind_Gate(at) == in) return true;
+	}
+	for (int i = 0; i < Units.Count(); i++) {
+		UnitClass * u = Units.Ptr(i);
+		CELL at = Coord_Cell(u->Center_Coord());
+		if (!u->IsInLimbo && u->House->IsHuman && *u != UNIT_HARVESTER && Cells_Apart(here, at) <= reach && Behind_Gate(at) == in) return true;
+	}
+	return false;
+}
+
+/*
+** Fortress map: the game's path finder gives up long before it has felt its way along a cliff that size, so Visceroids
+** are walked to the gate and through it a leg at a time, then hunt as they always do.
+*/
+static void Tick_March(void)
+{
+	if (!Fortress()) return;
+	Learn_Gate();
+	for (int i = 0; i < Units.Count(); i++) {
+		UnitClass * u = Units.Ptr(i);
+		if ((Frame + i) % 45 != 0 || *u != UNIT_VICE || u->IsInLimbo || u->House->Class->House != HOUSE_JP) continue;
+		CELL here = Coord_Cell(u->Center_Coord());
+		CELL target = Target_For(here);
+		if (StepsIn[here] > 0 || StepsOut[here] < 0 || target == 0 || !Behind_Gate(target) || Prey_Near(here, 6)) {
+			if (u->Mission == MISSION_GUARD || u->Mission == MISSION_MOVE) u->Assign_Mission(MISSION_HUNT);
+			continue;
+		}
+		CELL goal = here;
+		if (StepsOut[here] <= 8) {
+			goal = Map.Nearby_Location(Gate_Cell(Roll(0, 1), -4));
+		} else {
+			for (int leg = 0; leg < 10; leg++) {
+				CELL next = goal;
+				for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+					CELL q = XY_Cell(Cell_X(goal) + x, Cell_Y(goal) + y);
+					if (Map.In_Radar(q) && StepsOut[q] >= 0 && StepsOut[q] < StepsOut[next]) next = q;
+				}
+				goal = next;
+			}
+			CELL open = Map.Nearby_Location(goal);
+			if (open != 0 && Map.In_Radar(open) && StepsOut[open] >= 0 && StepsOut[open] < StepsOut[here]) goal = open;
+		}
+		u->Assign_Target(TARGET_NONE);
+		u->Assign_Mission(MISSION_MOVE);
+		u->Assign_Destination(::As_Target(goal));
+	}
+}
+
 static void Tick_Tamed(void)
 {
 	for (int i = 0; i < 4; i++) {
@@ -2078,6 +2220,7 @@ static void Start_Mission(int type)
 	if (yard == NULL || h == NULL) return;
 	CELL home = Coord_Cell(yard->Center_Coord());
 	int dir = Roll(0, 7);
+	if (Fortress()) dir = type == MIS_ROAD ? 4 : type == MIS_LAB ? 2 + dir % 5 : 3 + dir % 3;		// trouble lies below the cliffs, and the road leads through the gate
 	CELL site = 0;
 	memset(Pro.MissionUnits, 0, sizeof(Pro.MissionUnits));
 	for (int i = 0; i < 4; i++) Pro.MissionUnits[i] = TARGET_NONE;
@@ -2578,6 +2721,7 @@ static void Starting_Base(HouseClass * h)
 	if (mcv == NULL) return;
 	// Always the middle of the map, wherever the lobby put the player: the blooms come from all round it.
 	CELL at = XY_Cell(Map.MapCellX + Map.MapCellWidth / 2, Map.MapCellY + Map.MapCellHeight / 2);
+	if (Fortress()) at = Waypoint[0];
 	HousesType owner = h->Class->House;
 	bool nod = h->ActLike == HOUSE_BAD;
 	// Whatever the lobby's starting units setting handed out goes too: everyone starts with the same base.
@@ -2596,6 +2740,15 @@ static void Starting_Base(HouseClass * h)
 	StructType tower = nod ? STRUCT_TURRET : STRUCT_GTOWER;
 	Put_Building(tower, owner, c, 6, -3);
 	Put_Building(tower, owner, c, -5, 6);
+	if (Fortress()) {					// a fuller base, and the gate narrowed to two cells with guns behind it
+		Put_Building(STRUCT_POWER, owner, c, -6, 0);
+		Put_Building(nod ? STRUCT_AIRSTRIP : STRUCT_WEAP, owner, c, 5, 4);
+		Put_Building(STRUCT_STORAGE, owner, c, 8, 0);
+		Put_Building(tower, owner, Gate_Cell(-2, -3), 0, 0);
+		Put_Building(tower, owner, Gate_Cell(3, -3), 0, 0);
+		new OverlayClass(OVERLAY_BRICK_WALL, Waypoint[WP_GATE_LEFT], owner);
+		new OverlayClass(OVERLAY_BRICK_WALL, Waypoint[WP_GATE_RIGHT], owner);
+	}
 	if (refinery != NULL) Put_Unit(new UnitClass(UNIT_HARVESTER, owner), Coord_Cell(refinery->Center_Coord()));
 	Put_Unit(new UnitClass(nod ? UNIT_LTANK : UNIT_MTANK, owner), XY_Cell(Cell_X(c) + 2, Cell_Y(c) - 2));
 	for (int i = 0; i < 5; i++) {
@@ -2670,6 +2823,7 @@ void AI(void)
 	Tick_Progress();
 	Tick_Blasts();
 	Tick_Tamed();
+	Tick_March();
 	Tick_Defoliant();
 	Tick_Economy();
 	Tick_Corrosion();
@@ -2782,6 +2936,56 @@ extern "C" __declspec(dllexport) int __cdecl BLOOM_Test_Command(const char * cmd
 		int ar = (int)(jp->ArmorBias / Pro.BaseArmor * 100 + 0.5f), fi = (int)(jp->FirepowerBias / Pro.BaseFire * 100 + 0.5f);
 		_snprintf(out, size, "bloom=%d taken=%d dealt=%d", Run.Bloom, ar, fi);
 		return ar == a && fi == b;
+	}
+	if (!strcmp(cmd, "expect_fortress")) return Fortress() == (a != 0);
+	if (!strcmp(cmd, "expect_gate")) {		// the whole base inside, two guns and two walls at the gate, the middle open
+		int guns = 0, outside = 0, all = 0;
+		for (int i = 0; i < Buildings.Count(); i++) {
+			BuildingClass * b = Buildings.Ptr(i);
+			if (b->IsInLimbo || !b->House->IsHuman) continue;
+			all++;
+			if (!Behind_Gate(Coord_Cell(b->Center_Coord()))) outside++;
+			if (b->Class->Primary != WEAPON_NONE && Cells_Apart(Coord_Cell(b->Center_Coord()), Gate_Cell(0, 0)) <= 6) guns++;
+		}
+		bool walls = Map[Waypoint[WP_GATE_LEFT]].Overlay == OVERLAY_BRICK_WALL && Map[Waypoint[WP_GATE_RIGHT]].Overlay == OVERLAY_BRICK_WALL;
+		_snprintf(out, size, "buildings %d guns %d outside %d walls %d", all, guns, outside, (int)walls);
+		return all >= 12 && guns >= 2 && outside == 0 && walls;
+	}
+	if (!strcmp(cmd, "gunsoff")) {			// removes every armed building and soldier, so Visceroids can be followed all the way in
+		for (int i = Buildings.Count() - 1; i >= 0; i--) { BuildingClass * b = Buildings.Ptr(i); if (b->House->IsHuman && b->Class->Primary != WEAPON_NONE) delete b; }
+		for (int i = Infantry.Count() - 1; i >= 0; i--) if (Infantry.Ptr(i)->House->IsHuman) delete Infantry.Ptr(i);
+		for (int i = Units.Count() - 1; i >= 0; i--) if (Units.Ptr(i)->House->IsHuman && *Units.Ptr(i) != UNIT_HARVESTER) delete Units.Ptr(i);
+		return 1;
+	}
+	if (!strcmp(cmd, "vicesattrees")) {		// one at every blossom tree
+		int n = 0;
+		for (int i = 0; i < Pro.TreeCount; i++) {
+			UnitClass * u = new UnitClass(UNIT_VICE, HOUSE_JP);
+			if (u != NULL && Scan_Place_Object(u, Pro.Trees[i])) { u->Assign_Mission(MISSION_HUNT); n++; } else delete u;
+		}
+		_snprintf(out, size, "%d", n);
+		return n;
+	}
+	if (!strcmp(cmd, "expect_vices_in")) {	// at least a Visceroids have come through the gate
+		int in = 0, outside = 0, far_off = 0;
+		for (int i = 0; i < Units.Count(); i++) {
+			UnitClass * u = Units.Ptr(i);
+			if (*u != UNIT_VICE || u->IsInLimbo) continue;
+			CELL c = Coord_Cell(u->Center_Coord());
+			if (Behind_Gate(c)) in++; else { outside++; far_off = max(far_off, (int)StepsOut[c]); }
+		}
+		_snprintf(out, size, "inside %d outside %d farthest %d", in, outside, far_off);
+		return in >= a;
+	}
+	if (!strcmp(cmd, "expect_fields")) {		// Tiberium behind the gate: at least a cells near it, and the tame fields no larger than b
+		int wild = 0, tame = 0, nearest = 999;
+		Learn_Gate();
+		for (int c = 0; c < MAP_CELL_TOTAL; c++) {
+			if (!Map.In_Radar((CELL)c) || !Is_Tiberium((CELL)c)) continue;
+			if (StepsIn[c] > 0) { if (Wild((CELL)c)) wild++; else tame++; } else if (StepsOut[c] >= 0) nearest = min(nearest, (int)StepsOut[c]);
+		}
+		_snprintf(out, size, "wild inside %d, tame %d, front %d steps from the gate, bites %ld", wild, tame, nearest, Run.WallBites);
+		return wild >= a && tame <= b;
 	}
 	if (!strcmp(cmd, "expect_centred")) {		// the Construction Yard is within a cells of the middle of the map
 		BuildingClass * yard = Yard();

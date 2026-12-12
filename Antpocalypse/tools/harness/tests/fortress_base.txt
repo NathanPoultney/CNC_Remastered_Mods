@@ -1,0 +1,7 @@
+# args: --frames 400 @fortress
+1 expect_fortress 1
+2 expect_gate
+2 expect_yard 0 1
+10 breach
+20 expect_breach_outside
+30 expect_ruins 10

@@ -1,9 +1,12 @@
-"""python tools/mapgen/make_map.py [--seed N]: generate the Tiberium Bloom map.
+"""python tools/mapgen/make_map.py [--seed N] [--fortress]: generate a Tiberium Bloom map.
 
 62x62 (the largest Tiberian Dawn allows), temperate grassland. The middle is kept clear for the player's base; blossom
 trees stand in a ring around it, each with a Tiberium field; ordinary trees are scattered between. Writes
 build/map/TiberiumBloom.ini, .bin, .tga and .json, the files the game reads for a custom map. Nothing from the game
 is copied: every value is generated here.
+
+--fortress makes the second map, build/map/TiberiumBloomFortress.*: a cliff line across the map with one gate in it, the
+base above and every blossom tree below. Its cliffs and roads come from fortress_terrain.json (see fortress_terrain.py).
 """
 import argparse, json, math, pathlib, random, struct
 
@@ -80,13 +83,117 @@ def generate(seed):
         placed += 1
     return blossoms, terrain, overlay, home
 
-def write(seed):
-    blossoms, terrain, overlay, home = generate(seed)
-    starts = [cell(CX, CY), cell(CX + 2, CY + 2)]		# the mod builds the base in the middle whichever is used
-    lines = ['[TiberiumBloom]', 'Version=1', '', '[Basic]', 'Name=Tiberium Bloom', 'Author=Dr Sharkie', 'CarryOverCap=-1', 'CarryOverMoney=0',
+class Fortress:
+    """Waypoints 24 and 25 are the gate's end cells: the mod knows the map by them."""
+    def __init__(self):
+        data = json.loads(pathlib.Path(__file__).with_name('fortress_terrain.json').read_text())
+        self.left, self.right, self.row = data['gate']
+        self.tiles = {c: (t, i) for c, t, i in data['cells']}
+        self.rock = set(data['rock'])
+        self.start = ((self.left + self.right) // 2 + 1, 10)
+        self.fields = [(13, 8), (51, 8)]			# more than INVADE steps from the gate, where the mod leaves Tiberium alone
+        self.gate = [cell(x, self.row) for x in range(self.left, self.right + 1)]
+
+    def open(self, x, y): return X0 <= x < X0 + W and Y0 <= y < Y0 + H and cell(x, y) not in self.rock
+
+    def steps(self, behind, closed=()):
+        """Steps from the gate on one side of it, as the mod counts them: no cutting corners."""
+        dy = -1 if behind else 1
+        seen = {c: 0 for c in self.gate}
+        todo = []
+        for c in self.gate:
+            if c not in closed and self.open(c % 64, c // 64 + dy): seen[c + 64 * dy] = 1; todo.append(c + 64 * dy)
+        for c in todo:
+            x, y = c % 64, c // 64
+            for i in (-1, 0, 1):
+                for j in (-1, 0, 1):
+                    q = cell(x + i, y + j)
+                    if not self.open(x + i, y + j) or q in seen: continue
+                    if i and j and not (self.open(x + i, y) and self.open(x, y + j)): continue
+                    seen[q] = seen[c] + 1; todo.append(q)
+        return seen
+
+INVADE = 14											# INVADE_STEPS in bloom.cpp
+
+def generate_fortress(seed):
+    f = Fortress()
+    rnd = random.Random(seed)
+    inside, outside = f.steps(True), f.steps(False)
+    used = set(f.tiles)
+    for c in f.tiles: used |= {c + i + 64 * j for i in (-1, 0, 1) for j in (-1, 0, 1)}
+    lane = {cell(x, y) for x in range(f.left - 5, f.right + 6) for y in range(f.row - 10, f.row + 8)}
+    base = {cell(x, y) for x in range(f.start[0] - 11, f.start[0] + 13) for y in range(Y0, f.row - 4)}
+    terrain, overlay, blossoms, home = {}, {}, [], []
+    def field(bx, by, reach):
+        out = []
+        for j in range(by - 4, by + 5):
+            for i in range(bx - 4, bx + 5):
+                d = math.hypot(i - bx, j - by)
+                if d > reach or not f.open(i, j) or cell(i, j) in used or cell(i, j) in f.tiles: continue
+                if d > reach - 1 and rnd.random() < 0.35: continue
+                overlay[cell(i, j)] = 'ti%d' % rnd.randint(1, 12)
+                out.append(cell(i, j))
+        for j in range(by - 4, by + 5):
+            for i in range(bx - 4, bx + 5): used.add(cell(i, j))
+        return out
+    for x, y in f.fields: home += field(x, y, 3.6)
+    # The blossom trees: a few within a short march of the gate, the rest spread over the open country.
+    for want, lo, hi in ((4, 10, 17), (8, 18, 45)):
+        got = 0
+        for gap in (10, 9, 8, 7, 6):
+            for _ in range(400):
+                if got == want: break
+                x, y = rnd.randint(X0 + 3, X0 + W - 4), rnd.randint(f.row + 8, Y0 + H - 4)
+                c = cell(x, y)
+                if not lo <= outside.get(c, 0) <= hi or c in used or c in lane: continue
+                if any(math.hypot(x - a, y - b) < gap for a, b in blossoms): continue
+                blossoms.append((x, y)); got += 1
+    for x, y in blossoms:
+        terrain[cell(x, y)] = rnd.choice(['split2', 'split3'])
+        used.add(cell(x, y))
+    for x, y in blossoms: field(x, y, rnd.uniform(2.6, 3.8))
+    placed = 0
+    for _ in range(900):
+        if placed >= 80: break
+        clump = placed < 20
+        w, h = (3, 2) if clump else (1, 1)
+        x, y = rnd.randint(X0, X0 + W - w), rnd.randint(Y0, Y0 + H - h)
+        spot = {cell(i, j) for i in range(x, x + w) for j in range(y, y + h)}
+        if spot & (used | lane | base) or not all(f.open(c % 64, c // 64) for c in spot): continue
+        terrain[cell(x, y)] = rnd.choice(TREE_CLUMP if clump else TREE_SINGLE)
+        used |= {c + i + 64 * j for c in spot for i in (-1, 0, 1) for j in (-1, 0, 1)}
+        placed += 1
+
+    # What has to hold for the map to play as meant.
+    def check(ok, text):
+        print(('PASS  ' if ok else 'FAIL  ') + text)
+        checks.append(ok)
+    checks = []
+    check(len(f.gate) == 4 and all(f.open(c % 64, c // 64) for c in f.gate), 'the gate is four open cells')
+    check(not (set(inside) & set(outside)) - set(f.gate), 'the cliffs are sealed except for the gate')
+    ground = sum(f.open(x, y) for x in range(X0, X0 + W) for y in range(Y0, Y0 + H))
+    check(len(inside) / W / H <= 0.36, 'the fortress is %d%% of the map' % round(100 * len(inside) / W / H))
+    check(len(set(inside) | set(outside)) >= ground - 6, 'all open ground can be reached (%d of %d cells)' % (len(set(inside) | set(outside)), ground))
+    check(all(cell(x, y) in outside for x, y in blossoms) and len(blossoms) == 12, '%d blossom trees, all outside the gate' % len(blossoms))
+    check(len(home) >= 40 and all(inside.get(c, 0) > INVADE for c in home), 'home fields: %d cells, all over %d steps from the gate' % (len(home), INVADE))
+    check(all(c in outside for c in overlay if c not in home), 'no other Tiberium behind the cliffs')
+    check(not base & (set(terrain) | set(overlay) | f.rock), "the base's ground is clear")
+    if not all(checks): raise SystemExit(1)
+    return f, blossoms, terrain, overlay, home
+
+def write(seed, fortress=False):
+    f, NAME, title, extra = None, globals()['NAME'], 'Tiberium Bloom', []
+    if fortress:
+        f, blossoms, terrain, overlay, home = generate_fortress(seed)
+        NAME, title, extra = NAME + 'Fortress', 'Tiberium Bloom Fortress', ['Layout=Fortress']
+        starts = [cell(*f.start), cell(f.start[0] + 2, f.start[1] + 2)]
+    else:
+        blossoms, terrain, overlay, home = generate(seed)
+        starts = [cell(CX, CY), cell(CX + 2, CY + 2)]		# the mod builds the base in the middle whichever is used
+    lines = ['[TiberiumBloom]', 'Version=1'] + extra + ['', '[Basic]', 'Name=' + title, 'Author=Dr Sharkie', 'CarryOverCap=-1', 'CarryOverMoney=0',
              'Theme=No Theme', 'Percent=100', 'Player=GoodGuy', 'BuildLevel=1', 'SoloMission=False', '',
              '[Map]', 'X=%d' % X0, 'Y=%d' % Y0, 'Width=%d' % W, 'Height=%d' % H, 'Theater=temperate', '',
-             '[Waypoints]'] + ['%d=%d' % (i, c) for i, c in enumerate(starts)] + ['', '[Base]', 'Count=0', '']
+             '[Waypoints]'] + ['%d=%d' % (i, c) for i, c in enumerate(starts)] + (['24=%d' % f.gate[0], '25=%d' % f.gate[-1]] if f else []) + ['', '[Base]', 'Count=0', '']
     for hname in HOUSES:
         lines += ['[%s]' % hname, 'Allies=%s' % hname, 'MaxBuilding=150', 'MaxUnit=150', 'Edge=north', 'Credits=0', '']
     lines += ['[Overlay]'] + ['%d=%s' % (c, v) for c, v in sorted(overlay.items())] + ['', '[Smudge]', '', '[Terrain]']
@@ -97,11 +204,11 @@ def write(seed):
     # Clear grass everywhere: template 0, icon from a 4x4 repeating pattern, as the game's own maps store it.
     bin_data = bytearray()
     for y in range(64):
-        for x in range(64): bin_data += bytes((0, (x % 4) + (y % 4) * 4))
+        for x in range(64): bin_data += bytes(f.tiles[cell(x, y)] if f and cell(x, y) in f.tiles else (0, (x % 4) + (y % 4) * 4))
     (out / (NAME + '.bin')).write_bytes(bytes(bin_data))
     # Preview for the map list.
     S = 512
-    colour = {}
+    colour = {c: (128, 112, 92) if c in f.rock else (110, 100, 62) for c in f.tiles} if f else {}
     for c in overlay: colour[c] = (150, 210, 60)
     for c, v in terrain.items(): colour[c] = (180, 120, 60) if v.startswith('split') else (30, 64, 30)
     for c in starts[:1]: colour[c] = (230, 200, 80)
@@ -119,5 +226,7 @@ def write(seed):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--seed', type=int, default=2026)
-    n = write(ap.parse_args().seed)
+    ap.add_argument('--fortress', action='store_true')
+    args = ap.parse_args()
+    n = write(args.seed, args.fortress)
     raise SystemExit(0 if n >= 10 else 1)

@@ -1,0 +1,4 @@
+# args: --frames 600 --humans 2 @fortress
+2 expect_gate
+5 expect_yard 0 1
+5 expect_yard 1 1

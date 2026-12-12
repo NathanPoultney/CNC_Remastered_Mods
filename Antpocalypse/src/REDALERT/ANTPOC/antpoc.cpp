@@ -24,6 +24,7 @@ enum {
 	WP_SPAWN = 26, WP_SPAWN_COUNT = 16,
 	WP_OBJECTIVE = 42, WP_OBJECTIVE_COUNT = 16,
 	WP_BREACH = 58, WP_BREACH_COUNT = 8,
+	WP_GATE_LEFT = 66, WP_GATE_RIGHT = 67, WP_RUINS = 68,		// only on the Fortress map, which is how the mod knows it
 	SPAWN_CLEARANCE = 15,			// cells between a spawn point and any player building
 	DROPOFF_RANGE = 8,				// cells from a Construction Yard that counts as home
 	LULL_SECONDS = 20,
@@ -734,6 +735,79 @@ static void Blast(COORDINATE coord, int damage, WarheadType warhead)
 }
 
 /*
+** ---------------------------------------------------------------- the Fortress map
+**
+** One cliff line with one gate in it: the bases are behind it, everything else is in front. The engine's path finder
+** feels its way along an obstacle and gives up long before it has followed a cliff that size, so ants are walked to the
+** gate step by step. Everything here comes from the terrain and is worked out again after loading a saved game.
+*/
+static bool GateKnown;
+static short GateDist[MAP_CELL_TOTAL];				// steps to the gate from the open side, -1 where there is no way
+static bool BehindGate[MAP_CELL_TOTAL];				// the bases' side
+
+static bool Fortress(void) { return Scen.Waypoint[WP_GATE_LEFT] > 0 && Scen.Waypoint[WP_GATE_RIGHT] > 0; }
+
+static bool Open_Ground(int cell)
+{
+	if (cell < 0 || cell >= MAP_CELL_TOTAL || !Map.In_Radar((CELL)cell)) return false;
+	CellClass const & c = Map[(CELL)cell];
+	LandType land = c.TType == TEMPLATE_NONE || c.TType == 0xFF ? LAND_CLEAR : TemplateTypeClass::As_Reference(c.TType).Land_Type(c.TIcon);
+	return land != LAND_ROCK && land != LAND_WATER && land != LAND_RIVER;
+}
+
+// Walks outwards from the gate on one side of its row, never cutting a corner.
+static void Flood_From_Gate(bool behind)
+{
+	static CELL queue[MAP_CELL_TOTAL];
+	static int const step[8] = {1, -1, MAP_CELL_W, -MAP_CELL_W, MAP_CELL_W + 1, MAP_CELL_W - 1, 1 - MAP_CELL_W, -1 - MAP_CELL_W};
+	static short dist[MAP_CELL_TOTAL];
+	int left = Scen.Waypoint[WP_GATE_LEFT], right = Scen.Waypoint[WP_GATE_RIGHT];
+	int head = 0, tail = 0;
+	memset(dist, -1, sizeof(dist));
+	for (int c = left; c <= right; c++) {
+		dist[c] = 0;
+		int next = c + (behind ? -MAP_CELL_W : MAP_CELL_W);
+		if (Open_Ground(next)) { dist[next] = 1; queue[tail++] = (CELL)next; }
+	}
+	while (head < tail) {
+		int c = queue[head++];
+		for (int i = 0; i < 8; i++) {
+			int q = c + step[i];
+			if (!Open_Ground(q) || dist[q] >= 0) continue;
+			if (i >= 4 && (!Open_Ground(XY_Cell(Cell_X((CELL)q), Cell_Y((CELL)c))) || !Open_Ground(XY_Cell(Cell_X((CELL)c), Cell_Y((CELL)q))))) continue;
+			dist[q] = dist[c] + 1;
+			queue[tail++] = (CELL)q;
+		}
+	}
+	for (int c = 0; c < MAP_CELL_TOTAL; c++) {
+		if (behind) BehindGate[c] = dist[c] > 0;
+		else GateDist[c] = dist[c];
+	}
+}
+
+static void Learn_Gate(void)
+{
+	if (GateKnown) return;
+	GateKnown = true;
+	Flood_From_Gate(true);
+	Flood_From_Gate(false);
+}
+
+// Both cells on the same side of the cliffs. Always true on a map without them.
+static bool Same_Side(CELL a, CELL b)
+{
+	if (!Fortress()) return true;
+	Learn_Gate();
+	return BehindGate[a] == BehindGate[b];
+}
+
+static CELL Gate_Cell(int dx, int dy)				// from the middle of the gate; negative dy is inside
+{
+	CELL left = Scen.Waypoint[WP_GATE_LEFT], right = Scen.Waypoint[WP_GATE_RIGHT];
+	return XY_Cell((Cell_X(left) + Cell_X(right)) / 2 + dx, Cell_Y(left) + dy);
+}
+
+/*
 ** ---------------------------------------------------------------- rules and lifecycle
 */
 static void Apply_Rules(void)
@@ -751,6 +825,7 @@ static void Apply_Rules(void)
 void Read_Scenario(CCINIClass & ini)
 {
 	memset(&Run, 0, sizeof(Run));
+	GateKnown = false;
 	Enabled = Session.Type == GAME_GLYPHX_MULTIPLAYER && ini.Is_Present("Antpocalypse");
 	if (Enabled) {
 		Apply_Rules();
@@ -828,6 +903,32 @@ static void Build_Base(PlayerState & p, int zone)
 		}
 	}
 	h->IsRecalcNeeded = true;
+}
+
+/*
+** Walls that narrow the gate to two cells, with guns behind them. In co-op each player gets the half on their own side.
+*/
+static void Build_Gate(void)
+{
+	if (!Fortress() || Run.PlayerCount == 0) return;
+	Learn_Gate();
+	PlayerState * west = &Run.Players[0], * east = &Run.Players[Run.PlayerCount - 1];
+	if (Cell_X(Home_Cell(west->House)) > Cell_X(Home_Cell(east->House))) { PlayerState * swap = west; west = east; east = swap; }
+	for (int side = 0; side < 2; side++) {
+		PlayerState & p = side == 0 ? *west : *east;
+		HouseClass * h = House_Of(p);
+		ScenarioInit++;
+		new OverlayClass(OVERLAY_BRICK_WALL, Scen.Waypoint[side == 0 ? WP_GATE_LEFT : WP_GATE_RIGHT], p.House);
+		ScenarioInit--;
+		StructType const type[2] = {Is_Soviet(h) ? STRUCT_FLAME_TURRET : STRUCT_CAMOPILLBOX, Is_Soviet(h) ? STRUCT_FLAME_TURRET : STRUCT_TURRET};
+		for (int i = 0; i < 2; i++) {
+			int dx = i == 0 ? 3 : 5;
+			BuildingClass * b = Spawn_Building(type[i], p.House, Gate_Cell(side == 0 ? -dx + 1 : dx, i == 0 ? -4 : -6));
+			if (b != NULL) b->Revealed(h);
+		}
+		h->IsRecalcNeeded = true;
+	}
+	Map.Zone_Reset(MZONEF_ALL);
 }
 
 static void Place_Ruins(void);
@@ -971,6 +1072,7 @@ void Start_Match(void)
 		Build_Base(p, zone);
 		Spawn_Hero(p, Home_Cell(p.House));
 	}
+	Build_Gate();
 
 	Run.Difficulty = DIFF_VETERAN;
 	Run.Phase = WAVE_LULL;
@@ -990,6 +1092,7 @@ void Save_State(unsigned char * buffer, int size)
 void Load_State(unsigned char const * buffer, int size)
 {
 	Enabled = false;
+	GateKnown = false;
 	memset(&Run, 0, sizeof(Run));
 	if (size < (int)sizeof(Run)) return;
 	RunState in;
@@ -1545,12 +1648,86 @@ void Hunt_Fallback(FootClass * unit)
 	if (Target_Legal(unit->TarCom)) unit->Assign_Mission(MISSION_ATTACK);
 }
 
+static TechnoClass * Intruder_Near(CELL cell, int range);
+
+// Something of a player's worth stopping for, on this side of the cliffs.
+static bool Prey_Near(CELL here, int range)
+{
+	for (int i = 0; i < Buildings.Count(); i++) {
+		BuildingClass * b = Buildings.Ptr(i);
+		if (b == NULL || b->IsInLimbo || b->Strength <= 0 || !b->House->IsHuman || b->Class->IsWall || Is_Mine(b)) continue;
+		CELL at = Coord_Cell(b->Center_Coord());
+		if (Cells_Apart(here, at) <= range && Same_Side(here, at)) return true;
+	}
+	TechnoClass * t = Intruder_Near(here, range);
+	return t != NULL && Same_Side(here, Coord_Cell(t->Coord));
+}
+
+static bool Base_Behind_Gate(void)
+{
+	for (int i = 0; i < Buildings.Count(); i++) {
+		BuildingClass * b = Buildings.Ptr(i);
+		if (b != NULL && !b->IsInLimbo && b->Strength > 0 && b->House->IsHuman && !b->Class->IsWall && !Is_Mine(b) && BehindGate[Coord_Cell(b->Center_Coord())]) return true;
+	}
+	return false;
+}
+
+/*
+** Fortress map: takes an ant that is still outside one leg nearer the gate, and through it. False when the ant is
+** free to hunt: it is inside, has found something closer, or nothing is left behind the cliffs.
+*/
+static bool March_To_Gate(UnitClass * u)
+{
+	if (!Fortress()) return false;
+	Learn_Gate();
+	CELL here = Coord_Cell(u->Coord);
+	if (BehindGate[here] || GateDist[here] < 0 || !Base_Behind_Gate()) return false;
+	if (As_Aircraft(u->TarCom) != NULL || Prey_Near(here, 7)) return false;
+	int dist = GateDist[here];
+	if (dist <= 4) {
+		// A gate walled shut is bitten open. While it is open most ants walk through and a few still go for the walls.
+		CELL wall = Nearest_Wall(here, 3);
+		if (Target_Legal(u->TarCom) && u->Mission == MISSION_ATTACK && wall != 0) return true;
+		if (wall != 0 && (u->AntRole == ROLE_SAPPER || Random_Pick(0, 3) == 0)) {
+			u->Assign_Target(::As_Target(wall));
+			u->Assign_Mission(MISSION_ATTACK);
+			return true;
+		}
+	}
+	CELL goal = here;
+	if (dist <= 8) {
+		goal = Map.Nearby_Location(Gate_Cell(Random_Pick(-1, 2), -5), SPEED_TRACK);
+	} else {
+		for (int leg = 0; leg < 10; leg++) {
+			CELL next = goal;
+			for (int dir = FACING_N; dir < FACING_COUNT; dir++) {
+				CELL q = Adjacent_Cell(goal, (FacingType)dir);
+				if (GateDist[q] >= 0 && GateDist[q] < GateDist[next]) next = q;
+			}
+			goal = next;
+		}
+		CELL free = Map.Nearby_Location(goal, SPEED_TRACK);
+		if (free != 0 && GateDist[free] >= 0 && GateDist[free] < dist) goal = free;
+	}
+	if (goal == 0) return false;
+	u->Assign_Target(TARGET_NONE);
+	u->Assign_Mission(MISSION_MOVE);
+	u->Assign_Destination(::As_Target(goal));
+	return true;
+}
+
+static bool Near_Outpost(CELL cell)
+{
+	for (int i = 0; i < MAX_OUTPOSTS; i++) if (Run.Outposts[i].Target != TARGET_NONE && Cells_Apart(cell, Run.Outposts[i].Cell) <= 4) return true;
+	return false;
+}
+
 static void Order_Ants(void)
 {
 	for (int i = 0; i < Units.Count(); i++) {
 		UnitClass * u = Units.Ptr(i);
 		if (!Is_Ant(u) || u->IsInLimbo || (Frame + i) % 45 != 0) continue;
-		if (Run.DecoyEnd > (long)Frame && u->AntRole != ROLE_QUEEN && Cells_Apart(Coord_Cell(u->Coord), Run.DecoyCell) <= 12) {
+		if (Run.DecoyEnd > (long)Frame && u->AntRole != ROLE_QUEEN && Cells_Apart(Coord_Cell(u->Coord), Run.DecoyCell) <= 12 && Same_Side(Coord_Cell(u->Coord), Run.DecoyCell)) {
 			if (u->NavCom != ::As_Target(Run.DecoyCell)) {			// Pheromone Decoy
 				u->Assign_Target(TARGET_NONE);
 				u->Assign_Mission(MISSION_MOVE);
@@ -1571,7 +1748,8 @@ static void Order_Ants(void)
 			}
 			continue;
 		}
-		if (u->AntNest == NEST_RAIDER && u->Mission == MISSION_MOVE && Target_Legal(u->NavCom)) continue;		// on its way to an outpost
+		if (u->AntNest == NEST_RAIDER && u->Mission == MISSION_MOVE && Target_Legal(u->NavCom) && (!Fortress() || Near_Outpost(::As_Cell(u->NavCom)))) continue;		// on its way to an outpost
+		if (March_To_Gate(u)) continue;
 		if (u->AntRole == ROLE_SAPPER && !Target_Legal(u->TarCom)) {
 			CELL here = Coord_Cell(u->Coord);
 			CELL wall = Nearest_Wall(here, 6);
@@ -1792,7 +1970,7 @@ static void Tick_Breach(void)
 			if (home == 0) continue;
 			// A hand-placed breach site near the base if there is one, else just outside the yard.
 			CELL site = Random_Waypoint(WP_BREACH, WP_BREACH_COUNT);
-			if (site == 0 || Cells_Apart(site, home) > 25) {
+			if (site == 0 || (Cells_Apart(site, home) > 25 && !Fortress())) {		// on the Fortress map they lie outside the gate
 				int x = Bound((int)Cell_X(home) + Random_Pick(-10, 10), 2, MAP_CELL_W - 3);
 				int y = Bound((int)Cell_Y(home) + Random_Pick(-10, 10), 2, MAP_CELL_H - 3);
 				site = XY_Cell(x, y);
@@ -3239,9 +3417,10 @@ static void Place_Ruins(void)
 	};
 	for (int i = 0; i < MAX_RUINS; i++) Run.Ruins[i] = TARGET_NONE;
 	if (Map.MapCellWidth < 100) return;				// only the full-size map has the mission's base site
-	Run.RuinCell = XY_Cell(65, 64);
+	Run.RuinCell = Fortress() && Scen.Waypoint[WP_RUINS] > 0 ? Scen.Waypoint[WP_RUINS] : XY_Cell(65, 64);
+	int dx = Cell_X(Run.RuinCell) - 65, dy = Cell_Y(Run.RuinCell) - 64;
 	for (int i = 0; i < MAX_RUINS; i++) {
-		BuildingClass * b = Spawn_Building(plan[i].Type, HOUSE_NEUTRAL, XY_Cell(plan[i].X, plan[i].Y));
+		BuildingClass * b = Spawn_Building(plan[i].Type, HOUSE_NEUTRAL, XY_Cell(plan[i].X + dx, plan[i].Y + dy));
 		if (b == NULL) continue;
 		b->Strength = max(1, b->Class->MaxStrength / 5);
 		Run.Ruins[i] = b->As_Target();
@@ -3316,8 +3495,13 @@ static void Queen_Power(UnitClass * queen, int kind, long age)
 				if (Cells_Apart(here, to) < 8) break;
 				// Surface part of the way there, never inside the base itself.
 				int x = Cell_X(to) + Clamp((int)Cell_X(here) - (int)Cell_X(to), -8, 8), y = Cell_Y(to) + Clamp((int)Cell_Y(here) - (int)Cell_Y(to), -8, 8);
+				if (!Same_Side(here, to)) {				// tunnels stop at the cliffs
+					CELL gate = Gate_Cell(0, 6);
+					if (GateDist[here] >= 0 && GateDist[here] <= 10) break;
+					x = Cell_X(gate); y = Cell_Y(gate);
+				}
 				CELL at = Map.Nearby_Location(XY_Cell(Clamp(x, 2, MAP_CELL_W - 3), Clamp(y, 2, MAP_CELL_H - 3)), SPEED_TRACK);
-				if (at == 0) break;
+				if (at == 0 || (Same_Side(here, to) && !Same_Side(at, to))) break;
 				new AnimClass(ANIM_ART_EXP1, queen->Center_Coord());
 				queen->Teleport_To(at);
 				queen->Assign_Mission(MISSION_HUNT);
@@ -3723,6 +3907,55 @@ extern "C" __declspec(dllexport) int __cdecl ANTPOC_Test_Command(const char * cm
 	if (!strcmp(cmd, "objective")) { if (Run.Objective) End_Objective(false, "test"); return Start_Objective(a); }
 	if (!strcmp(cmd, "arrive")) {			// put a jeep at the site
 		return Spawn_Unit(UNIT_JEEP, Run.Players[a].House, Run.ObjectiveCell) != NULL;
+	}
+	if (!strcmp(cmd, "expect_fortress")) return Fortress() == (a != 0);
+	if (!strcmp(cmd, "expect_gate")) {		// walls on both posts, every gun of the gate inside, the middle open
+		int guns = 0, out_of_place = 0;
+		for (int i = 0; i < Buildings.Count(); i++) {
+			BuildingClass * b = Buildings.Ptr(i);
+			if (b->IsInLimbo || !b->House->IsHuman) continue;
+			if (!BehindGate[Coord_Cell(b->Coord)]) out_of_place++;
+			if (b->Class->PrimaryWeapon != NULL && Cells_Apart(Coord_Cell(b->Coord), Gate_Cell(0, 0)) <= 8) guns++;
+		}
+		bool walls = Map[Scen.Waypoint[WP_GATE_LEFT]].Overlay == OVERLAY_BRICK_WALL && Map[Scen.Waypoint[WP_GATE_RIGHT]].Overlay == OVERLAY_BRICK_WALL;
+		_snprintf(out, size, "guns %d outside %d walls %d", guns, out_of_place, walls);
+		return guns >= 4 && out_of_place == 0 && walls;
+	}
+	if (!strcmp(cmd, "gunsoff")) {			// removes every armed building, so ants can be followed all the way in
+		for (int i = Buildings.Count() - 1; i >= 0; i--) { BuildingClass * b = Buildings.Ptr(i); if (b->House->IsHuman && b->Class->PrimaryWeapon != NULL) { b->Limbo(); delete b; } }
+		return 1;
+	}
+	if (!strcmp(cmd, "sealgate")) {
+		for (int c = Scen.Waypoint[WP_GATE_LEFT]; c <= Scen.Waypoint[WP_GATE_RIGHT]; c++) {
+			ScenarioInit++;
+			new OverlayClass(OVERLAY_BRICK_WALL, (CELL)c, Run.Players[0].House);
+			ScenarioInit--;
+		}
+		Map.Zone_Reset(MZONEF_ALL);
+		return 1;
+	}
+	if (!strcmp(cmd, "antsatspawns")) {		// a of them, one at each spawn point in turn
+		int n = 0;
+		for (int i = 0; i < a; i++) n += Spawn_Ant(ROLE_WARRIOR, Scen.Waypoint[WP_SPAWN + i % WP_SPAWN_COUNT]) != NULL;
+		return n;
+	}
+	if (!strcmp(cmd, "expect_inside") || !strcmp(cmd, "expect_outside") || !strcmp(cmd, "gatelog")) {	// at least a ants on that side; b: queens only
+		int in = 0, outside = 0, far_off = 0, queens = 0, n = 0;
+		for (int i = 0; i < Units.Count(); i++) {
+			UnitClass * u = Units.Ptr(i);
+			if (!Is_Ant(u) || u->IsInLimbo || (b && u->AntRole != ROLE_QUEEN)) continue;
+			CELL c = Coord_Cell(u->Coord);
+			if (BehindGate[c]) in++; else { outside++; far_off = max(far_off, (int)GateDist[c]); }
+			if (n < size - 40 && cmd[0] == 'g' && !BehindGate[c]) n += sprintf(out + n, "%d,%d:%d/m%d ", Cell_X(c), Cell_Y(c), (int)GateDist[c], (int)u->Mission);
+		}
+		if (cmd[0] == 'g') return 1;
+		_snprintf(out, size, "inside %d outside %d farthest %d", in, outside, far_off);
+		return (cmd[7] == 'i' ? in : outside) >= a;
+	}
+	if (!strcmp(cmd, "expect_breach_outside")) {
+		if (Run.BreachCell == 0) return 0;
+		_snprintf(out, size, "%d,%d, %d steps from the gate", Cell_X(Run.BreachCell), Cell_Y(Run.BreachCell), (int)GateDist[Run.BreachCell]);
+		return !BehindGate[Run.BreachCell] && GateDist[Run.BreachCell] >= 0 && GateDist[Run.BreachCell] <= 30;
 	}
 	if (!strcmp(cmd, "expect_waiting")) return Run.ObjectiveWaiting == (a != 0);
 	if (!strcmp(cmd, "antsatsite")) { int n = 0; for (int i = 0; i < b; i++) n += Spawn_Ant(a, Run.ObjectiveCell) != NULL; return n; }
