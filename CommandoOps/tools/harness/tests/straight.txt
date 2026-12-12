@@ -1,0 +1,7 @@
+# args: @map=Mercenary --ai 1 --frames 40
+# The rounds are drawn along the line that was aimed, at every angle: within a tenth of a cell.
+4 side 1
+5 teleport 60 96
+6 expect_straight 24
+10 teleport 100 64
+11 expect_straight 24

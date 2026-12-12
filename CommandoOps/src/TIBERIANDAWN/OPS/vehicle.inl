@@ -178,7 +178,7 @@ static bool Face_Cursor(TechnoClass * v)
 	if (!Is_Flyer(v) || Altitude_Of(v) == 0 || !Aim_Point(look)) return false;
 	if (Distance(v->Center_Coord(), look) < 0x0080) return true;
 	int now = ((AircraftClass *)v)->SecondaryFacing.Current();
-	int turn = (signed char)(Direction256(v->Center_Coord(), look) - now);
+	int turn = (signed char)(True_Dir(v->Center_Coord(), look) - now);
 	turn = max(-(int)FLYER_TURN, min((int)FLYER_TURN, turn));
 	Face(v, (DirType)((now + turn) & 0xFF));
 	return true;
@@ -193,7 +193,7 @@ static void Turret_To_Cursor(TechnoClass * v)
 	if (Distance(v->Center_Coord(), look) < 0x0040) return;
 	UnitClass * u = (UnitClass *)v;
 	int now = u->SecondaryFacing.Current();
-	int turn = (signed char)(Direction256(v->Center_Coord(), look) - now);
+	int turn = (signed char)(True_Dir(v->Center_Coord(), look) - now);
 	if (turn == 0) return;
 	turn = max(-(int)TURRET_TURN, min((int)TURRET_TURN, turn));
 	u->SecondaryFacing.Set((DirType)((now + turn) & 0xFF));
@@ -309,25 +309,30 @@ static bool Ride_Fire(TechnoClass * v, int which, COORDINATE at)
 	WeaponType w = which == 0 ? tc.Primary : tc.Secondary;
 	if (w == WEAPON_NONE || Frame < NextRideShot[which]) return false;
 	if (Is_Flyer(v) && Altitude_Of(v) < AircraftClass::FLIGHT_LEVEL / 2) return false;
-	COORDINATE from = v->Center_Coord();
+	DirType dir = True_Dir(v->Center_Coord(), at);
+	AimDir = dir;
+	if (v->What_Am_I() == RTTI_UNIT && tc.IsTurretEquipped) ((UnitClass *)v)->SecondaryFacing.Set(dir);
+	else if (!Moving || Is_Flyer(v)) Face(v, dir);
+	COORDINATE from = v->Fire_Coord(which);		// the end of the barrel: a shot past its range is cut short along the line from there
 	int range = v->Weapon_Range(which);
 	int dist = Distance(from, at);
 	if (dist > range) { at = Along(from, at, range, 0); dist = range; }
 	TARGET target = Target_Near(at, v);
+	COORDINATE spot = at;						// the ground right under the cursor, when nobody is there
 	if (target == TARGET_NONE) target = ::As_Target(Coord_Cell(at));
 	int chance = min(99, Accuracy_At(Weapon_Accuracy(w), Weapons[w].Range, range, dist, Moving) + 10);	// his hands on the gun: a steadier aim than the enemy's
 	LastChance = chance;
 	Shots++;
+#ifdef OPS_TEST
+	if (TestSure) chance = 100;
+#endif
 	if (Roll(1, 100) > chance) {
-		target = ::As_Target(Coord_Cell(Coord_Move(at, (DirType)Roll(0, 255), Roll(0x0100, 0x0200))));
+		spot = Coord_Move(at, (DirType)Roll(0, 255), Roll(0x0100, 0x0200));
+		target = ::As_Target(Coord_Cell(spot));
 		Misses++;
 	} else if (Is_Target_Infantry(target) || Is_Target_Unit(target) || Is_Target_Building(target) || Is_Target_Aircraft(target)) {
 		Hits++;
 	}
-	DirType dir = Direction256(from, at);
-	AimDir = dir;
-	if (v->What_Am_I() == RTTI_UNIT && tc.IsTurretEquipped) ((UnitClass *)v)->SecondaryFacing.Set(dir);
-	else if (!Moving || Is_Flyer(v)) Face(v, dir);
 	if (tc.MaxAmmo > 0) v->Ammo = tc.MaxAmmo;		// the Commando's rides never run dry
 	// Ground vehicles: the game's own gate refuses a shot while the vehicle drives or its turret turns, and their
 	// gun's sound is played by the game's targeting, not by firing; he fires on the move and is heard.
@@ -335,7 +340,7 @@ static bool Ride_Fire(TechnoClass * v, int which, COORDINATE at)
 	if (b != NULL && v->What_Am_I() == RTTI_UNIT) Sound_Effect(Weapons[w].Sound, from);
 	if (b != NULL) RideFired++;
 	if (b != NULL && Is_Post(v)) b->Payback = Hero;	// a manned defence's kills are his
-	True_Aim(b);
+	True_Aim(b, spot);
 #ifdef OPS_TEST
 	if (b != NULL) { Watched = b; WatchedLast = b->Coord; }
 #endif
@@ -345,9 +350,9 @@ static bool Ride_Fire(TechnoClass * v, int which, COORDINATE at)
 			t->Assign_Target(target);
 			t->Strength = 0;
 			ObjectClass * o = As_Object(target);
-			COORDINATE fc = v->Fire_Coord(which), tc = o != NULL ? o->Target_Coord() : As_Coord(target);
-			if (!t->Unlimbo(fc, Direction256(fc, tc))) delete t;
-			else t->Strength = 0;
+			COORDINATE fc = v->Fire_Coord(which), tc = o != NULL ? o->Target_Coord() : spot;
+			if (!t->Unlimbo(fc, True_Dir(fc, tc))) delete t;
+			else { t->Strength = 0; Straight(t, tc); }
 		}
 	}
 	Gun_Noise(from, 9);
@@ -398,7 +403,7 @@ static void Thrown_Off(TechnoClass * v, char const * why)
 	int damage = 15;
 	Hero->Take_Damage(damage, 0, WARHEAD_HE, v);
 	if (Hero->Strength <= 0 || Hero->IsInLimbo) return;
-	Knock_Back(Direction256(v->Center_Coord(), Hero->Center_Coord()));
+	Knock_Back(True_Dir(v->Center_Coord(), Hero->Center_Coord()));
 	if (v->Techno_Type_Class()->Primary != WEAPON_NONE) {
 		f->Assign_Target(Hero->As_Target());
 		f->Assign_Mission(MISSION_ATTACK);
@@ -454,7 +459,7 @@ bool Run_Over(TechnoClass * by, ObjectClass * victim)
 	int damage = 30;
 	Hero->Take_Damage(damage, 0, WARHEAD_HE, by);
 	if (Hero->Strength <= 0 || Hero->IsInLimbo) return true;
-	Knock_Back(by != NULL ? Direction256(by->Center_Coord(), Hero->Center_Coord()) : (DirType)Roll(0, 255));
+	Knock_Back(by != NULL ? True_Dir(by->Center_Coord(), Hero->Center_Coord()) : (DirType)Roll(0, 255));
 	Tell("Run over!", 1.5f);
 	return true;
 }

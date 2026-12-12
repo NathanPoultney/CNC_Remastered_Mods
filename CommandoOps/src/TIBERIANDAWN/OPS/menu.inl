@@ -440,11 +440,11 @@ static void Hud_World(OpsView & v, HouseClass * player)
 		TechnoClass * body = Body();
 		v.Heading = Is_Flyer(body) ? (int)((AircraftClass *)body)->SecondaryFacing.Current() : (int)body->PrimaryFacing.Current();
 		COORDINATE look;
-		if (Aim_Point(look) && Distance(from, look) > 0x0020) v.Heading = Direction256(from, look);	// the way the cursor points
+		if (Aim_Point(look) && Distance(from, look) > 0x0020) v.Heading = True_Dir(from, look);	// the way the cursor points
 		auto mark = [&](COORDINATE at, int kind, char const * label) {
 			if (at == 0 || v.MarkerCount >= OPS_MARKERS) return;
 			OpsMarker & m = v.Markers[v.MarkerCount++];
-			m.Dir = Direction256(from, at);
+			m.Dir = True_Dir(from, at);
 			m.Cells = Distance(from, at) / 256;
 			m.Kind = kind;
 			strncpy(m.Label, label, sizeof(m.Label) - 1);

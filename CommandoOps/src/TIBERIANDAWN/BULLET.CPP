@@ -46,6 +46,7 @@
  * - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #include	"function.h"
+#include	<math.h>		// OPS
 
 #define	GRAVITY	3
 
@@ -115,6 +116,7 @@ BulletClass::BulletClass(void) :
 	Strength = 0;
 	IsLocked = true;
 	IsInaccurate = false;
+	IsTrueFlight = false;		// OPS
 }
 
 
@@ -193,6 +195,7 @@ BulletClass::BulletClass(BulletType id) :
 {
 	Altitude = 0;
 	IsInaccurate = false;
+	IsTrueFlight = false;		// OPS
 	IsLocked = true;
 //	IsLocked = false;
 	IsToAnimate = false;
@@ -304,6 +307,17 @@ bool BulletClass::Mark(MarkType mark)
  * HISTORY:                                                                                    *
  *   05/02/1994 JLB : Created.                                                                 *
  *=============================================================================================*/
+int BulletClass::Ops_Air_Time(void) const
+{
+	int up = Altitude, rise = Riser, frames = 0;
+	do {
+		up += rise;
+		if (rise > -100) rise -= GRAVITY;
+		frames++;
+	} while (up > 0 && frames < 250);
+	return(frames);
+}
+
 void BulletClass::AI(void)
 {
 	Validate();
@@ -315,6 +329,7 @@ void BulletClass::AI(void)
 	**	Balistic objects are handled here.
 	*/
 	bool forced = false;			// Forced explosion.
+	bool walled = false;			// OPS: by a wall
 	if (Class->IsArcing) {
 		Altitude += Riser;
 
@@ -341,7 +356,7 @@ void BulletClass::AI(void)
 	**	they only do so every other game frame (improves game speed and makes
 	**	missiles not so deadly).
 	*/
-	if ((Frame & 0x01) && Class->IsHoming && Target_Legal(TarCom)) {
+	if ((Frame & 0x01) && Class->IsHoming && !IsTrueFlight && Target_Legal(TarCom)) {
 		PrimaryFacing.Set_Desired(Direction256(Coord, ::As_Coord(TarCom)));
 	}
 
@@ -365,7 +380,23 @@ void BulletClass::AI(void)
 		PrimaryFacing.Rotation_Adjust(Class->ROT);
 	}
 
-	switch (Physics(coord, PrimaryFacing)) {
+	// OPS: his rounds fly the exact line to where they end. A facing has 256 steps at best, and the game's own sum for
+	// one is a few degrees out between the eight main directions: over a cell by the end of a long shot.
+	ImpactType moved = IMPACT_NORMAL;
+	bool lob = IsTrueFlight && Class->IsArcing;		// comes down on the mark in the frame it runs out of height
+	if (*this == BULLET_TRACER || (IsTrueFlight && !Class->IsDropping)) {
+		ObjectClass * mark = IsTrueFlight ? As_Object(TarCom) : NULL;
+		if (mark != NULL && mark->IsActive && !mark->IsInLimbo) {		// it has its hit already: a target on the move does not slip it
+			COORDINATE there = mark->Target_Coord();
+			Arm_Fuse(coord, there, lob ? (int)Timer : ::Distance(coord, there) / max(1, (int)Class->MaxSpeed) + 8, 0);
+		}
+		double dx = Coord_X(Fuse_Target()) - Coord_X(coord), dy = Coord_Y(Fuse_Target()) - Coord_Y(coord);
+		double len = sqrt(dx * dx + dy * dy), step = lob ? len / max(1, (int)Timer) : (int)Class->MaxSpeed;
+		if (len <= step) coord = Fuse_Target();
+		else coord = XY_Coord((int)floor(Coord_X(coord) + dx * step / len + 0.5), (int)floor(Coord_Y(coord) + dy * step / len + 0.5));
+		if (IsTrueFlight && len > 0) PrimaryFacing.Set((DirType)((int)floor(atan2(dx, -dy) * 128.0 / 3.14159265358979 + 0.5) & 0xFF));
+	} else moved = Physics(coord, PrimaryFacing);
+	switch (moved) {
 
 		/*
 		**	When a projectile reaches the edge of the world, it
@@ -392,7 +423,7 @@ void BulletClass::AI(void)
 			if (!Class->IsHigh && *this != BULLET_TRACER) {		// OPS: the mod has worked out what his rounds hit, walls included
 				CellClass * cellptr = &Map[Coord_Cell(coord)];
 				if (cellptr->Overlay != OVERLAY_NONE && OverlayTypeClass::As_Reference(cellptr->Overlay).IsHigh) {
-					forced = true;
+					forced = walled = true;
 					Coord = coord = Cell_Coord(Coord_Cell(coord));
 				}
 			}
@@ -431,7 +462,7 @@ void BulletClass::AI(void)
 				**	flight logic.
 				*/
 				Mark();
-				if (!forced && !Class->IsArcing && !Class->IsHoming && Fuse_Target()) {
+				if (((!forced && !Class->IsArcing && (!Class->IsHoming || IsTrueFlight)) || (lob && !walled)) && Fuse_Target()) {
 					Coord = Fuse_Target();
 				}
 
@@ -442,7 +473,7 @@ void BulletClass::AI(void)
 				if (struck != NULL && struck->IsActive && !struck->IsInLimbo && struck->Strength > 0) {
 					// OPS: his round hit when it was fired: full damage, wherever the target has walked to since
 					int damage = Strength;
-					Coord = struck->Center_Coord();
+					if (struck->What_Am_I() != RTTI_BUILDING) Coord = struck->Center_Coord();
 					struck->Take_Damage(damage, 0, Class->Warhead, Payback);
 				} else
 				if (!Is_Target_Aircraft(TarCom) || As_Aircraft(TarCom)->In_Which_Layer() == LAYER_GROUND) {
@@ -465,7 +496,7 @@ void BulletClass::AI(void)
 				**	For projectiles that are invisible while travelling toward the target,
 				**	allow scatter effect for the impact animation.
 				*/
-				if (Class->IsInvisible) {
+				if (Class->IsInvisible && !IsTrueFlight) {		// OPS: his land where he pointed
 					Coord = Coord_Scatter(Coord, 0x0020);
 				}
 				if (Class->Explosion != ANIM_NONE) {

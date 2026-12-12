@@ -1,0 +1,102 @@
+# args: @map=Mercenary --ai 1 --frames 214
+# Shells, missiles and bullets from everything he drives or flies go along the line to the cursor and go off right on
+# it, at every angle.
+4 side 1
+5 teleport 30 100
+6 put 0 34100
+8 teleport 33 100
+9 use
+10 expect_riding 1
+11 expect_ride_straight 24 900
+12 scrap
+14 teleport 57 96
+15 put 1 61096
+17 teleport 60 96
+18 use
+19 expect_riding 1
+20 expect_ride_straight 24 900
+21 scrap
+23 teleport 30 100
+24 put 2 34100
+26 teleport 33 100
+27 use
+28 expect_riding 1
+29 expect_ride_straight 24 900
+30 scrap
+32 teleport 57 96
+33 put 3 61096
+35 teleport 60 96
+36 use
+37 expect_riding 1
+38 expect_ride_straight 24 900
+39 scrap
+41 teleport 30 100
+42 put 4 34100
+44 teleport 33 100
+45 use
+46 expect_riding 1
+47 expect_ride_straight 24 250
+48 scrap
+50 teleport 57 96
+51 put 6 61096
+53 teleport 60 96
+54 use
+55 expect_riding 1
+56 expect_ride_straight 24 500
+57 scrap
+59 teleport 30 100
+60 put 7 34100
+62 teleport 33 100
+63 use
+64 expect_riding 1
+65 expect_ride_straight 24 900
+66 scrap
+68 teleport 57 96
+69 put 8 61096
+71 teleport 60 96
+72 use
+73 expect_riding 1
+74 expect_ride_straight 24 500
+75 scrap
+77 teleport 30 100
+78 put 9 34100
+80 teleport 33 100
+81 use
+82 expect_riding 1
+83 expect_ride_straight 24 500
+84 scrap
+86 teleport 57 96
+87 put 11 61096
+89 teleport 60 96
+90 use
+91 expect_riding 1
+92 expect_ride_straight 24 900
+93 scrap
+95 teleport 30 100
+96 put 12 34100
+98 teleport 33 100
+99 use
+100 expect_riding 1
+101 expect_ride_straight 24 900
+102 scrap
+104 teleport 57 96
+105 put 17 61096
+107 teleport 60 96
+108 use
+109 expect_riding 1
+110 expect_ride_straight 24 900
+111 scrap
+113 teleport 30 100
+114 put 502 34100
+116 teleport 33 100
+117 use
+157 expect_riding 1
+158 expect_ride_straight 24 900
+159 scrap
+161 teleport 57 96
+162 put 504 61096
+164 teleport 60 96
+165 use
+205 expect_riding 1
+206 expect_ride_straight 24 900
+207 scrap

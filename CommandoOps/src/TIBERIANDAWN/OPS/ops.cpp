@@ -568,6 +568,15 @@ static void Move_Hero(void)
 }
 
 /* ---------------------------------------------------------------- aiming and firing */
+// The true direction, to the nearest of 256. The game's own routine is a quick approximation, up to four degrees out
+// between the eight main directions.
+static DirType True_Dir(COORDINATE from, COORDINATE to)
+{
+	double dx = Coord_X(to) - Coord_X(from), dy = Coord_Y(to) - Coord_Y(from);
+	if (dx == 0 && dy == 0) return DIR_N;
+	return (DirType)((int)floor(atan2(dx, -dy) * 128.0 / 3.14159265358979 + 0.5) & 0xFF);
+}
+
 /*
 ** Where the battlefield sits on screen. The game's top bar and sidebar push it off the window centre, the camera leads
 ** ahead of him and stops at the map's edges, and the wheel zooms. Every click the game reports teaches the mod: the
@@ -765,6 +774,7 @@ TARGET Aim(TechnoClass const * shooter, TARGET target, WeaponType weapon)
 
 
 // What a shot from 'from' toward 'to' hits first: a soldier or vehicle, a building, a wall or tree, or nothing.
+static COORDINATE TraceEnd;				// where on the line the last shot stopped
 static COORDINATE TraceMissed;			// where the first soldier or vehicle a shot was rolled for and missed stands; 0 for none
 static TARGET Trace(COORDINATE from, COORDINATE to, bool people = true)
 {
@@ -777,6 +787,7 @@ static TARGET Trace(COORDINATE from, COORDINATE to, bool people = true)
 	for (int i = 1; i <= steps; i++) {
 		COORDINATE p = XY_Coord(Coord_X(from) + dx * i / steps, Coord_Y(from) + dy * i / steps);
 		CELL c = Coord_Cell(p);
+		TraceEnd = p;
 		if (!Map.In_Radar(c)) return ::As_Target(c);
 		// Anyone close to the line, in this cell or the ones round it: a line near a cell's edge passes soldiers
 		// and vehicles standing just over it.
@@ -793,7 +804,7 @@ static TARGET Trace(COORDINATE from, COORDINATE to, bool people = true)
 					if (tried) continue;
 					if (passed < 8) Passed[passed++] = o;
 					LastChance = Hit_Chance(Distance(from, o->Center_Coord()));
-					if (Roll(1, 100) <= LastChance) return o->As_Target();
+					if (Roll(1, 100) <= LastChance) { TraceEnd = o->Center_Coord(); return o->As_Target(); }
 					Misses++;
 					if (TraceMissed == 0) TraceMissed = o->Center_Coord();
 				}
@@ -806,20 +817,8 @@ static TARGET Trace(COORDINATE from, COORDINATE to, bool people = true)
 		COORDINATE mid = Cell_Coord(c);
 		if (Blocks(c) && abs(Coord_X(p) - Coord_X(mid)) < 0x60 && abs(Coord_Y(p) - Coord_Y(mid)) < 0x60) return ::As_Target(c);
 	}
-	// Nothing hit: end on the cell near full range whose centre lies closest to the line, so the tracer (which flies
-	// to a cell's centre) is drawn along the line that was aimed.
-	CELL best = Coord_Cell(to);
-	int best_off = 0x7FFF;
-	double len = sqrt((double)dx * dx + (double)dy * dy);
-	for (int i = steps; i >= steps * 3 / 4 && len > 0; i--) {
-		COORDINATE p = XY_Coord(Coord_X(from) + dx * i / steps, Coord_Y(from) + dy * i / steps);
-		CELL c = Coord_Cell(p);
-		if (!Map.In_Radar(c)) continue;
-		COORDINATE cc = Cell_Coord(c);
-		int off = (int)fabs(((double)(Coord_X(cc) - Coord_X(from)) * dy - (double)(Coord_Y(cc) - Coord_Y(from)) * dx) / len);
-		if (off < best_off) { best_off = off; best = c; }
-	}
-	return ::As_Target(best);
+	TraceEnd = to;							// nothing hit: the end of its range, along the line that was aimed
+	return ::As_Target(Coord_Cell(to));
 }
 
 // A point 'length' leptons from 'from' along the exact line through 'at' (not rounded to the 256 game facings).
@@ -878,17 +877,24 @@ static void Aim_At_Body(COORDINATE & at)
 ** cells from the mark, shells fly up to a cell past it. His shots have had their hit-or-miss roll already, so they go
 ** off right on what they were fired at.
 */
-static void True_Aim(BulletClass * b)
+static void True_Aim(BulletClass * b, COORDINATE spot = 0)	// spot: where exactly on the ground, when not at somebody
 {
 	if (b == NULL || !b->IsActive || b->IsInLimbo) return;
-	if (b->Class->IsInvisible && b->Class->MaxSpeed == MPH_LIGHT_SPEED) return;	// lands at once, on the mark
 	TARGET t = b->Ops_Target();
 	ObjectClass * o = As_Object(t);
-	COORDINATE tc = o != NULL ? o->Target_Coord() : As_Coord(t);
+	COORDINATE tc = o != NULL ? o->Target_Coord() : (spot != 0 ? spot : As_Coord(t));
 	if (tc == 0) return;
+	b->IsTrueFlight = true;
+	if (b->Class->IsInvisible && b->Class->MaxSpeed == MPH_LIGHT_SPEED) {	// lands at once: right on the mark, not mid-cell
+		b->Mark(MARK_UP);
+		b->Coord = tc;
+		b->Mark(MARK_DOWN);
+		b->Arm_Fuse(tc, tc, 4, 0);
+		return;
+	}
 	int speed = max(1, (int)b->Class->MaxSpeed);
-	b->Arm_Fuse(b->Coord, tc, Distance(b->Coord, tc) / speed + 8, 0);
-	if (!b->Class->IsHoming) b->PrimaryFacing.Set(Direction256(b->Coord, tc));
+	b->Arm_Fuse(b->Coord, tc, b->Class->IsArcing ? b->Ops_Air_Time() : Distance(b->Coord, tc) / speed + 8, 0);
+	b->PrimaryFacing.Set(True_Dir(b->Coord, tc));
 }
 
 // The rocket launcher: a homing rocket at the enemy vehicle or aircraft nearest the aim point (a soldier if no vehicle
@@ -911,14 +917,14 @@ static void Fire_Rocket(COORDINATE from, COORDINATE at)
 		BuildingClass * b = Map[Coord_Cell(at)].Cell_Building();
 		target = b != NULL && Hostile(b) ? b->As_Target() : ::As_Target(Coord_Cell(at));
 	}
-	DirType dir = Direction256(from, at);
+	DirType dir = True_Dir(from, at);
 	BulletClass * rocket = new BulletClass(Weapons[WEAPON_DRAGON].Fires);
 	if (rocket == NULL) return;
 	rocket->Assign_Target(target);
 	if (!rocket->Unlimbo(Coord_Move(from, dir, 0x0040), dir)) { delete rocket; return; }
 	rocket->Payback = Hero;
 	rocket->Strength = (short)g.Damage;
-	True_Aim(rocket);
+	True_Aim(rocket, at);
 	if (!Is_Target_Cell(target)) Hits++;
 	AimDir = dir;
 }
@@ -928,7 +934,7 @@ static void Fire_Rocket(COORDINATE from, COORDINATE at)
 static void Fire_Flame(COORDINATE from, COORDINATE at)
 {
 	Gun const & g = Held_Gun();
-	DirType dir = Direction256(from, at);
+	DirType dir = True_Dir(from, at);
 	new AnimClass((AnimType)(ANIM_FLAME_N + Dir_Facing(dir)), Coord_Move(from, dir, 0x0040));
 	new AnimClass(ANIM_NAPALM1, Coord_Move(from, dir, g.Range * 3 / 4));
 	for (int pass = 0; pass < 2; pass++) {
@@ -938,7 +944,7 @@ static void Fire_Flame(COORDINATE from, COORDINATE at)
 			if (!t->IsActive || t->IsInLimbo || t->Strength <= 0 || !Hostile(t)) continue;
 			int d = Distance(from, t->Center_Coord());
 			if (d > g.Range + 0x0040) continue;
-			int off = abs((int)(signed char)(Direction256(from, t->Center_Coord()) - dir));
+			int off = abs((int)(signed char)(True_Dir(from, t->Center_Coord()) - dir));
 			if (d > 0x0080 && off > 16) continue;
 			if (!Clear_Line(from, t->Center_Coord())) continue;
 			int damage = pass == 0 ? t->Strength * 10 + 200 : FLAME_VEHICLE_DAMAGE;
@@ -959,6 +965,20 @@ static void Fire_Flame(COORDINATE from, COORDINATE at)
 	AimDir = dir;
 }
 
+// A round from 'from' to exactly 'to'.
+static void Straight(BulletClass * b, COORDINATE to)
+{
+	b->Arm_Fuse(b->Coord, to, Distance(b->Coord, to) / max(1, (int)b->Class->MaxSpeed) + 8, 0);
+	b->PrimaryFacing.Set(True_Dir(b->Coord, to));
+}
+
+// Where his gun is: a soldier is drawn standing up from his spot on the map. Lying down it is on the ground.
+static COORDINATE Muzzle(void)
+{
+	COORDINATE c = Hero->Center_Coord();
+	return Prone ? c : XY_Coord(Coord_X(c), max(0, Coord_Y(c) - 0x35));
+}
+
 static void Fire(COORDINATE at)
 {
 	if (CurGun == GUN_ROCKET || CurGun == GUN_FLAME) {
@@ -973,17 +993,17 @@ static void Fire(COORDINATE at)
 		else if (!Moving) Hero->Do_Action(DO_FIRE_WEAPON, true);
 		return;
 	}
-	COORDINATE from = Hero->Center_Coord();
+	COORDINATE from = Muzzle();
 	Gun const & g = Held_Gun();
 	Aim_At_Body(at);
 	COORDINATE end = Along(from, at, g.Range, Tune.Spread ? Roll(-Tune.Spread, Tune.Spread) : 0);	// flies until it hits something
-	DirType dir = Direction256(from, end);
+	DirType dir = True_Dir(from, end);
 	TARGET hit = Trace(from, end);
 	if (TraceMissed != 0 && Is_Target_Cell(hit)) {		// a miss goes past him, not through him
 		double wide = atan(0xC0 / (double)max(0x0080, Distance(from, TraceMissed))) * 128.0 / 3.14159265358979;
 		int turn = max(1, (int)(wide + 0.5));
 		end = Along(from, TraceMissed, g.Range, Roll(0, 1) ? turn : -turn);
-		dir = Direction256(from, end);
+		dir = True_Dir(from, end);
 		hit = Trace(from, end, false);
 	}
 	AimDir = dir;
@@ -992,7 +1012,8 @@ static void Fire(COORDINATE at)
 	bullet->Assign_Target(hit);
 	bullet->Payback = Hero;
 	bullet->Strength = (short)g.Damage;
-	if (!bullet->Unlimbo(Coord_Move(from, dir, 0x0040), dir)) { delete bullet; return; }
+	if (!bullet->Unlimbo(Distance(from, TraceEnd) > 0x0060 ? Along(from, TraceEnd, 0x0040, 0) : from, dir)) { delete bullet; return; }
+	Straight(bullet, TraceEnd);
 	bullet->Payback = Hero;
 	bullet->Strength = (short)g.Damage;
 	Sound_Effect(g.Sound, from);
@@ -1021,9 +1042,9 @@ static int Throw_Distance(void)
 static void Throw(COORDINATE at, bool exact)
 {
 	COORDINATE from = Hero->Center_Coord();
-	DirType dir = Direction256(from, at);
+	DirType dir = True_Dir(from, at);
 	int dist = exact ? max(0x0100, min(Distance(from, at), Tune.GrenadeRange)) : Throw_Distance();
-	COORDINATE land = Coord_Move(from, dir, dist);
+	COORDINATE land = Along(from, at, dist, 0);
 	land = Coord_Move(land, (DirType)Roll(0, 255), Roll(0, dist / 24));		// a little scatter, more the further it goes
 	CELL c = Coord_Cell(land);
 	if (!Map.In_Radar(c)) return;
@@ -1032,7 +1053,8 @@ static void Throw(COORDINATE at, bool exact)
 	bullet->Assign_Target(::As_Target(c));
 	bullet->Payback = Hero;
 	bullet->Strength = (short)Tune.GrenadeDamage;
-	if (!bullet->Unlimbo(Coord_Move(from, dir, 0x0040), dir)) { delete bullet; return; }
+	if (!bullet->Unlimbo(Along(from, at, 0x0040, 0), dir)) { delete bullet; return; }
+	True_Aim(bullet, land);
 	bullet->Payback = Hero;
 	bullet->Strength = (short)Tune.GrenadeDamage;
 	Sound_Effect(VOC_TOSS, from);
@@ -1775,8 +1797,8 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		char where[96] = "";
 		for (int d = 0; d < 256; d += 8) {
 			COORDINATE end = Along(from, Coord_Move(from, (DirType)d, 0x0100), a * 256, 0);
-			int off = abs((int)(signed char)(Direction256(from, end) - d));
-			if (off > 3) { bad++; if (strlen(where) < 80) sprintf(where + strlen(where), " %d->%d", d, (int)Direction256(from, end)); }
+			int off = abs((int)(signed char)(True_Dir(from, end) - d));
+			if (off > 3) { bad++; if (strlen(where) < 80) sprintf(where + strlen(where), " %d->%d", d, (int)True_Dir(from, end)); }
 		}
 		_snprintf(out, size, "wrong %d:%s", bad, where);
 		return bad == 0;
@@ -1950,12 +1972,76 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		for (int k = 0; k < 64; k++) {
 			double turn = k * 3.14159265358979 / 32;
 			int dx = (int)(sin(turn) * a_px), dy = (int)(-cos(turn) * a_px);
-			int off = abs((int)(signed char)(Direction256(from, Centre_Line(from, dx, dy)) - Desired_Facing256(0, 0, dx, dy)));
+			int off = abs((int)(signed char)(True_Dir(from, Centre_Line(from, dx, dy)) - Desired_Facing256(0, 0, dx, dy)));
 			if (off > worst) worst = off;
 			if (off > 3) bad++;
 		}
 		_snprintf(out, size, "bad=%d worst=%d of 256", bad, worst);
 		return bad == 0;
+	}
+	if (!strcmp(cmd, "expect_straight")) {		// expect_straight L: rounds fired in 64 directions are drawn within L leptons of the aimed line all the way
+		if (!Hero_Alive()) return 0;
+		COORDINATE from = Muzzle();
+		int worst = 0, worst_dir = 0, flown = 0;
+		CurGun = GUN_PISTOL;
+		TestSure = true;
+		for (int k = 0; k < 64; k++) {
+			double s = sin(k * 3.14159265358979 / 32), c = -cos(k * 3.14159265358979 / 32);
+			int before = Bullets.Count();
+			Fire(Centre_Line(from, (int)(s * 900), (int)(c * 900)));
+			if (Bullets.Count() <= before) continue;
+			BulletClass * shot = Bullets.Ptr(Bullets.Count() - 1);
+			if (As_Object(shot->Ops_Target()) != NULL) { delete shot; continue; }	// somebody in the way: it goes to him
+			flown++;
+			for (int step = 0; step < 60 && shot->IsActive && !shot->IsInLimbo; step++) {
+				int off = (int)fabs((Coord_X(shot->Coord) - Coord_X(from)) * c - (Coord_Y(shot->Coord) - Coord_Y(from)) * s);
+				if (off > worst) { worst = off; worst_dir = k; }
+				shot->AI();
+			}
+			if (shot->IsActive && !shot->IsInLimbo) delete shot;
+		}
+		TestSure = false;
+		_snprintf(out, size, "flown=%d worst=%d leptons off at %d of 64", flown, worst, worst_dir);
+		return flown >= 20 && worst <= a;
+	}
+	if (!strcmp(cmd, "scrap")) {				// scrap: out of the ride, and the ride is gone
+		TechnoClass * v = Riding();
+		if (v == NULL || !Get_Out(true)) return 0;
+		delete v;
+		return 1;
+	}
+	if (!strcmp(cmd, "expect_ride_straight")) {	// expect_ride_straight L PIXELS: the ride's shells in 64 directions keep within L leptons of the line to the cursor, and go off within L of it
+		TechnoClass * v = Riding();
+		if (v == NULL) return 0;
+		COORDINATE from = v->Center_Coord();
+		int worst = 0, worst_dir = 0, worst_end = 0, end_dir = 0, flown = 0;
+		TestSure = true;
+		for (int k = 0; k < 64; k++) {
+			double s = sin(k * 3.14159265358979 / 32), c = -cos(k * 3.14159265358979 / 32);
+			COORDINATE at = XY_Coord(Coord_X(from) + (int)(s * b), Coord_Y(from) + (int)(c * b));
+			if (Target_Near(at, v) != TARGET_NONE) continue;
+			NextRideShot[0] = 0;
+			Watched = NULL;
+			if (!Ride_Fire(v, 0, at) || Watched == NULL) continue;
+			BulletClass * shot = Watched;
+			Watched = NULL;
+			COORDINATE start = shot->Coord, last = start;
+			double lx = Coord_X(at) - Coord_X(start), ly = Coord_Y(at) - Coord_Y(start), len = max(1.0, sqrt(lx * lx + ly * ly));
+			flown++;
+			for (int step = 0; step < 250 && shot->IsActive && !shot->IsInLimbo; step++) {
+				last = shot->Coord;
+				int off = (int)fabs((Coord_X(last) - Coord_X(start)) * ly / len - (Coord_Y(last) - Coord_Y(start)) * lx / len);
+				if (off > worst) { worst = off; worst_dir = k; }
+				shot->AI();
+			}
+			last = shot->Coord;							// where it went off: the pool keeps it
+			double ex = Coord_X(at) - Coord_X(last), ey = Coord_Y(at) - Coord_Y(last);
+			int end = (int)sqrt(ex * ex + ey * ey);
+			if (end > worst_end) { worst_end = end; end_dir = k; }
+		}
+		TestSure = false;
+		_snprintf(out, size, "%s flown=%d off line %d at %d, off mark %d at %d of 64", Name_Of(v), flown, worst, worst_dir, worst_end, end_dir);
+		return flown >= 20 && worst <= a && worst_end <= a;
 	}
 	if (!strcmp(cmd, "expect_shots_all")) {		// real shots in 32 directions leave him the way he aimed
 		if (!Hero_Alive()) return 0;
@@ -2040,7 +2126,7 @@ extern "C" __declspec(dllexport) int __cdecl OPS_Test_Command(const char * cmd, 
 		COORDINATE at;
 		if (!Aim_Point(at)) return 0;
 		COORDINATE from = Hero->Center_Coord();
-		DirType d = Direction256(from, at);
+		DirType d = True_Dir(from, at);
 		COORDINATE end = Coord_Move(from, d, 0x0400);
 		_snprintf(out, size, "dir=%d from=%d,%d at=%d,%d end=%+d,%+d", (int)d, Coord_X(from), Coord_Y(from), Coord_X(at), Coord_Y(at), Coord_X(end) - Coord_X(from), Coord_Y(end) - Coord_Y(from));
 		return 1;
